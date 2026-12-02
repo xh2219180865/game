@@ -1,7 +1,8 @@
+import { validTopology, TEMPLATE_MAPS } from '../core/topology.ts';
 import { campCapacity } from '../core/config.ts';
 import { compare, fraction, isFraction, ONE, ZERO } from '../core/fraction.ts';
 import { travelTime, volleyOffset } from '../core/geometry.ts';
-import { connected, LEGACY_A01_CAMPS, MAPS } from '../core/maps.ts';
+import { battleMap, connected, LEGACY_A01_CAMPS, MAPS } from '../core/maps.ts';
 import { ACTIVE_IDS, CARD_IDS, CARDS, PASSIVE_IDS, weekIdAt } from '../core/progress.ts';
 import type { Profile } from '../core/progress.ts';
 import type { Battle, MapId } from '../core/types.ts';
@@ -16,7 +17,8 @@ function counts(value:unknown,ids:readonly string[]):boolean {return record(valu
 export function validateBattle(value:unknown):asserts value is Battle {
   requireValue(record(value),'战场格式不完整');const b=value as unknown as Battle;
   requireValue(text(b.id)&&b.rulesetId==='tc-v1'&&(b.ruleRevision==='1.5'||b.ruleRevision==='1.6')&&Object.hasOwn(MAPS,b.mapId),'战场规则不兼容');
-  const map=MAPS[b.mapId];
+  if(b.topology!==undefined)requireValue(validTopology(b.topology)&&b.ruleRevision==='1.6'&&TEMPLATE_MAPS[b.topology.template]===b.mapId,'地图生成版本或种子异常');
+  const map=battleMap(b);
   requireValue(integer(b.gameMs)&&integer(b.nextEntityId)&&b.nextEntityId>0&&integer(b.nextEventId)&&b.nextEventId>0,'战场时钟或序号异常');
   requireValue(['running','paused','finished'].includes(b.status)&&typeof b.awaitingFirstDispatch==='boolean'&&typeof b.hasPlayerDispatch==='boolean','战场状态异常');
   requireValue(b.deadlineMs===(map.tutorial?null:240000)&&(b.deadlineMs===null||b.gameMs<=b.deadlineMs),'战场截止时间异常');
@@ -30,7 +32,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
     if(f.id!=='P'&&!f.eliminated&&b.status!=='finished')requireValue(f.nextAiAtMs>b.gameMs,'电脑事件已过期');
   }
   requireValue(new Set(b.camps.map(c=>c.id)).size===b.camps.length,'营地 ID 重复');
-  const campSeeds=b.mapId==='A01'&&LEGACY_A01_CAMPS.every(seed=>b.camps.some(c=>c.id===seed.id&&c.x===seed.x&&c.y===seed.y))
+  const campSeeds=!b.topology&&b.mapId==='A01'&&LEGACY_A01_CAMPS.every(seed=>b.camps.some(c=>c.id===seed.id&&c.x===seed.x&&c.y===seed.y))
     ?LEGACY_A01_CAMPS:map.camps;
   for(const c of b.camps){
     const seed=campSeeds.find(s=>s.id===c.id);requireValue(seed,'未知营地');

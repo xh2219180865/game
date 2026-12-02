@@ -14,7 +14,7 @@ const overlap=(a:Rect,b:Rect):number=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.
  * Returns the least overlapping local rectangle; the caller must hide it if its hit area
  * would cover the source. No obstacle or input rectangle is modified.
  */
-export function placeCampPopover(anchor:Point,bounds:Rect,obstacles:readonly Rect[],size:{w:number;h:number}):Rect{
+export function placeCampPopover(anchor:Point,bounds:Rect,obstacles:readonly Rect[],size:{w:number;h:number},protectedAreas:readonly Rect[]=[]):Rect{
   const area={x:coordinate(bounds.x),y:coordinate(bounds.y),w:dimension(bounds.w),h:dimension(bounds.h)};
   const w=Math.min(dimension(size.w),area.w),h=Math.min(dimension(size.h),area.h);
   const point={x:coordinate(anchor.x,area.x+area.w/2),y:coordinate(anchor.y,area.y+area.h/2)};
@@ -42,10 +42,10 @@ export function placeCampPopover(anchor:Point,bounds:Rect,obstacles:readonly Rec
   // placements are obstructed. Overlap area changes only at these edges.
   for(const x of xs)for(const y of ys)add(x,y);
   let best=candidates[0]!;
-  let score=[Infinity,Infinity,Infinity,Infinity];
+  let score=[Infinity,Infinity,Infinity,Infinity,Infinity];
   for(const candidate of candidates){
     const gap=Math.hypot(Math.max(candidate.x-point.x,0,point.x-candidate.x-w),Math.max(candidate.y-point.y,0,point.y-candidate.y-h));
-    const next=[overlap(candidate,source),Math.max(0,gap-52),others.reduce((sum,r)=>sum+overlap(candidate,r),0),(candidate.x+w/2-point.x)**2+(candidate.y+h/2-point.y)**2];
+    const next=[overlap(candidate,source),protectedAreas.reduce((sum,r)=>sum+overlap(candidate,r),0),Math.max(0,gap-52),others.reduce((sum,r)=>sum+overlap(candidate,r),0),(candidate.x+w/2-point.x)**2+(candidate.y+h/2-point.y)**2];
     const firstDifference=next.findIndex((value,i)=>value!==score[i]);
     if(firstDifference>=0&&next[firstDifference]!<score[firstDifference]!){
       best=candidate;score=next;

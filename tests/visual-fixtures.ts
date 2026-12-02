@@ -1,3 +1,4 @@
+import { PRESET_SEEDS, TEMPLATE_MAPS } from '../src/core/topology.ts';
 import {loadBrowserFont} from '../src/platform/fonts.ts';
 import { GameSession } from '../src/app/session.ts';
 import type { Page } from '../src/app/session.ts';
@@ -41,6 +42,12 @@ if(scene==='lesson-upgrade'){
 }
 if(scene==='formal-ground'){
   const map=params.get('map');b=createBattle(map==='A02'||map==='A03'?map:'A01',{id:'ground-only',firstDragCompleted:true});
+}
+const topologyParam=params.get('topology');
+if(topologyParam==='radial'||topologyParam==='pass'||topologyParam==='poisson'){
+  const seedParam=Number(params.get('seed')),seed=params.has('seed')&&Number.isSafeInteger(seedParam)&&seedParam>=0&&seedParam<=0xffffffff?seedParam:PRESET_SEEDS[topologyParam];
+  b=createBattle(TEMPLATE_MAPS[topologyParam],{id:'topology-preview',firstDragCompleted:true,topology:{version:1,template:topologyParam,seed},inventory:p.activeInventory});
+  session.mapTemplate=topologyParam;
 }
 if(scene==='persistent-status'){b=createStatePressure().battle;advanceBattle(b,3000);}
 if(scene==='upgrade'){
@@ -131,7 +138,7 @@ function identitySheet(){
   const {width:w,height:h}=view.viewport;
   ctx.fillStyle=COLORS.paper;ctx.fillRect(0,0,w,h);ctx.fillStyle=COLORS.ink;ctx.textAlign='center';ctx.font='600 18px sans-serif';ctx.fillText('阵营配色与四类三级营地',w/2,28);
   for(const [i,id]of (['P','E1','E2','E3',null] as const).entries()){
-    const x=w*(i+.5)/5;building(ctx,x,53,22,'barracks',2,id);ctx.fillStyle=COLORS.ink;ctx.font='12px sans-serif';ctx.fillText(['青·你','赤·电脑','金·电脑','紫·电脑','中立'][i]!,x,87);
+    const x=w*(i+.5)/5;building(ctx,x,53,22,'barracks',2,id);ctx.fillStyle=COLORS.ink;ctx.font='12px sans-serif';ctx.fillText(['赤·你','蓝·电脑','绿·电脑','紫·电脑','中立'][i]!,x,87);
   }
   const rowHeight=Math.min(105,(h-180)/4);
   for(const [row,type]of (['barracks','archery','relay','fort'] as const).entries())for(const tier of [1,2,3]){

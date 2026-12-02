@@ -1,9 +1,10 @@
+import { generateTopology, PRESET_SEEDS, TEMPLATE_MAPS } from '../core/topology.ts';
 import { advanceSimulation } from '../core/ai.ts';
 import { applyBattleAction, createBattle, factionOf } from '../core/battle.ts';
 import { MAPS, nextFormalMap } from '../core/maps.ts';
 import { claimChoice, freshProfile, lessonOpen, observeTime, settleMatch, weekIdAt } from '../core/progress.ts';
 import type { Match, Profile } from '../core/progress.ts';
-import type { BattleAction, BattleEvent, CardId, MapId, PassiveCardId } from '../core/types.ts';
+import type { BattleAction, BattleEvent, CardId, MapId, PassiveCardId, TopologySpec, TopologyTemplate } from '../core/types.ts';
 import { SaveStore } from './storage.ts';
 import type { Envelope, StoragePort } from './storage.ts';
 
@@ -15,6 +16,22 @@ class ActionRejected extends Error {}
 export class GameSession {
   profile:Profile|null=null;
   page:Page='loading';
+  mapMode:'preset'|'random'='preset';
+  mapTemplate:TopologyTemplate|null=null;
+  private mapSeed:number|null=null;
+  get selectedTemplate():TopologyTemplate{return this.mapTemplate??({A01:'radial',A02:'pass',A03:'poisson'} as const)[this.nextMap as 'A01'|'A02'|'A03'];}
+  get nextTopology():TopologySpec{
+    const template=this.selectedTemplate;
+    if(this.mapMode==='random'&&this.mapSeed===null)this.mapSeed=Math.floor(this.options.random()*4294967296)>>>0;
+    return {version:1,template,seed:this.mapMode==='preset'?PRESET_SEEDS[template]:this.mapSeed!};
+  }
+  get formalMap(){return generateTopology(this.nextTopology);}
+  selectMap(template:TopologyTemplate,mode:'preset'|'random'=this.mapMode):void{
+    if(!Object.hasOwn(TEMPLATE_MAPS,template)||!['preset','random'].includes(mode)||this.busy||this.match)return;
+    this.mapTemplate=template;this.mapMode=mode;this.mapSeed=null;
+  }
+  rerollMap():void{if(this.busy||this.match)return;this.mapMode='random';const previous=this.nextTopology.seed;this.mapSeed=(previous+0x9e3779b9)>>>0;}
+  async startFormal():Promise<boolean>{const topology=this.nextTopology;const ok=await this.start(TEMPLATE_MAPS[topology.template],false,topology);if(ok)this.mapSeed=null;return ok;}
   returnPage:Page='home';
   busy=0;
   error='';
@@ -102,7 +119,7 @@ export class GameSession {
     if(!p.tutorialFirstWins.includes('L01')){void this.start('L01');return;}
     this.page='prepare';
   }
-  async start(mapId:MapId,temporary=false):Promise<boolean>{
+  async start(mapId:MapId,temporary=false,topology?:TopologySpec):Promise<boolean>{
     if(this.resetting)return false;
     const p=this.profile,map=MAPS[mapId];
     if(!p&&!temporary)return false;
@@ -119,7 +136,7 @@ export class GameSession {
     const ok=await this.transaction(d=>{
       if(d.activeMatch)throw new ActionRejected('已有对局，请先继续或放弃');
       const id=`${d.generation}:${d.nextMatchSequence++}`,now=d.maxObservedTime;
-      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory}),
+      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology}),
         modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,meritPolicy:'growth-v1',realStartedAt:now,startWeekId:d.weekId};
     });
     this.enteringBattle--;

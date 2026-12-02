@@ -153,7 +153,7 @@ for(const [width,height]of SIZES)test(`painted library ${width}×${height}: lock
   h.s.page='library';h.s.returnPage='home';h.draw();const before=baseline(h),seen=scan(h);assert.ok(!seen.ids.has('library-claim'));
   find(h,'library-fortification');tap(h,'library-fortification');h.draw();find(h,'card-rules');tap(h,'card-rules');h.draw();const detail=scan(h);
   assert.ok(detail.text.includes('通关「'));assert.ok(detail.text.includes('」解锁'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes(CARDS.fortification.description));
-  tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'primary').label,'领取奖励');tap(h,'primary');h.draw();assert.equal(h.s.page,'choice');unchanged(h,before);
+  tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'home-result').label,'待领战赏');tap(h,'home-result');h.draw();assert.equal(h.s.page,'choice');unchanged(h,before);
 });
 
 function choice(h:Harness,candidates:CardId[]){
@@ -173,8 +173,8 @@ for(const [width,height]of SIZES)for(const count of [0,1,2,3])test(`painted choi
   if(count){assert.ok(h.d.images.includes(ART_SOURCES.cards));assert.equal(new Set(regions.map(r=>r.y)).size,1,'candidates appear together rather than a vertical fallback list');}
   for(const r of regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x>=20-1e-9&&r.x+r.w<=width-20+1e-9);assert.ok(r.y>=h.v.viewport.top&&r.y+r.h<=height-h.v.viewport.bottom-137);}
   for(let i=1;i<regions.length;i++)assert.ok(regions[i-1]!.x+regions[i-1]!.w<regions[i]!.x,'cards do not overlap');
-  tap(h,'claim');await idle();assert.deepEqual(claims,[],'unselected or empty choices cannot claim');unchanged(h,before);
-  const seen=scan(h);assert.ok(seen.ids.has('claim'));assert.ok(seen.ids.has('abandon-choice'));
+  assert.ok(!h.v.regions.some(r=>r.id==='claim'));await idle();assert.deepEqual(claims,[],'unselected or empty choices cannot claim');unchanged(h,before);
+  const seen=scan(h);assert.ok(!seen.ids.has('claim'));assert.ok(seen.ids.has('abandon-choice'));
   tap(h,'abandon-choice');h.draw();assert.ok(h.v.modal);assert.ok(h.v.regions.some(r=>r.id==='modal-cancel'&&r.h>=44));tap(h,'modal-cancel');h.draw();assert.equal(h.v.modal,null);unchanged(h,before);
 });
 
@@ -201,7 +201,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: selec
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: maximum inventory and passive count cannot be selected or claimed`,async()=>{
   const h=await harness(width,height),p=h.s.profile!,maximum=Number.MAX_SAFE_INTEGER;p.activeInventory.mobilize=maximum;p.passiveLevels.farming=maximum;
   const claims=choice(h,['mobilize','farming','supply']),before=baseline(h);
-  for(const id of ['mobilize','farming']){find(h,`choice-${id}`);tap(h,`choice-${id}`);h.draw();assert.equal(h.v.selectedChoice,null);tap(h,'claim');await idle();assert.deepEqual(claims,[]);}
+  for(const id of ['mobilize','farming']){find(h,`choice-${id}`);tap(h,`choice-${id}`);h.draw();assert.equal(h.v.selectedChoice,null);assert.ok(!h.v.regions.some(r=>r.id==='claim'));await idle();assert.deepEqual(claims,[]);}
   find(h,'choice-supply');tap(h,'choice-supply');h.draw();assert.equal(h.v.selectedChoice,'supply');
   find(h,'choice-mobilize');tap(h,'choice-mobilize');h.draw();assert.equal(h.v.selectedChoice,'supply','rejecting an overflowing card preserves the eligible selection');unchanged(h,before);
   p.activeInventory.mobilize=maximum-1;h.draw();find(h,'choice-mobilize');tap(h,'choice-mobilize');h.draw();const seen=scan(h);

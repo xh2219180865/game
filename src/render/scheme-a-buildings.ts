@@ -1,4 +1,5 @@
 import type {CampType,FactionId} from '../core/types.ts';
+import { factionColor } from './faction-palette.ts';
 
 const P={wall:'#F5EFDB',side:'#D5D4BE',stone:'#BBC4B4',step:'#E7E6D2',wood:'#94704E',woodLight:'#C0A477',dark:'#3D534C',tile:'#657E7B',tileLight:'#94AAA0',tileShade:'#415F5C',gold:'#C4AC76'};
 const NEUTRAL={...P,wall:'#D9DCDE',side:'#AFB5B9',stone:'#ADB5BB',step:'#D5D9DC',dark:'#495159',tile:'#7D858D',tileLight:'#A7AFB5',tileShade:'#535E68'};
@@ -44,7 +45,7 @@ export function drawSchemeABuilding(ctx:CanvasRenderingContext2D,x:number,y:numb
   if(![x,y,size].every(Number.isFinite)||size<=0||!['barracks','archery','relay','fort'].includes(type))return;
   const level=Number.isFinite(tier)?Math.max(1,Math.min(3,Math.floor(tier))):1;
   const p=owner===null?NEUTRAL:P;
-  const color=owner==='P'?'#568C78':owner==='E'||owner==='E1'?'#B96A55':owner==='E2'?'#BC9C50':owner==='E3'?'#837798':'#7D858D';
+  const color=factionColor(owner);
   ctx.save();ctx.translate(x,y);ctx.scale(size/28,size/28);ctx.lineJoin='round';ctx.lineCap='round';
   ctx.fillStyle='#50675420';ctx.beginPath();ctx.ellipse(1,20,29,5,0,0,Math.PI*2);ctx.fill();
   face(ctx,p.stone,[[-29,17],[-20,9],[22,9],[30,17],[23,23],[-24,23]]);

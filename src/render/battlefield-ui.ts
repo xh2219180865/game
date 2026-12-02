@@ -1,3 +1,5 @@
+import { factionColor } from './faction-palette.ts';
+import type { FactionId } from '../core/types.ts';
 import { displayFont } from './typography.ts';
 import { drawMobileIcon } from './mobile-icons.ts';
 
@@ -7,7 +9,7 @@ export function fieldOrderLift(height:number,top:number,bottom:number):number{
 }
 
 /** Ink, timber and cloth replace boxed dashboard controls. All text is live battle data. */
-export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,clock:string,standing:string,mapName:string,pressed:boolean):void{
+export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,clock:string,standing:string,mapName:string,pressed:boolean,stats:readonly {faction:FactionId;camps:number}[]=[]):void{
   c.save();c.setLineDash([]);c.lineJoin='round';
   const shade=c.createLinearGradient(0,0,0,top+92);
   shade.addColorStop(0,'#181D1CD9');shade.addColorStop(.55,'#202721A0');shade.addColorStop(1,'#20272100');
@@ -18,9 +20,17 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
   drawMobileIcon(c,33,y+16,16,'pause','#E6D3AA');
   c.fillStyle='#EAE0C8';c.textAlign='center';c.textBaseline='middle';
   c.font='500 29px Georgia, "Songti SC", serif';c.fillText(clock,w/2,top+24);
-  c.font=`400 11px ${displayFont()}`;c.fillStyle='#CCBFA2';c.fillText(mapName,w/2,top+48);
+  c.font=`400 11px ${displayFont()}`;c.fillStyle='#CCBFA2';c.fillText(mapName,w/2,top+58);
   c.textAlign='right';c.font=`400 12px ${displayFont()}`;c.fillText('战况',w-17,top+13);
   c.font='500 11px sans-serif';c.fillStyle='#F0E3C5';c.fillText(standing,w-17,top+32);
+  const total=stats.reduce((n,s)=>n+s.camps,0),barWidth=Math.min(132,w*.32),left=(w-barWidth)/2;
+  c.fillStyle='#15191F';c.fillRect(left-1,top+42,barWidth+2,7);
+  let offset=left;
+  for(const id of ['P','E1','E2','E3'] as const){
+    const camps=stats.filter(s=>s.faction===id||(id==='E1'&&s.faction==='E')).reduce((n,s)=>n+s.camps,0);
+    const span=total?barWidth*camps/total:0;if(!span)continue;
+    c.fillStyle=factionColor(id);c.fillRect(offset,top+43,span,5);offset+=span;
+  }
   c.restore();
 }
 

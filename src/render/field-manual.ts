@@ -10,7 +10,7 @@ import { infantryDistanceFrame } from './sample-sprite-regions.ts';
 export type ManualChapter=0|1|2;
 export const MANUAL_STEPS=[
   ['按住己方营地','沿道路拖向相邻营地','松手派出一半，留下守军'],
-  ['兵力达到门槛，点建筑檐角箭头','军牌数字是现有驻军，升级先扣兵','最高三级，出兵不会降级'],
+  ['兵力达到门槛，轻点屋顶军徽','军徽数字是现有驻军，升级先扣兵','1～3 枚铆钉表示等级，出兵不降级'],
   ['点底部锦囊，再点合法目标','乡勇立即补兵，受容量限制','兼行随下一次合法派兵生效'],
 ] as const;
 // Isolated, static road geometry; this illustration never receives a player session.

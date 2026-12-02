@@ -14,6 +14,23 @@ function fixture(): Battle {
   return b;
 }
 function camp(b: Battle, id: string): Camp { return b.camps.find(c => c.id.endsWith(id))!; }
+
+test('arrival impact reports actual simultaneous defending losses once without changing capture or tie rules',()=>{
+  for(const [garrison,friendly,attackers,loss,owner,remaining]of [
+    [25,0,[['P',10]],10,'E1',15],[25,0,[['P',25]],25,'E1',0],
+    [8,0,[['P',25]],8,'P',17],[0,0,[['P',25]],0,'P',25],
+    [25,5,[['P',10]],10,'E1',20],[25,0,[['P',10],['E2',10]],0,'E1',25],
+    [25,0,[['P',30],['E2',10]],20,'E1',5],
+  ] as const){
+    const b=createBattle('A01',{id:'impact-loss',firstDragCompleted:true});for(const c of b.camps){c.feintUntil=1000000;c.nextShotAtMs=null;}
+    const target=b.camps.find(c=>c.id==='A01-N4')!;target.owner='E1';target.garrison=garrison;
+    if(friendly)incoming(b,target,'E1',friendly);for(const [faction,count]of attackers)incoming(b,target,faction,count);
+    const events=advanceBattle(b,1000),reports=events.filter(e=>e.defenderLoss!==undefined);
+    assert.equal(reports.length,1);assert.equal(reports[0]!.defenderLoss,loss);assert.equal(reports[0]!.reason,'enemy');
+    assert.equal(target.owner,owner);assert.equal(target.garrison,remaining);assert.equal(events.filter(e=>e.type==='arrival').length,attackers.length+(friendly?1:0));
+    assert.equal(events.some(e=>e.type==='capture'),owner==='P');assert.equal(JSON.stringify(b).includes('defenderLoss'),false,'feedback metadata never enters the save state');
+  }
+});
 function dispatch(b: Battle, source: Camp, target: Camp, sequence = 1): Army {
   const r = applyBattleAction(b, { kind: 'dispatch', faction: source.owner!, sequence, sourceId: source.id, targetId: target.id });
   assert.equal(r.ok, true);

@@ -15,7 +15,7 @@ export function eventSound(event:BattleEvent):Sound|null {
   switch(event.type){
     case 'result': return {...common,key:'result',frequency:event.faction==='P'?523:event.amount===1?330:220,end:event.faction==='P'?784:event.amount===1?330:165,duration:.32,priority:9};
     case 'capture': return {...common,key:'capture',frequency:392,end:587,duration:.2,priority:8};
-    case 'upgrade': return {...common,key:'command',frequency:360,end:540,duration:.16,priority:6,wave:'triangle'};
+    case 'upgrade': return {...common,key:'upgrade',frequency:1120,end:1040,duration:.16,priority:6,wave:'triangle'};
     case 'card': return {...common,key:'command',frequency:event.reason==='mobilize'?110:event.reason==='feint'?170:330,end:event.reason==='mobilize'?70:event.reason==='feint'?80:440,duration:.16,priority:6,wave:'triangle'};
     case 'dispatch': return {...common,key:'dispatch',frequency:220,end:event.reason==='march'?440:290,priority:4};
     case 'arrival': return {...common,key:'arrival',frequency:event.reason==='friendly'?330:180,end:event.reason==='friendly'?392:130,wave:'triangle'};
@@ -68,7 +68,11 @@ export class GameAudio {
     const fresh=events.filter(e=>e.id>this.lastEvent);this.lastEvent=Math.max(this.lastEvent,...events.map(e=>e.id));
     if(!enabled){this.stop();return;}
     const sounds=fresh.map(eventSound).filter((s):s is Sound=>s!==null).sort((a,z)=>z.priority-a.priority);
-    if(sounds[0])this.afterResume(sounds[0],()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion);
+    if(sounds[0]){
+      const sound=sounds[0],current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
+      this.afterResume(sound,current);
+      if(sound.key==='upgrade')this.afterResume({...sound,key:'upgrade-ring',frequency:2630,end:2500,duration:.10,wave:'sine'},current);
+    }
   }
   private emit(sound:Sound):void {
     let osc:OscillatorPort|undefined,gain:GainPort|undefined,voice:GameAudio['voices'][number]|undefined;
@@ -82,7 +86,7 @@ export class GameAudio {
       this.lastAt.set(sound.key,now);
       const start=ctx.currentTime;osc=ctx.createOscillator();gain=ctx.createGain();voice={osc,gain,priority:sound.priority,end:start+sound.duration+.01};
       osc.type=sound.wave;osc.frequency.setValueAtTime(sound.frequency,start);osc.frequency.exponentialRampToValueAtTime(sound.end,start+sound.duration);
-      gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.045,start+.01);gain.gain.exponentialRampToValueAtTime(.0001,start+sound.duration);
+      gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.045,start+(sound.key.startsWith('upgrade')?.002:.01));gain.gain.exponentialRampToValueAtTime(.0001,start+sound.duration);
       osc.connect(gain);gain.connect(ctx.destination);this.voices.push(voice);const active=voice;osc.onended=()=>this.remove(active,false);osc.start(start);osc.stop(voice.end);this.failureReported=false;
     }catch{
       if(voice)this.remove(voice,true);else{if(osc)this.releaseOscillator(osc,true);try{gain?.disconnect();}catch{/* Best-effort native cleanup. */}}

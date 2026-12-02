@@ -12,6 +12,9 @@ export type PassiveLevels = Record<PassiveCardId, number>;
 export type ActiveInventory = Record<ActiveCardId, number>;
 export interface Point { x: number; y: number }
 
+export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
+export interface TopologySpec { version: 1; template: TopologyTemplate; seed: number }
+
 export interface CampSeed extends Point {
   id: string;
   owner: FactionId | null;
@@ -33,6 +36,7 @@ export interface MapDefinition {
   name: string;
   description: string;
   tutorial: boolean;
+  river?: readonly Point[];
   camps: readonly CampSeed[];
   roads: readonly (readonly [string, string])[];
   aiFirstAt: number;
@@ -83,6 +87,7 @@ export interface Battle {
   rulesetId: 'tc-v1';
   ruleRevision: '1.5' | '1.6';
   mapId: MapId;
+  topology?: TopologySpec;
   gameMs: number;
   deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';
@@ -104,6 +109,8 @@ export interface BattleEvent {
   targetId?: string;
   faction?: FactionId;
   amount?: number;
+  /** Actual defending-pool loss, once per simultaneous arrival group; presentation metadata only. */
+  defenderLoss?: number;
   position?: Point;
   reason?: string;
 }

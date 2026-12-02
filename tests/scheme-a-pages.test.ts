@@ -88,15 +88,15 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     // Controlled ownership and a one-millisecond deadline feed the real terminal rule and normal economy settlement.
     for(const camp of battle.camps)camp.owner=won?'P':'E1';battle.deadlineMs=1;
     const events=advanceBattle(battle,1);assert.ok(events.some(e=>e.type==='result'));assert.equal(battle.status,'finished');
-    const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();
+    const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
     assert.equal(h.labels.some(l=>l.text==='冠军奖励 · 策略任选一张'),won);
     if(won){
-      assert.ok(h.view.regions.some(r=>r.id==='choose-reward'&&r.label==='领取奖励'));
+      assert.ok(!h.view.regions.some(r=>r.id==='choose-reward'),'selection required before claiming');
       assert.ok(h.labels.some(l=>l.text==='冠军奖励 · 策略任选一张'&&l.y===height-12-143),'fixed action area retains the exact entitlement on every screen size');
     }
-    assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
+    assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),false);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`本周 ${result.winsAfter} 胜`));
     seek('result-details').run();draw();const full=scan(height-12-151);
     assert.ok(full.includes(`本周 ${result.winsAfter} 胜`));

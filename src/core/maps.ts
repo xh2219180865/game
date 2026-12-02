@@ -1,3 +1,4 @@
+import { generateTopology } from './topology.ts';
 import type { Battle, CampSeed, CampType, FactionId, MapDefinition, MapId, Tier } from './types.ts';
 
 type NodeRow = [string, number, number, FactionId | null, CampType, Tier, number];
@@ -51,13 +52,15 @@ export const MAPS: Record<MapId, MapDefinition> = {
   ]),
 };
 
-export function neighbors(b: Pick<Battle,'mapId'|'ruleRevision'|'camps'>, id: string): string[] {
+export function battleMap(b: Pick<Battle,'mapId'|'topology'>):MapDefinition { return b.topology?generateTopology(b.topology):MAPS[b.mapId]; }
+
+export function neighbors(b: Pick<Battle,'mapId'|'ruleRevision'|'camps'|'topology'>, id: string): string[] {
   if (!b.camps.some(c=>c.id===id)) return [];
   if (b.ruleRevision==='1.5') return b.camps.filter(c=>c.id!==id).map(c=>c.id);
-  return MAPS[b.mapId].roads.flatMap(([a,z])=>a===id?[z]:z===id?[a]:[]);
+  return battleMap(b).roads.flatMap(([a,z])=>a===id?[z]:z===id?[a]:[]);
 }
 
-export function connected(b: Pick<Battle,'mapId'|'ruleRevision'|'camps'>, sourceId: string, targetId: string): boolean {
+export function connected(b: Pick<Battle,'mapId'|'ruleRevision'|'camps'|'topology'>, sourceId: string, targetId: string): boolean {
   return sourceId!==targetId && b.camps.some(c=>c.id===targetId) && neighbors(b,sourceId).includes(targetId);
 }
 

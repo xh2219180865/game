@@ -94,7 +94,7 @@ for(const [width,height]of SIZES)test(`strategy pending reward ${width}: catalog
   assert.ok(!h.v.regions.some(r=>r.id==='library-claim'));
   for(const id of CARD_IDS){h.seek(`library-${id}`);const offset=h.state.scroll;h.tap(`library-${id}`);h.draw();h.tap('card-sheet-done');h.draw();assert.equal(h.state.scroll,offset);}
   h.seek('library-fortification');h.tap('library-fortification');h.draw();assert.match(h.d.marks.filter(m=>m.visible).map(m=>m.text).join(''),/通关.*解锁/);
-  h.tap('card-sheet-close');h.draw();h.tap('back');h.draw();assert.equal(h.s.page,'home');assert.equal(h.find('primary').label,'领取奖励');h.tap('primary');h.draw();assert.equal(h.s.page,'choice');assert.deepEqual(h.snapshot(),before);
+  h.tap('card-sheet-close');h.draw();h.tap('back');h.draw();assert.equal(h.s.page,'home');assert.equal(h.find('home-result').label,'待领战赏');h.tap('home-result');h.draw();assert.equal(h.s.page,'choice');assert.deepEqual(h.snapshot(),before);
 });
 
 for(const [width,height]of SIZES)for(const maximum of [false,true])test(`preparation strategy details ${width}, maximum ${maximum}: real seven-card entries preserve exact holdings and bonuses separately from the catalogue`,async()=>{

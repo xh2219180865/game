@@ -107,14 +107,14 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   for(let i=0;i<1000&&h.session.page==='battle';i++){h.session.tick(250);if(h.session.busy)await idle(h.session);}
   await idle(h.session);assert.equal(h.session.page,'result');
   assert.ok(h.session.profile!.latestResult);h.session.page='home';h.draw();
-  assert.equal(h.find('primary').label,'查看战果');const resultState=h.snapshot();
-  h.tap('primary');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
+  assert.equal(h.find('home-result').label,'查看战报');const resultState=h.snapshot();
+  h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
   // A pending reward is a separate saved UI state; this does not manufacture a reward claim.
   const p=h.session.profile!;p.latestResult!.resultAcknowledged=true;
   p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
-  h.session.page='home';h.draw();assert.equal(h.find('primary').label,'领取奖励');const rewardState=h.snapshot();
-  h.tap('primary');h.draw();assert.equal(h.session.page,'choice');assert.deepEqual(h.snapshot(),rewardState);
-  h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复记录');const failureState=h.snapshot();
+  h.session.page='home';h.draw();assert.equal(h.find('home-result').label,'待领战赏');const rewardState=h.snapshot();
+  h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);
+  h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复军册');const failureState=h.snapshot();
   h.tap('primary');h.draw();assert.equal(h.session.page,'recovery');assert.deepEqual(h.snapshot(),failureState);
 });
 

@@ -2,15 +2,16 @@ import { add, ceil, compare, divide, floor, fraction, minimum, multiply, ONE, su
 import type { Fraction } from './fraction.ts';
 import { CAMP_CONFIG, campCapacity, emptyInventory, emptyPassives, productionRate, SHOT_INTERVAL, TOWER_RANGE, movementSpeed, UPGRADE } from './config.ts';
 import { armyPosition, distance, travelTime, volleyOffset } from './geometry.ts';
-import { connected, MAPS } from './maps.ts';
+import { battleMap, connected } from './maps.ts';
 import type { ActionResult, ActiveInventory, Army, Battle, BattleAction, BattleEvent, Camp, Faction, FactionId, MapId, PassiveLevels } from './types.ts';
 
-export function createBattle(mapId: MapId, options: { id: string; firstDragCompleted?: boolean; passives?: PassiveLevels; inventory?: ActiveInventory; ruleRevision?: Battle['ruleRevision'] }): Battle {
-  const map = MAPS[mapId];
+export function createBattle(mapId: MapId, options: { id: string; firstDragCompleted?: boolean; passives?: PassiveLevels; inventory?: ActiveInventory; ruleRevision?: Battle['ruleRevision']; topology?: Battle['topology'] }): Battle {
+  const map = battleMap({mapId,topology:options.topology});
+  if(map.id!==mapId||(options.topology&&options.ruleRevision==='1.5'))throw new RangeError('Incompatible topology');
   const ids = [...new Set(map.camps.flatMap(c => c.owner ? [c.owner] : []))];
   const ruleRevision=options.ruleRevision??'1.6';
   const aiIds: FactionId[]=ids.filter(id=>id!=='P');
-  return { id: options.id, mapId, rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : 240000,
+  return { id: options.id, mapId, ...(options.topology?{topology:{...options.topology}}:{}), rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : 240000,
     status: 'running', awaitingFirstDispatch: mapId === 'L01' && !options.firstDragCompleted, hasPlayerDispatch: false,
     camps: map.camps.map(c => ({ ...c, credit: ZERO, mobilizeUntil: 0, bonusBudget: ZERO, feintUntil: 0, nextShotAtMs: c.owner && c.type === 'fort' ? SHOT_INTERVAL[c.tier] : null })),
     factions: ids.map(id => ({ id, eliminated: false, rank: null, passives: !map.tutorial && id === 'P' ? { ...options.passives ?? emptyPassives() } : emptyPassives(),
@@ -132,11 +133,12 @@ function arrivals(b: Battle, events: BattleEvent[]): void {
     for (const a of incoming) {
       if (a.faction === oldOwner) defenders += a.remainingCount;
       else attackers.set(a.faction, (attackers.get(a.faction) ?? 0) + a.remainingCount);
-      emit(b, events, { type: 'arrival', sourceId: a.sourceId, targetId: c.id, faction: a.faction, amount: a.remainingCount, reason:a.faction===oldOwner?'friendly':'enemy' });
     }
     const total = [...attackers.values()].reduce((s, n) => s + n, 0);
     const majority = [...attackers].find(([, n]) => n > total - n);
     const strength = majority ? 2 * majority[1] - total : 0;
+    const impact=incoming.find(a=>a.faction!==oldOwner);
+    for(const a of incoming)emit(b,events,{type:'arrival',sourceId:a.sourceId,targetId:c.id,faction:a.faction,amount:a.remainingCount,reason:a.faction===oldOwner?'friendly':'enemy',...(a===impact?{defenderLoss:Math.min(defenders,strength)}:{})});
     if (majority && strength > defenders) {
       c.owner = majority[0]; c.garrison = strength - defenders;
       c.credit = ZERO; c.mobilizeUntil = 0; c.bonusBudget = ZERO; c.feintUntil = 0;

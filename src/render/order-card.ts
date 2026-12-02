@@ -9,18 +9,18 @@ export function drawOrderMount(ctx:CanvasRenderingContext2D,x:number,y:number,w:
   ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';
   ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
   ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
-  ctx.fillStyle='#100D0A70';ctx.fillRect(x+3,y+3,w-3,h-3);
+  ctx.fillStyle=muted?'#10101070':'#100D0A70';ctx.fillRect(x+3,y+3,w-3,h-3);
   ctx.beginPath();ctx.moveTo(x+4,y+3);ctx.lineTo(x+w-4,y+3);ctx.lineTo(x+w-5,y+h-5);
   ctx.lineTo(x+w*.73,y+h-7);ctx.lineTo(x+w*.45,y+h-5);ctx.lineTo(x+5,y+h-7);ctx.closePath();
-  ctx.fillStyle=muted?'#C7C6B9':'#D7C09A';ctx.fill();
+  ctx.fillStyle=muted?'#C6C6C6':'#D7C09A';ctx.fill();
   ctx.save();ctx.clip();
   if(!muted)drawArt(ctx,'silk-texture',x+4,y+3,w-8,h-8,'cover');
-  ctx.fillStyle=muted?'#74746C18':'#70502C17';ctx.fillRect(x+4,y+3,w-8,h-8);ctx.restore();
+  ctx.fillStyle=muted?'#74747418':'#70502C17';ctx.fillRect(x+4,y+3,w-8,h-8);ctx.restore();
   for(const yy of [y+1,y+h-6]){
-    ctx.fillStyle=muted?'#514D44':'#3C2A1D';ctx.fillRect(x,yy,w,5);
-    ctx.fillStyle=muted?'#898174':'#A18154';ctx.fillRect(x+1,yy+.5,w-2,.7);
-    ctx.fillStyle='#130E0B80';ctx.fillRect(x+2,yy+3,w-4,1);
-    for(const xx of [x+7,x+w-9]){ctx.fillStyle=muted?'#79776E':'#8F422F';ctx.fillRect(xx,yy-1,2,8);}
+    ctx.fillStyle=muted?'#515151':'#3C2A1D';ctx.fillRect(x,yy,w,5);
+    ctx.fillStyle=muted?'#898989':'#A18154';ctx.fillRect(x+1,yy+.5,w-2,.7);
+    ctx.fillStyle=muted?'#13131380':'#130E0B80';ctx.fillRect(x+2,yy+3,w-4,1);
+    for(const xx of [x+7,x+w-9]){ctx.fillStyle=muted?'#797979':'#8F422F';ctx.fillRect(xx,yy-1,2,8);}
   }
   ctx.restore();
 }
@@ -28,23 +28,36 @@ export function drawOrderMount(ctx:CanvasRenderingContext2D,x:number,y:number,w:
 /** Thin bronze-edged field orders carry the same silk-ground vignettes as the card album.
  * The caller owns text, inventory and input; the upper silk strip and lower-right corner are kept for them.
  */
-export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean):void{
+export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,clock=0,reduced=true):void{
   if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint'].includes(id))return;
   const top=y+(pressed?2:0),titleHeight=22;
   ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';
   ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
-  drawOrderMount(ctx,x,top,w,h);
+  const nativeGray=!available&&typeof ctx.filter==='string';
+  if(nativeGray)ctx.filter='grayscale(100%)';
+  drawOrderMount(ctx,x,top,w,h,!available);
+  ctx.fillStyle=available?'#302319E8':'#303030';ctx.fillRect(x+4,top+4,w-8,h-10);
+  ctx.strokeStyle=available?'#96734435':'#77777735';ctx.lineWidth=.7;
+  for(let row=0;row<6;row++){
+    const yy=top+8+row*(h-16)/6;ctx.beginPath();ctx.moveTo(x+6,yy);ctx.bezierCurveTo(x+w*.3,yy+3,x+w*.65,yy-3,x+w-6,yy+1);ctx.stroke();
+  }
   if(pressed){ctx.fillStyle='#39291C18';ctx.fillRect(x+4,top+4,w-8,h-10);}
-  ctx.save();ctx.globalAlpha*=available?1:.52;
-  drawStrategyIllustration(ctx,x+6,top+titleHeight,w-12,h-titleHeight-13,id);
+  ctx.save();ctx.globalAlpha*=available?1:.62;
+  drawStrategyIllustration(ctx,x+6,top+titleHeight,w-12,h-titleHeight-13,id,!available&&!nativeGray);
   ctx.restore();
   // The caller's name remains on an uncluttered silk strip, separate from the picture.
   // Calm the cloth behind the live name, leaving its irregular edge and battens exposed.
-  ctx.fillStyle=pressed?'#C6B18C90':'#E1CBA570';ctx.fillRect(x+5,top+5,w-10,titleHeight-6);
+  ctx.fillStyle=available?(pressed?'#463321':'#33271EC0'):'#333333';ctx.fillRect(x+5,top+5,w-10,titleHeight-6);
   ctx.restore();
   ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';
   ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
-  if(selected){
+  rounded(ctx,x+2,top+2,w-4,h-4,3);ctx.strokeStyle=available?'#9B7948':'#777777';ctx.lineWidth=1.2;ctx.stroke();
+  if(available){
+    const pulse=reduced?.45:(Math.sin(clock/600)+1)/2;
+    ctx.save();ctx.globalAlpha*=.2+pulse*.4;ctx.strokeStyle='#F0D397';ctx.lineWidth=1;
+    rounded(ctx,x+4,top+4,w-8,h-8,2);ctx.stroke();ctx.restore();
+  }
+  if(selected&&available){
     rounded(ctx,x+2,top+2,w-4,h-4,1);ctx.strokeStyle='#964734';ctx.lineWidth=1.5;ctx.stroke();
     // A small cinnabar check seal reads in greyscale too and leaves the inventory corner free.
     ctx.fillStyle='#964734';ctx.fillRect(x+5,top+5,10,10);

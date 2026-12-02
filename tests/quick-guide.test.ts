@@ -49,7 +49,8 @@ test('manual chapter change fades only the new illustration and instructions for
 });
 
 test('upgrade illustrations pair each required garrison with its real post-upgrade remainder',async()=>{
-  const h=await harness(375,812),before=h.snapshot(),counts:string[]=[],levels:string[]=[];
+  const h=await harness(375,812),before=h.snapshot(),counts:string[]=[],levels:string[]=[];let rivets=0;
+  const arc=h.ctx.arc;h.ctx.arc=(x,y,r,...rest)=>{if(r===1.5&&h.ctx.fillStyle==='#E8C579')rivets++;arc.call(h.ctx,x,y,r,...rest);};
   const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(h.ctx.font===CAMP_COUNT_FONT)counts.push(label);if(['一级','二级','三级'].includes(label))levels.push(label);original.call(h.ctx,label,x,y);};
   h.tap(h.find('about-chapter-1'));h.draw(100000);
   const expected:string[]=[];
@@ -57,7 +58,7 @@ test('upgrade illustrations pair each required garrison with its real post-upgra
     const b=createBattle('L01',{id:'manual-upgrade-check',firstDragCompleted:true}),c=b.camps.find(c=>c.owner==='P')!;c.tier=tier;c.garrison=UPGRADE[tier].threshold;expected.push(String(c.garrison));
     assert.ok(applyBattleAction(b,{kind:'upgrade',faction:'P',sequence:1,targetId:c.id}).ok);expected.push(String(c.garrison));
   }
-  assert.deepEqual(counts,expected);assert.deepEqual(levels,['一级','二级','二级','三级']);assert.deepEqual(h.snapshot(),before);
+  assert.deepEqual(counts,expected);assert.deepEqual(levels,[]);assert.equal(rivets,8);assert.deepEqual(h.snapshot(),before);
 });
 
 for(const [width,height]of SIZES){

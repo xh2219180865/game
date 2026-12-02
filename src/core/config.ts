@@ -45,7 +45,8 @@ export function movementSpeed(b: Pick<Battle,'ruleRevision'>, camp: Camp, owner:
   return Math.min(48,24*CAMP_CONFIG[camp.type].speed*(1+asNumber(passiveBonus(15,owner.passives.logistics)))*(march?1.4:1));
 }
 
-export function productionRate(b: Pick<Battle,'ruleRevision'>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
+export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
   const rate=naturalRate(camp,owner,atMs);
-  return b.ruleRevision==='1.5'?rate:multiply(rate,fraction(3,4));
+  const multiplier=b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`?2:1;
+  return b.ruleRevision==='1.5'?rate:multiply(rate,fraction(3*multiplier,4));
 }

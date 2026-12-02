@@ -1,6 +1,7 @@
 import type { CampType, FactionId, Tier } from '../core/types.ts';
 import { drawArt } from './assets.ts';
 import { drawSchemeABuilding } from './scheme-a-buildings.ts';
+import { factionColor } from './faction-palette.ts';
 import { BATTLE_SPRITE_CROPS } from './battle-sprite-regions.ts';
 
 type Point=readonly [number,number];
@@ -22,7 +23,7 @@ function roofGlaze(ctx:CanvasRenderingContext2D,type:CampType,level:Tier,width:n
   const crop=BATTLE_SPRITE_CROPS[`camp-${type}-${level}`];
   const ratio=crop[2]/crop[3],w=Math.min(width,height*ratio),h=w/ratio;
   const polygons=CAMP_ROOF_PANELS[type][level];
-  const color=owner==='P'?'#49A28D':owner==='E'||owner==='E1'?'#D06C50':owner==='E2'?'#D2AC4F':owner==='E3'?'#A38CC4':'#858B90';
+  const color=factionColor(owner);
   ctx.save();ctx.globalAlpha*=owner===null?.50:.32;
   for(const polygon of polygons)face(ctx,color,polygon.map(([u,v])=>[-w/2+u*w,22-h+v*h] as const));
   ctx.restore();

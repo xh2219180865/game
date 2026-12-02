@@ -2,10 +2,11 @@ import type { ActiveCardId, CampType, FactionId, CardId, TroopType, PassiveCardI
 import { drawCampArchitecture } from './camp-architecture.ts';
 import { drawArt } from './assets.ts';
 import { displayFont } from './typography.ts';
+import { FACTION_COLORS, factionColor } from './faction-palette.ts';
+export { factionColor } from './faction-palette.ts';
 
-export const COLORS={paper:'#E9E3D5',ink:'#303832',player:'#286C5C',enemy1:'#B13D36',enemy2:'#C99A32',enemy3:'#5F579C',neutral:'#D8D0C2',surface:'#F4EFE3',muted:'#5F6055'};
-export function factionColor(id:FactionId|null):string{return id==='P'?COLORS.player:id==='E2'?COLORS.enemy2:id==='E3'?COLORS.enemy3:id?COLORS.enemy1:COLORS.neutral;}
-export function factionName(id:FactionId|null):string{return id==='P'?'青旗军 · 你':id==='E2'?'金旗军 · 电脑乙':id==='E3'?'紫旗军 · 电脑丙':id?'赤旗军 · 电脑甲':'中立营地';}
+export const COLORS={paper:'#E9E3D5',ink:'#303832',...FACTION_COLORS,surface:'#F4EFE3',muted:'#5F6055'};
+export function factionName(id:FactionId|null):string{return id==='P'?'赤旗军 · 你':id==='E2'?'绿旗军 · 电脑乙':id==='E3'?'紫旗军 · 电脑丙':id?'蓝旗军 · 电脑甲':'中立营地';}
 export function rounded(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r=12):void{
   const k=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+k,y);ctx.lineTo(x+w-k,y);ctx.quadraticCurveTo(x+w,y,x+w,y+k);ctx.lineTo(x+w,y+h-k);ctx.quadraticCurveTo(x+w,y+h,x+w-k,y+h);ctx.lineTo(x+k,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-k);ctx.lineTo(x,y+k);ctx.quadraticCurveTo(x,y,x+k,y);ctx.closePath();
 }
@@ -187,24 +188,50 @@ export function cardAccent(ctx:CanvasRenderingContext2D,x:number,y:number,id:Act
   ctx.restore();
 }
 
-/** A quiet narrow tally; count leads, level stays secondary, ownership is a small cloth edge. */
-export const CAMP_COUNT_FONT='500 14px Georgia, "Songti SC", serif';
-export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value:number,id:FactionId|null,selected=false,tier?:number):void{
-  if(![x,y,value].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0)return;
-  ctx.save();ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
-  const text=String(value),width=Math.max(26,Math.ceil(ctx.measureText(text).width)+8),left=x-width/2;
-  const hasTier=tier===1||tier===2||tier===3,edge=hasTier?left-22:left,right=left+width;
-  ctx.lineJoin='round';ctx.lineWidth=.8;
-  ctx.fillStyle=id===null?'#393B34':id==='P'?'#303F38':id==='E2'?'#46412E':id==='E3'?'#3E3641':'#47362F';
-  // An unframed dark slip replaces the large bright-edged plaque, inside the old clearance.
-  ctx.beginPath();ctx.moveTo(edge+2,y-9);ctx.lineTo(right-2,y-9);ctx.lineTo(right,y-6);ctx.lineTo(right-1,y+2);ctx.lineTo(right,y+7);ctx.lineTo(right-2,y+9);ctx.lineTo(edge+2,y+8);ctx.lineTo(edge,y+6);ctx.lineTo(edge+1,y-2);ctx.lineTo(edge,y-6);ctx.closePath();ctx.fill();
-  if(selected){ctx.strokeStyle='#AD956A';ctx.stroke();}
-  ctx.fillStyle=id===null?'#80877B':id==='P'?'#7F9E8E':id==='E2'?'#AA955D':id==='E3'?'#9D8BA7':'#AE7A65';ctx.fillRect(edge+5,y+7,10,1);
-  ctx.fillStyle='#E1D7BF';ctx.fillText(text,x,y+.5);
-  if(hasTier){
-    // Explicit Chinese levels remain visible; the original exact-number anchor never moves.
-    ctx.font=`400 10px ${displayFont()}`;ctx.fillStyle='#B8B0A1';
-    ctx.fillText(['一级','二级','三级'][tier-1]!,left-10,y+.5);
+/** One enamel-and-metal insignia owns the count, tier crown and ready arrow. */
+export const CAMP_COUNT_FONT='900 12px "Source Han Sans SC", "PingFang SC", sans-serif';
+export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number):number{
+  ctx.save();ctx.font=CAMP_COUNT_FONT;const width=Math.max(28,Math.ceil(ctx.measureText(String(value)).width)+12);ctx.restore();return width;
+}
+export function campBadgeMaterial(id:FactionId|null):{enamel:string;metal:string}{
+  return id==='P'?{enamel:'#862A24',metal:'#DEBB72'}:id==='E2'?{enamel:'#21513D',metal:'#CFDCD2'}:id==='E3'?{enamel:'#542766',metal:'#D9B873'}:id?{enamel:'#234E78',metal:'#BECFDF'}:{enamel:'#535650',metal:'#BEBBAA'};
+}
+export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value:number,id:FactionId|null,selected=false,tier?:number,full=false,clock=0,reduced=true,upgradeReady=false):void{
+  if(![x,y,value,clock].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0)return;
+  ctx.save();ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.setLineDash([]);
+  const text=String(value),width=campPennantWidth(ctx,value),left=x-width/2,{enamel,metal}=campBadgeMaterial(id);
+  const ready=upgradeReady&&id==='P'&&(tier===1||tier===2),pulse=reduced?.5:(Math.sin(clock*.005)+1)/2;
+  const shield=()=>{ctx.beginPath();ctx.moveTo(left+4,y-10);ctx.quadraticCurveTo(x,y-14,left+width-4,y-10);ctx.lineTo(left+width,y-7);ctx.lineTo(left+width,y+6);ctx.quadraticCurveTo(left+width,y+10,x,y+14);ctx.quadraticCurveTo(left,y+10,left,y+6);ctx.lineTo(left,y-7);ctx.closePath();};
+  ctx.lineJoin='round';
+  if(ready||full){
+    ctx.save();ctx.strokeStyle='#F2CC78';const opacity=ctx.globalAlpha;
+    for(const [lineWidth,alpha]of [[7,.05],[4,.10],[2,.18]]){ctx.lineWidth=lineWidth!;ctx.globalAlpha=opacity*(.6+pulse*.7)*alpha!;shield();ctx.stroke();}
+    ctx.restore();
+  }
+  shield();ctx.fillStyle=enamel;ctx.fill();ctx.strokeStyle=selected?'#FFF0BF':metal;ctx.lineWidth=1.2;ctx.stroke();
+  if(full){
+    ctx.save();ctx.globalAlpha*=.25+pulse*.25;ctx.shadowColor='#FFD700';ctx.shadowBlur=6;
+    ctx.strokeStyle='#FFD700';ctx.lineWidth=1;shield();ctx.stroke();ctx.restore();
+  }
+  // Engraved upper bevel and the faction-coloured lower lip belong to the same shield.
+  ctx.strokeStyle=metal;ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(left+4,y-7);ctx.quadraticCurveTo(x,y-10,left+width-4,y-7);ctx.stroke();
+  ctx.strokeStyle=factionColor(id);ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(left+4,y+7);ctx.lineTo(x,y+11);ctx.lineTo(left+width-4,y+7);ctx.stroke();
+  ctx.lineWidth=2.5;ctx.strokeStyle='#241B19';ctx.strokeText(text,x,y+.5);ctx.fillStyle='#FFFFFF';ctx.fillText(text,x,y+.5);
+  if(tier===1||tier===2||tier===3)for(let i=0;i<tier;i++){
+    const px=x+(i-(tier-1)/2)*6;ctx.fillStyle=enamel;ctx.beginPath();ctx.arc(px,y-12,2.3,0,Math.PI*2);ctx.fill();ctx.strokeStyle=metal;ctx.lineWidth=.7;ctx.stroke();
+    ctx.fillStyle='#E8C579';ctx.beginPath();ctx.arc(px,y-12,1.5,0,Math.PI*2);ctx.fill();
+  }
+  if(ready){
+    const phase=reduced?0:((clock%1400)+1400)%1400/1400;
+    const ay=y-23-phase*6;ctx.save();ctx.globalAlpha*=1-phase*.6;
+    ctx.strokeStyle='#6C471E';ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';
+    const arrow=()=>{ctx.beginPath();ctx.moveTo(x,ay+4);ctx.lineTo(x,ay-4);ctx.moveTo(x-4,ay);ctx.lineTo(x,ay-4);ctx.lineTo(x+4,ay);};
+    arrow();ctx.stroke();ctx.strokeStyle='#FFE3A0';ctx.lineWidth=2;arrow();ctx.stroke();
+    ctx.restore();
+  }
+  if(full){
+    ctx.save();ctx.globalAlpha*=reduced?.7:.35+.65*pulse;ctx.shadowColor='#FFD700';ctx.shadowBlur=6;ctx.fillStyle='#FFE8A0';
+    ctx.beginPath();ctx.arc(left+width-2,y-7,1.2,0,Math.PI*2);ctx.fill();ctx.restore();
   }
   ctx.restore();
 }

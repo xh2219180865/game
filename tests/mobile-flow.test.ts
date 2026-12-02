@@ -111,7 +111,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const close=h.find('close-camp'),upgrade=h.find('upgrade-camp-A01-P1');
     assert.ok(!h.view.regions.some(r=>['open-camp-details','upgrade'].includes(r.id)));
     assert.equal(close.h,44);assert.equal(close.w,44);assert.ok(close.x>=panel.x&&close.x+close.w<=panel.x+panel.w);
-    assert.equal(upgrade.h,44);assert.equal(upgrade.w,44);
+    assert.equal(upgrade.h,51);assert.equal(upgrade.w,44);
     assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');
     assert.ok(h.labels.includes('产兵 0.90 兵/秒'));assert.ok(h.labels.includes('容量 50 兵'));
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);

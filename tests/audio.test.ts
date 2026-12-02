@@ -186,3 +186,11 @@ for(const cancellation of ['stop','suspend','mute','match','restore','failure'] 
   h.ctx.state='running';h.time(2000);h.audio.play([h.event(2,'dispatch')],true,cancellation==='match'?'new':'old',cancellation==='restore'?2:1);
   assert.deepEqual(h.oscillators.map(o=>o.hz),[220]);
 });
+
+test('unified badge: committed upgrade rings with two short inharmonic tones, duplicates and disabled playback stay silent',()=>{
+  const {audio,oscillators,event,time}=harness();const upgrade=event(1,'upgrade');
+  audio.play([upgrade],true,'badge');assert.deepEqual(oscillators.map(o=>o.hz),[1120,2630]);
+  assert.ok(eventSound(upgrade)!.duration<=.2);audio.play([upgrade],true,'badge');assert.equal(oscillators.length,2);
+  time(1200);audio.play([event(2,'upgrade')],false,'badge');assert.equal(oscillators.length,2);assert.ok(oscillators.every(o=>o.disconnected));
+  audio.play([event(2,'upgrade')],true,'badge');assert.equal(oscillators.length,2);
+});

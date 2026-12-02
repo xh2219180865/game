@@ -64,6 +64,7 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
   data.clear();fault=null;unreadable=false;events=[];notices=[];connect();await session.load();const p=session.profile!;
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:3,march:3,supply:3,feint:3};
   p.settings.reducedMotion=new URLSearchParams(location.search).get('motion')==='reduced';p.settings.sound=new URLSearchParams(location.search).get('sound')!=='off';
+  if(scenario==='topology'){session.page='prepare';return;}
   if(scenario==='card-identity'){
     p.passiveLevels={farming:4,logistics:5,fortification:6};await session.setting('sound');session.page='prepare';return;
   }

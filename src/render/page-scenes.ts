@@ -20,11 +20,14 @@ export function fieldPaper(c:CanvasRenderingContext2D,x:number,y:number,w:number
   drawArt(c,'silk-texture',x,y,w,h,'cover');
   c.fillStyle='#FFE9BA1A';c.fillRect(x,y,w,h);
   c.restore();
+  c.save();c.shadowColor='#100705';c.shadowBlur=7;c.shadowOffsetY=3;c.strokeStyle='#462518';c.lineWidth=7;c.strokeRect(x,y,w,h);c.shadowBlur=0;c.strokeStyle='#AD8148';c.lineWidth=1;c.strokeRect(x+3,y+3,w-6,h-6);
+  for(const yy of [y-3,y+h-5]){const wood=c.createLinearGradient(0,yy,0,yy+10);wood.addColorStop(0,'#8B4933');wood.addColorStop(.45,'#51251C');wood.addColorStop(1,'#24100B');c.fillStyle=wood;c.fillRect(x-5,yy,w+10,10);c.fillStyle='#BD9459';for(const xx of [x-7,x+w+1])c.fillRect(xx,yy-1,6,12);}
+  c.restore();
 }
 
 export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,top:number,bottom:number,kind:'map'|'orders'|'records'):void{
   c.fillStyle='#2D2118';c.fillRect(0,0,w,h);drawArt(c,'war-table',0,0,w,h,'stretch');
-  if(kind==='orders'){
+  if(kind==='orders'||kind==='records'){
     c.fillStyle='#20140DCE';c.fillRect(0,0,w,h);
     // The orders sit on an uncovered timber desk; no full-page paper panel.
     c.strokeStyle='#A47C4320';c.lineWidth=1;
@@ -32,10 +35,7 @@ export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,top:n
   }else{
     c.fillStyle='#20140D45';c.fillRect(0,0,w,h);
     fieldPaper(c,14,top+62,w-28,h-top-bottom-(kind==='map'?146:80));
-    if(kind==='records'){
-      c.fillStyle='#784735';c.fillRect(w-54,top+62,19,10);
-      c.fillStyle='#553522';c.fillRect(w-52,top+64,15,1);
-    }
+
   }
 }
 

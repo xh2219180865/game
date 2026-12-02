@@ -2,7 +2,7 @@ import { advanceBattle, applyBattleAction, factionOf } from './battle.ts';
 import { campCapacity, productionRate, movementSpeed, UPGRADE } from './config.ts';
 import { asNumber } from './fraction.ts';
 import { distance, travelTime } from './geometry.ts';
-import { connected, MAPS, neighbors } from './maps.ts';
+import { battleMap, connected, MAPS, neighbors } from './maps.ts';
 import type { Battle, BattleAction, BattleEvent, Camp, FactionId } from './types.ts';
 
 export const cloneBattle = (b: Battle): Battle => JSON.parse(JSON.stringify(b)) as Battle;
@@ -17,7 +17,7 @@ type Threat = { camp: Camp; at: number; future: Battle };
 function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Battle>): BattleAction | null {
   const actor = factionOf(b, id);
   if (!actor || actor.eliminated || b.status !== 'running' || b.awaitingFirstDispatch) return null;
-  const map = MAPS[b.mapId], owned = b.camps.filter(c => c.owner === id).sort((a,z)=>a.id.localeCompare(z.id));
+  const map = battleMap(b), owned = b.camps.filter(c => c.owner === id).sort((a,z)=>a.id.localeCompare(z.id));
   const base = { faction: id, sequence: actor.lastActionSequence + 1 };
   const future = (at: number): Battle => {
     if (!predictions.has(at)) predictions.set(at, forecast(b, at).battle);

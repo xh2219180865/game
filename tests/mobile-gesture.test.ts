@@ -113,9 +113,9 @@ test('M2: a second finger cannot release or retarget the pending selected-strate
 
 test('M2: empty stock cannot be revived by dragging; a pending target tap rechecks stock spent by a concurrent transaction',async()=>{
   const h=await harness();h.s.profile!.activeInventory.supply=1;factionOf(h.s.match!.battle,'P')!.inventory.supply=1;await h.s.pause();await h.s.resume();h.draw();
-  const target=h.camp('A01-P1');h.targetDown('supply',target);assert.equal(await h.s.action({kind:'card',cardId:'supply',targetId:'A01-P1'}),true);
+  const supply=h.center('card-supply'),target=h.camp('A01-P1');h.targetDown('supply',target);assert.equal(await h.s.action({kind:'card',cardId:'supply',targetId:'A01-P1'}),true);
   const before=h.snapshot();h.release(target);await idle(h.s);h.draw();assert.deepEqual(h.snapshot(),before);assert.equal(h.s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,26);
-  h.v.cancel();h.draw();h.hold('supply',target);h.release(target);await idle(h.s);assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,null);
+  h.v.cancel();h.draw();assert.ok(!h.v.regions.some(r=>r.id==='card-supply'));h.v.down(2,supply.x,supply.y);h.v.move(2,target.x,target.y);h.release(target);await idle(h.s);assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,null);
 });
 
 for(const end of ['source','unconnected','blank','ui','cancel'] as const)test(`M2 armed march: ${end} release cannot consume a card or dispatch troops`,async()=>{

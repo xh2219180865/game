@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { campPennant } from '../src/render/art.ts';
-import { displayFont } from '../src/render/typography.ts';
+import { campPennant, CAMP_COUNT_FONT, campBadgeMaterial } from '../src/render/art.ts';
 import type { FactionId } from '../src/core/types.ts';
 
-type Call={op:string;args:unknown[];font:unknown;fill:unknown};
+type Call={op:string;args:unknown[];font:unknown;fill:unknown;stroke:unknown};
 function pennant(value:number,faction:FactionId|null='P',selected=false,tier?:number){
   const calls:Call[]=[],initial={globalAlpha:.4,font:'11px serif',fillStyle:'#123',strokeStyle:'#456',lineWidth:4,textAlign:'left',textBaseline:'top'};
   let state:Record<string,unknown>={...initial};const stack:Record<string,unknown>[]=[];
@@ -12,7 +11,7 @@ function pennant(value:number,faction:FactionId|null='P',selected=false,tier?:nu
     get(_target,key){
       if(key in state)return state[String(key)];
       if(key==='measureText')return (text:string)=>({width:text.length*9});
-      return (...args:unknown[])=>{calls.push({op:String(key),args,font:state.font,fill:state.fillStyle});if(key==='save')stack.push({...state});if(key==='restore'){assert.ok(stack.length);state=stack.pop()!;}};
+      return (...args:unknown[])=>{calls.push({op:String(key),args,font:state.font,fill:state.fillStyle,stroke:state.strokeStyle});if(key==='save')stack.push({...state});if(key==='restore'){assert.ok(stack.length);state=stack.pop()!;}};
     },
     set(_target,key,value){state[String(key)]=value;return true;},
   }) as CanvasRenderingContext2D;
@@ -20,14 +19,14 @@ function pennant(value:number,faction:FactionId|null='P',selected=false,tier?:nu
   return calls;
 }
 
-test('compact camp tallies keep exact integer text at 14 px, grow in width and preserve drawing state',()=>{
+test('compact camp tallies keep exact integer text in heavy sans-serif, grow in width and preserve drawing state',()=>{
   let previous=0;
   for(const value of [0,9,10,99,100,9999,Number.MAX_SAFE_INTEGER])for(const selected of [false,true]){
     const calls=pennant(value,'P',selected),text=calls.filter(c=>c.op==='fillText');
-    assert.equal(text.length,1);assert.equal(text[0]!.font,'500 14px Georgia, "Songti SC", serif');assert.deepEqual(text[0]!.args,[String(value),100,200.5]);
-    const left=calls.find(c=>c.op==='moveTo')!.args as number[],right=calls.find(c=>c.op==='lineTo')!.args as number[],width=right[0]!-left[0]!+4;
-    assert.equal(left[1],191);assert.equal(right[1],191);assert.ok(width>=26);assert.ok(width>=String(value).length*9+8);assert.ok(width>=previous);previous=width;
-    assert.equal(calls.filter(c=>c.op==='stroke').length,selected?1:0,'only the selected tally has an outline');
+    assert.equal(text.length,1);assert.equal(text[0]!.font,CAMP_COUNT_FONT);assert.deepEqual(text[0]!.args,[String(value),100,200.5]);
+    const left=calls.find(c=>c.op==='moveTo')!.args as number[],bevel=calls.find(c=>c.op==='quadraticCurveTo')!.args as number[],width=bevel[2]!-left[0]!+8;
+    assert.equal(left[1],190);assert.ok(width>=28-1e-8);assert.ok(width>=String(value).length*9+12-1e-8);assert.ok(width>=previous);previous=width;
+    assert.equal(calls.filter(c=>c.op==='stroke').length,3,'metal outline, bevel and faction lip stay visible');
   }
 });
 
@@ -36,6 +35,7 @@ test('camp plaques show five ownership colours without flag glyphs',()=>{
   for(const faction of ['P','E1','E2','E3',null] as const){
     const calls=pennant(23,faction);assert.ok(!calls.some(c=>c.op==='translate'||c.op==='scale'));
     colors.add(calls.find(c=>c.op==='fill')!.fill);
+    assert.equal(calls.find(c=>c.op==='stroke')!.stroke,campBadgeMaterial(faction).metal);
   }
   assert.equal(colors.size,5);
 });
@@ -44,22 +44,24 @@ test('invalid pennant values do not touch drawing state or silently round troop 
   for(const value of [-1,.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.deepEqual(pennant(value),[]);
 });
 
-test('engraved levels retain their own text space beside exact counts for every owner, tier and digit width',()=>{
+test('tier rivets retain their own space above exact counts for every owner, tier and digit width',()=>{
   for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3])for(const count of [0,30,9999,Number.MAX_SAFE_INTEGER]){
     const calls=pennant(count,owner,false,tier),text=calls.filter(c=>c.op==='fillText');
     assert.deepEqual(text[0]!.args,[String(count),100,200.5]);
-    assert.equal(text[0]!.font,'500 14px Georgia, "Songti SC", serif');
-    assert.equal(text[1]!.args[0],['一级','二级','三级'][tier-1]);
-    assert.equal(text[1]!.font,`400 10px ${displayFont()}`);
-    assert.ok(Number(text[1]!.args[1])+10<=100-Math.max(26,String(count).length*9+8)/2);
+    assert.equal(text[0]!.font,CAMP_COUNT_FONT);
+    assert.equal(text.length,1,'no Chinese tier labels obscure the shield');
+    const rivets=calls.filter(c=>c.op==='arc'&&c.args[2]===1.5);
+    assert.equal(rivets.length,tier);
+    assert.ok(rivets.every(c=>c.args[1]===188));
   }
 });
 
 
-test('timber tallies keep both precise numbers and engraved levels above 4.5 to 1 contrast for every owner',()=>{
+test('copper shields keep precise numbers above 4.5 to 1 contrast for every owner',()=>{
   const lum=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i]!,0);
   for(const owner of ['P','E1','E2','E3',null] as const){
-    const calls=pennant(30,owner,false,3),base=String(calls.find(c=>c.op==='fill')!.fill);
+    const calls=pennant(30,owner,false,3),base=campBadgeMaterial(owner).enamel;
+    assert.equal(calls.find(c=>c.op==='fill')!.fill,base);assert.ok(calls.some(c=>c.op==='strokeText'&&c.args[0]==='30'),'white numbers retain an engraved shadow outline');assert.ok(!calls.some(c=>c.op==='fillRect'),'no separate black rectangular plate');
     for(const text of calls.filter(c=>c.op==='fillText')){const a=lum(String(text.fill)),b=lum(base);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);}
   }
 });

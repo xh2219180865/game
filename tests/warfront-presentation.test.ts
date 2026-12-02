@@ -31,18 +31,18 @@ async function harness(width=375,height=812){
   return {session,view,paints,stack,ctx};
 }
 
-for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${width}: approaching soldiers behind a camp paint before its roof; drawing is read-only`,async()=>{
+for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${width}: approaching soldiers use the final world layer; drawing is read-only`,async()=>{
   const h=await harness(width,height),b=h.session.match!.battle;
   const result=applyBattleAction(b,{kind:'dispatch',faction:'E2',sequence:1,sourceId:'A01-E2',targetId:'A01-N2'});assert.ok(result.ok);
   b.gameMs=b.armies[0]!.arrivalAtMs-300;
   const before=JSON.stringify(h.session.profile);h.view.draw(100);
   const point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(b.camps.find(c=>c.id==='A01-N2')!);
-  const k=Math.min((width!-16)/360,(height!-16-12-124)/540),roofY=point.y+16-22*Math.max(20,30*k)*1.12/28;
+  const k=Math.min((width!-16)/360,(height!-16-12-140)/540),roofY=point.y+16-22*Math.max(20,30*k)*1.12/28;
   const roof=h.paints.findIndex(p=>p.src.endsWith('siege-camps.png')&&Math.abs(p.x-point.x)<.01&&Math.abs(p.y-roofY)<.01);
   const head=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(armyPosition(b.armies[0]!,b.gameMs));
   const leader=h.paints.findIndex(p=>Math.abs(p.x-head.x)<.01&&Math.abs(p.y-head.y)<.01);
   assert.ok(roof>=0&&leader>=0,'both authoritative camp and marching head are visible');
-  assert.ok(leader<roof,'a soldier approaching from the far side must not float over the near roof');
+  assert.ok(roof<leader,'the explicit world-layer order keeps units after the city artwork');
   assert.equal(JSON.stringify(h.session.profile),before);assert.equal(h.stack.length,0);
 });
 
@@ -68,7 +68,7 @@ test('forty ordinary armies and a real fire order share eighty particle slots wi
   v.draw(0);const fire=applyBattleAction(b,{kind:'card',faction:'P',sequence:41,cardId:'feint',targetId:target.id});assert.ok(fire.ok);v.events(fire.events);
   let particles=0;
   ctx.ellipse=()=>{if(['#C6AF84','#6D6A60'].includes(String(ctx.fillStyle)))particles++;};
-  ctx.arc=()=>{if(ctx.fillStyle==='#CB7051')particles++;};
+  ctx.arc=(_x,_y,r)=>{if(ctx.fillStyle==='#CB7051'||ctx.fillStyle==='#D93829'&&r<=1.7)particles++;};
   const before=JSON.stringify(s.profile);v.draw(100);
   assert.ok(particles>3&&particles<=80,`${particles} particles must include march dust and the successful order`);
   assert.equal(b.armies.length,40);assert.equal(JSON.stringify(s.profile),before);

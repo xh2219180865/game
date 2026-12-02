@@ -152,7 +152,21 @@ export class StableArmyLabels {
       const roofEdges=obstacles.filter(o=>item.point.x+item.width/2>o.x-3.5&&item.point.x-item.width/2<o.x+o.w+3.5)
         .map(o=>({x:0,y:o.y-27.5-item.point.y,anchor:0.5 as const}))
         .filter(o=>o.y<=-49&&o.y>=-75).sort((a,b)=>b.y-a.y);
-      for(const candidate of [...candidates.slice(0,6),...roofEdges,...candidates.slice(6)])if(attempt(item,candidate))break;
+      const sideEdges=items.length<=40?obstacles.flatMap(o=>[-38,-26,0,14].flatMap(y=>[
+        {x:o.x-3.5-item.point.x,y,anchor:1 as const},
+        {x:o.x+o.w+3.5-item.point.x,y,anchor:0 as const},
+      ])):[];
+      for(const candidate of [...candidates.slice(0,6),...roofEdges,...candidates.slice(6),...sideEdges])if(attempt(item,candidate))break;
+      if(!placed.has(item.id)&&items.length<=40){
+        // Floating plaques create narrow side/bottom pockets. Try exact obstacle corners,
+        // retaining the same 24px attachment limit and every collision check.
+        const corners=occupied.flatMap(o=>[o.y-27.5-item.point.y,o.y+o.h+3.5-item.point.y].flatMap(y=>[
+          {x:o.x-3.5-item.point.x,y,anchor:1 as const},
+          {x:o.x+o.w+3.5-item.point.x,y,anchor:0 as const},
+          {x:0,y,anchor:.5 as const},
+        ]));
+        for(const corner of corners)if(attempt(item,corner))break;
+      }
     }
     return placed;
   }

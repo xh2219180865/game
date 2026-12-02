@@ -70,7 +70,7 @@ test('scheme A fallback buildings retain five ownership roof colours even in the
     const roofs=new Set<string>();
     for(const owner of ['P','E1','E2','E3',null] as const){
       const d=canvas();drawSchemeABuilding(d.ctx,0,0,28,type,tier,owner);d.check();
-      const expected=owner==='P'?'#568C78':owner==='E1'?'#B96A55':owner==='E2'?'#BC9C50':owner==='E3'?'#837798':'#7D858D';
+      const expected=owner==='P'?'#D93829':owner==='E1'?'#2B73B6':owner==='E2'?'#2E8B57':owner==='E3'?'#78388C':'#7A7A7A';
       assert.ok(d.calls.filter(c=>c.op==='fill'&&c.fill===expected).length>=2,'both tiled faces show ownership');
       roofs.add(expected);
     }

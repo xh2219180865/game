@@ -1,5 +1,5 @@
 import type { Battle, BattleEvent, FactionId, Point } from '../core/types.ts';
-import { MAPS } from '../core/maps.ts';
+import { battleMap } from '../core/maps.ts';
 import { arrow, factionColor } from './art.ts';
 
 export function tacticalDuration(type:BattleEvent['type']):number {
@@ -26,13 +26,13 @@ function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:n
   ctx.fillStyle=color;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();
 }
 
-export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
+export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
   if(b.ruleRevision!=='1.6'||!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
   const palette=snow?['#8C938A25','#93988B3D','#ABB09B70','#343D354C']:sand?['#9D845A2B','#AA8E6245','#B59A707A','#493A264C']:['#8A775A22','#A38B6240','#B09B767A','#352C204B'];
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
-  for(const [index,[a,z]] of MAPS[b.mapId].roads.entries()){
+  for(const [index,[a,z]] of battleMap(b).roads.entries()){
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
     const segment=roadSegment(point(source),point(target),Math.max(16,28*scale));if(!segment)continue;
     const active=a===selectedId||z===selectedId,seed=index*1.71+b.mapId.charCodeAt(0);

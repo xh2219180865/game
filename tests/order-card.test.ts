@@ -52,8 +52,9 @@ test('selection remains geometric, pressing shifts the whole face, and unavailab
   const image=(d:ReturnType<typeof canvas>)=>d.calls.find(c=>c.op==='drawImage'&&(c.args[0] as ArtImage).src==='assets/art/strategy-props.png')!;
   const origin=(d:ReturnType<typeof canvas>)=>d.calls.find(c=>c.op==='translate')!.args;
   assert.equal(Number(origin(pressed)[1]),Number(origin(base)[1])+2);
-  assert.deepEqual(image(unavailable).args,image(base).args);
-  assert.equal(image(unavailable).alpha,.7*.52);assert.equal(image(base).alpha,.7);
+  assert.ok(!unavailable.calls.some(c=>c.op==='drawImage'),'native Canvas without filter uses the gray vector fallback');
+  assert.ok(unavailable.calls.some(c=>c.op==='fill'));assert.equal(image(base).alpha,.7);
+  for(const [key,value] of unavailable.styles as [string,unknown][]){if(key==='fillStyle'||key==='strokeStyle'){const color=String(value);if(/^#[0-9A-F]{6,8}$/i.test(color))assert.equal(color.slice(1,3).toLowerCase(),color.slice(3,5).toLowerCase());}}
   assert.notDeepEqual(pressed.styles,base.styles);
 });
 

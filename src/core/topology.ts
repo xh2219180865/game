@@ -1,0 +1,137 @@
+import type { CampSeed, FactionId, MapDefinition, MapId, Point, TopologySpec, TopologyTemplate } from './types.ts';
+
+export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'峡谷关隘',poisson:'山河散阵'};
+export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03'};
+export const PRESET_SEEDS:Record<TopologyTemplate,number>={radial:101,pass:202,poisson:303};
+export const NODE_SPACING=88;
+// Tall buildings plus floating HUD need more vertical space on a 320px screen.
+export const NODE_VERTICAL_SPACING=124;
+export const MAP_SIZE={width:360,height:540} as const;
+export function validTopology(value:unknown):value is TopologySpec {
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const s=value as TopologySpec;
+  return Object.keys(s).length===3&&s.version===1&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
+}
+export function seededRandom(seed:number):()=>number {
+  let state=seed>>>0;
+  return ()=>{state=(state+0x6d2b79f5)>>>0;let n=state;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
+}
+export function sampleBezier(control:readonly Point[],steps=64):Point[]{
+  if(control.length!==4||control.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y))||!Number.isInteger(steps)||steps<1||steps>256)throw new RangeError('Invalid Bézier curve');
+  const [a,b,c,d]=control as [Point,Point,Point,Point];
+  return Array.from({length:steps+1},(_,i)=>{const t=i/steps,u=1-t;return {x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y};});
+}
+export function segmentDistance(p:Point,a:Point,b:Point):number{
+  const dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy,t=length?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/length)):0;
+  return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+}
+export function riverDistance(p:Point,points:readonly Point[]):number{return Math.min(...points.slice(1).map((b,i)=>segmentDistance(p,points[i]!,b)));}
+export function riverCrossings(a:Point,b:Point,points:readonly Point[]):{x:number;y:number;sin:number}[]{
+  const found:{x:number;y:number;sin:number}[]=[];
+  for(let i=1;i<points.length;i++){
+    const c=points[i-1]!,d=points[i]!,ux=b.x-a.x,uy=b.y-a.y,vx=d.x-c.x,vy=d.y-c.y,det=ux*vy-uy*vx;
+    if(Math.abs(det)<1e-9)continue;
+    const t=((c.x-a.x)*vy-(c.y-a.y)*vx)/det,u=((c.x-a.x)*uy-(c.y-a.y)*ux)/det;
+    if(t<0||t>1||u<0||u>1)continue;
+    const p={x:a.x+t*ux,y:a.y+t*uy,sin:Math.abs(det)/(Math.hypot(ux,uy)*Math.hypot(vx,vy))};
+    if(!found.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<1e-6))found.push(p);
+  }
+  return found;
+}
+
+/** Bridson active-list sampling, with the four spawn anchors inserted first. */
+export function poissonPoints(seed:number,count:number,anchors:readonly Point[],clear:(p:Point)=>boolean=()=>true):Point[]{
+  if(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||!Number.isInteger(count)||count<9||count>12||anchors.length!==4)throw new RangeError('Invalid Poisson parameters');
+  const random=seededRandom(seed),points=anchors.map(p=>({...p})),active=points.map((_,i)=>i);
+  const inside=(p:Point)=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=46&&p.x<=MAP_SIZE.width-46&&p.y>=100&&p.y<=MAP_SIZE.height-76;
+  if(points.some((p,i)=>!inside(p)||!clear(p)||points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<=NODE_SPACING)))throw new RangeError('Invalid spawn anchors');
+  // At most 12 points: a direct distance scan is simpler than a spatial grid.
+  while(active.length&&points.length<count){
+    const index=Math.floor(random()*active.length),origin=points[active[index]!]!;let placed=false;
+    for(let attempt=0;attempt<30;attempt++){
+      const angle=random()*Math.PI*2,r=NODE_SPACING*Math.sqrt(1+3*random()),p={x:Math.round(origin.x+Math.cos(angle)*r),y:Math.round(origin.y+Math.sin(angle)*r)};
+      if(!inside(p)||!clear(p)||points.some(q=>Math.hypot((p.x-q.x)/NODE_SPACING,(p.y-q.y)/NODE_VERTICAL_SPACING)<=1))continue;
+      points.push(p);active.push(points.length-1);placed=true;break;
+    }
+    if(!placed)active.splice(index,1);
+  }
+  return points;
+}
+
+type Edge=readonly [number,number];
+/** Bowyer–Watson insertion. Stable index ordering resolves cocircular ties. */
+export function delaunayEdges(input:readonly Point[]):Edge[]{
+  if(input.length<3||input.length>64||input.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y))||new Set(input.map(p=>`${p.x},${p.y}`)).size!==input.length)throw new RangeError('Invalid triangulation points');
+  const xs=input.map(p=>p.x),ys=input.map(p=>p.y),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,size=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),1)*32,n=input.length;
+  const points=[...input,{x:cx-size,y:cy-size},{x:cx,y:cy+size},{x:cx+size,y:cy-size}];
+  type Triangle=readonly [number,number,number];let triangles:Triangle[]=[[n,n+1,n+2]];
+  const cross=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+  for(let i=0;i<n;i++){
+    const p=points[i]!,bad=triangles.filter(([ia,ib,ic])=>{
+      const a=points[ia]!,b=points[ib]!,c=points[ic]!,ax=a.x-p.x,ay=a.y-p.y,bx=b.x-p.x,by=b.y-p.y,cx=c.x-p.x,cy=c.y-p.y;
+      const det=(ax*ax+ay*ay)*(bx*cy-by*cx)-(bx*bx+by*by)*(ax*cy-ay*cx)+(cx*cx+cy*cy)*(ax*by-ay*bx);
+      return det*cross(a,b,c)>1e-7;
+    });
+    const boundary=new Map<string,{edge:Edge;count:number}>();
+    for(const [a,b,c]of bad)for(const [x,y]of [[a,b],[b,c],[c,a]] as Edge[]){const edge:Edge=x<y?[x,y]:[y,x],key=edge.join(':');const old=boundary.get(key);if(old)old.count++;else boundary.set(key,{edge,count:1});}
+    triangles=triangles.filter(t=>!bad.includes(t));
+    for(const {edge:[a,b],count}of boundary.values())if(count===1&&Math.abs(cross(points[a]!,points[b]!,p))>1e-8)triangles.push([a,b,i]);
+  }
+  const edges=new Map<string,Edge>();
+  for(const triangle of triangles.filter(t=>t.every(i=>i<n)))for(let i=0;i<3;i++){const a=triangle[i]!,b=triangle[(i+1)%3]!,edge:Edge=a<b?[a,b]:[b,a];edges.set(edge.join(':'),edge);}
+  // Collinear input has no triangles; its 1D Delaunay graph is the sorted chain.
+  if(!edges.size){const order=input.map((_,i)=>i).sort((a,b)=>input[a]!.x-input[b]!.x||input[a]!.y-input[b]!.y);for(let i=1;i<n;i++)edges.set(`${i}`, [order[i-1]!,order[i]!]);}
+  return [...edges.values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+}
+
+const gorgeRiver:readonly Point[]=[{x:-160,y:175},{x:80,y:110},{x:245,y:390},{x:520,y:345}];
+function shortRoads(points:readonly Point[],river:readonly Point[]):Edge[]|null{
+  const candidates=delaunayEdges(points).map(edge=>{const [a,b]=edge;return{edge,length:Math.hypot(points[a]!.x-points[b]!.x,points[a]!.y-points[b]!.y),crossings:riverCrossings(points[a]!,points[b]!,river)};})
+    .filter(e=>e.length<=235&&e.crossings.length<=1&&e.crossings.every(c=>c.sin>=.5&&Math.min(Math.hypot(c.x-points[e.edge[0]]!.x,c.y-points[e.edge[0]]!.y),Math.hypot(c.x-points[e.edge[1]]!.x,c.y-points[e.edge[1]]!.y))>=48))
+    .sort((a,b)=>a.length-b.length||a.edge[0]-b.edge[0]||a.edge[1]-b.edge[1]);
+  const parent=points.map((_,i)=>i),root=(i:number):number=>{while(parent[i]!==i)i=parent[i]!;return i;},roads:Edge[]=[],degree=points.map(()=>0);let crossings=0;
+  const add=(e:typeof candidates[number])=>{roads.push(e.edge);degree[e.edge[0]]!++;degree[e.edge[1]]!++;crossings+=e.crossings.length;parent[root(e.edge[0])]=root(e.edge[1]);};
+  // Connect each bank before opening up to two scarce river crossings.
+  for(const e of [...candidates.filter(e=>!e.crossings.length),...candidates.filter(e=>e.crossings.length)])if(root(e.edge[0])!==root(e.edge[1])&&crossings+e.crossings.length<=2)add(e);
+  if(roads.length!==points.length-1||!crossings)return null;
+  for(const e of candidates)if(!roads.includes(e.edge)&&e.length<=190&&roads.length<points.length+3&&degree[e.edge[0]]!<4&&degree[e.edge[1]]!<4&&crossings+e.crossings.length<=2)add(e);
+  return roads;
+}
+const cache=new Map<string,MapDefinition>();
+export function generateTopology(spec:TopologySpec):MapDefinition{
+  if(!validTopology(spec))throw new RangeError('Invalid topology specification');
+  const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached;
+  const id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed),camps:CampSeed[]=[],roads:[string,string][]=[];
+  const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks',tier:CampSeed['tier']=1,garrison=owner?20:8)=>camps.push({id:`${id}-${suffix}`,x,y,owner,type,tier,garrison});
+  let river:readonly Point[];
+  if(spec.template==='radial'){
+    // Independent offsets preserve topology without rotating a disguised 3×3 grid.
+    const jitter=(v:number)=>v+(spec.seed===PRESET_SEEDS.radial?0:Math.round((random()-.5)*6));
+    add('P1',jitter(72),jitter(441),'P');add('E1',jitter(310),jitter(358),'E1');add('E2',jitter(57),jitter(145),'E2');add('E3',jitter(279),jitter(118),'E3');
+    add('N1',jitter(165),jitter(110),null);add('N2',jitter(55),jitter(246),null,'archery');add('N3',jitter(313),jitter(250),null,'archery');add('N4',jitter(208),jitter(461),null);add('N5',180,270,null,'fort',3,25);
+    const ring=['P1','N4','E1','N3','E3','N1','E2','N2'];for(let i=0;i<ring.length;i++)roads.push([`${id}-${ring[i]}`,`${id}-${ring[(i+1)%ring.length]}`]);
+    for(const n of ['N1','N2','N3','N4'])roads.push([`${id}-N5`,`${id}-${n}`]);
+    river=[{x:-100,y:230},{x:40,y:240},{x:150,y:480},{x:360,y:850}];
+  }else if(spec.template==='pass'){
+    const jitter=(v:number)=>v+(spec.seed===PRESET_SEEDS.pass?0:Math.round((random()-.5)*10));
+    add('P1',jitter(60),jitter(444),'P');add('E1',jitter(297),jitter(112),'E1');add('E2',jitter(58),jitter(117),'E2');add('E3',jitter(305),jitter(435),'E3');
+    add('N1',jitter(171),jitter(113),null);add('N2',jitter(92),jitter(331),null,'fort',2,12);add('N3',jitter(302),jitter(224),null,'archery');add('N4',jitter(186),jitter(454),null,'relay');add('N5',jitter(194),jitter(210),null,'fort',2,12);
+    for(const [a,b]of [['P1','N2'],['P1','N4'],['N2','N4'],['N4','E3'],['E2','N1'],['N1','E1'],['E1','N3'],['N3','N5'],['N5','N1'],['N5','E2'],['N2','N5']])roads.push([`${id}-${a}`,`${id}-${b}`]);
+    river=gorgeRiver;
+  }else{
+    river=gorgeRiver;const samples=sampleBezier(river),target=9+Math.floor(random()*4);let points:Point[]|undefined,edges:Edge[]|null=null;
+    for(let count=target;count>=9&&!points;count--)for(let attempt=0;attempt<120;attempt++){
+      const anchors=[{x:60,y:450},{x:300,y:105},{x:60,y:110},{x:300,y:445}];
+      const candidate=poissonPoints((spec.seed+Math.imul(attempt,2654435761))>>>0,count,anchors,p=>riverDistance(p,samples)>44);
+      if(candidate.length!==count)continue;
+      edges=shortRoads(candidate,samples);if(edges){points=candidate;break;}
+    }
+    if(!points||!edges)throw new Error('Unable to generate a connected map');
+    points.forEach((p,i)=>add(i<4?['P1','E1','E2','E3'][i]!: `N${i-3}`,p.x,p.y,i<4?['P','E1','E2','E3'][i] as FactionId:null,i<4?'barracks':random()<.35?'fort':random()<.5?'archery':'barracks'));
+    for(const [a,b]of edges)roads.push([camps[a]!.id,camps[b]!.id]);
+  }
+  const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'重城驻军 25，占领后产兵 ×2；四路可攻，外环可绕。':spec.template==='pass'?'一桥连两岸，先夺关隘塔营，再向对岸推进。':'疏密错落的营寨，沿近邻道路扩张，争夺过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+  // Derived definitions never carry mutable battle state; retain only a small replay cache.
+  for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
+  if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,map);return map;
+}
