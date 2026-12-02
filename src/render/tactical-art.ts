@@ -1,6 +1,6 @@
-import type { Battle, BattleEvent, FactionId, Point } from '../core/types.ts';
+import type { Battle, BattleEvent, FactionId, Point, TroopType } from '../core/types.ts';
 import { battleMap } from '../core/maps.ts';
-import { arrow, factionColor } from './art.ts';
+import { arrow, factionColor, marchingSoldier } from './art.ts';
 
 export function tacticalDuration(type:BattleEvent['type']):number {
   return type==='capture'?800:type==='dispatch'?450:type==='tower-shot'||type==='volley'?300:type==='arrival'?550:600;
@@ -83,7 +83,7 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
     ctx.fillStyle='#C6AF84';
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
-      const t=((clock/650+i/3)%1+1)%1;ctx.globalAlpha=opacity*.42*(1-t);ctx.beginPath();ctx.ellipse(-14-t*18,(i%2?1:-1)*(3+t*3),2+t*4,1.2+t*2,0,0,Math.PI*2);ctx.fill();
+      const t=((clock/(hastened?380:650)+i/3)%1+1)%1;ctx.globalAlpha=opacity*(hastened?.54:.42)*(1-t);ctx.beginPath();ctx.ellipse(-14-t*(hastened?30:18),(i%2?1:-1)*(3+t*3),2+t*(hastened?7:4),1.2+t*2,0,0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();
@@ -108,7 +108,7 @@ export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,s
   ctx.restore();
 }
 
-export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean):void {
+export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {
   const duration=tacticalDuration(kind);if(age<0||age>=duration)return;
   const t=age/duration,phase=reduced?.5:t,angle=other?Math.atan2(p.y-other.y,p.x-other.x):0;
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.globalAlpha*=reduced?1:Math.min(1,(1-t)*3);
@@ -122,22 +122,42 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
   }else{
     const direction=angle+Math.PI;
     const x=p.x+Math.cos(direction)*30,y=p.y+Math.sin(direction)*30;
+    if(kind==='arrival'&&assault&&!reduced&&!crowded&&age<550&&Number.isSafeInteger(assault.count)&&assault.count>0){
+      // One resolved exchange: approach, recoil or enter. No extra combat ticks or simulated units.
+      ctx.save();ctx.globalAlpha*=Math.min(1,(550-age)/140);
+      const approach=age<120?(1-age/120)*14:age<280?Math.sin((age-120)/160*Math.PI)*-4:assault.captured?-(age-280)/270*17:(age-280)/270*10;
+      const people=assault.captured&&age>=280&&assault.survivors!==undefined?Math.min(assault.count,assault.survivors):assault.count;
+      for(let i=0;i<Math.min(3,people);i++){
+        const side=(i-1)*17,back=approach+(i===1?0:8);
+        const px=x+Math.cos(direction)*back-Math.sin(direction)*side,py=y+Math.sin(direction)*back+Math.cos(direction)*side;
+        ctx.save();ctx.translate(px,py);ctx.rotate(age>=120&&age<280?-Math.sin((age-120)/160*Math.PI)*.16:0);
+        marchingSoldier(ctx,0,0,assault.troop,faction,1.25,Math.sin(age/45+i),0,Math.cos(angle)<-.1?-1:1,Math.floor(age/60+i)%6);ctx.restore();
+      }
+      if(assault.defender)for(const side of [-10,10]){
+        const recoil=age>120?Math.sin(Math.min(1,(age-120)/430)*Math.PI)*5:0;
+        marchingSoldier(ctx,x-Math.cos(direction)*(12+recoil)-Math.sin(direction)*side,y-Math.sin(direction)*(12+recoil)+Math.cos(direction)*side,assault.defenderTroop??'guard',assault.defender,1,0,0,Math.cos(angle)<-.1?1:-1,0);
+      }ctx.restore();
+    }
     ctx.translate(x,y);ctx.rotate(direction);ctx.lineWidth=2.5;
     if(kind==='dispatch'){
       for(const i of [0,1]){const offset=i*8+phase*7;ctx.beginPath();ctx.moveTo(offset-4,-6);ctx.lineTo(offset+2,0);ctx.lineTo(offset-4,6);ctx.stroke();}
     }else{
+      // A directional impact silhouette reads at phone size; the real resolution has already happened.
+      ctx.scale(assault?1:1.35,assault?1:1.35);
       const contact=age>=120&&age<280;
       const recoil=reduced||!contact?0:Math.sin(Math.PI*(age-120)/160)*4;
       const approach=reduced?0:age<120?12*(1-age/120):age>=280?6*(age-280)/270:0;
       ctx.strokeStyle='#B58B47';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(0,4,13+phase*5,8+phase*3,0,0,Math.PI*2);ctx.stroke();
       // Two readable steel blades meet once at the real arrival point.
-      for(const side of [-1,1]){
+      for(const side of assault&&!reduced&&!crowded?[]:[-1,1]){
         const blade=()=>{ctx.beginPath();ctx.moveTo(-9-recoil,side*(10+approach));ctx.lineTo(9+recoil,-side*(10-approach));};
         ctx.strokeStyle='#493E30';ctx.lineWidth=5;blade();ctx.stroke();
         ctx.strokeStyle='#F9EBCB';ctx.lineWidth=3;blade();ctx.stroke();
         ctx.strokeStyle='#BD873D';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-12,side*6);ctx.lineTo(-5,side*13);ctx.stroke();
       }
       if(!reduced&&!crowded&&contact){
+        ctx.save();ctx.globalAlpha*=.55;ctx.fillStyle='#FFF1BF';ctx.beginPath();
+        for(let i=0;i<12;i++){const a=i*Math.PI/6,r=i%2?6:19;const x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();ctx.fill();ctx.restore();
         ctx.strokeStyle='#DFAB4E';ctx.lineWidth=2;
         for(const [sx,sy]of [[-1,-1],[1,-1],[1,1]] as const){const r=7+phase*7;ctx.beginPath();ctx.moveTo(sx*r,sy*r*.8);ctx.lineTo(sx*(r+4),sy*(r+4)*.8);ctx.stroke();}
       }

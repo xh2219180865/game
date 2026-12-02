@@ -10,6 +10,8 @@ await build({entryPoints:['tests/browser-acceptance.ts'],outfile:`${root}/accept
 await build({entryPoints:['tests/browser-benchmark.ts'],outfile:`${root}/benchmark.js`,bundle:true,format:'esm',target:'es2022'});
 await build({entryPoints:['tests/browser-transport.ts'],outfile:`${root}/transport.js`,bundle:true,format:'esm',target:'es2022'});
 await build({entryPoints:['tests/browser-strategy-trial.ts'],outfile:`${root}/strategy-trial.js`,bundle:true,format:'esm',target:'es2022'});
+await build({entryPoints:['tests/browser-battle-showcase.ts'],outfile:`${root}/battle-showcase.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/battle-showcase.html`,await readFile('tests/battle-showcase.html'));
 await writeFile(`${root}/strategy-trial.html`,await readFile('tests/strategy-trial.html'));
 await writeFile(`${root}/transport.html`,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>调兵方式对照 · 独立试验</title><style>body{margin:16px;background:#f2ebdb;color:#302c26;font:15px system-ui}main{max-width:700px;margin:auto}button,select{min-height:44px;margin:4px;font:15px system-ui}canvas{display:block;width:100%;max-width:360px;touch-action:none;margin:12px auto}pre{white-space:pre-wrap}label{display:inline-block}</style><script type="module" src="/transport.js"></script></html>');
 await writeFile(`${root}/index.html`,'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>谋定山河 · 布局测试（不保存）</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#253b45;display:grid;place-items:center}canvas{display:block;width:100vw;max-width:480px;height:100vh;touch-action:none}</style><canvas aria-label="布局测试画布"></canvas><script type="module" src="/game.js"></script></html>');
@@ -21,7 +23,7 @@ const server=createServer(async(req,res)=>{
     try{const body=await readFile(path.slice(1));res.writeHead(200,{'Content-Type':path.endsWith('.png')?'image/png':path.endsWith('.ttf')?'font/ttf':path.endsWith('.txt')?'text/plain':'image/jpeg','Cache-Control':'no-store'});res.end(body);}catch{res.writeHead(404);res.end();}return;
   }
   const routes={'/':'index.html','/game.js':'game.js','/acceptance':'acceptance.html','/acceptance.js':'acceptance.js','/benchmark':'benchmark.html','/benchmark.js':'benchmark.js','/transport':'transport.html','/transport.js':'transport.js','/strategy-trial':'strategy-trial.html','/strategy-trial.js':'strategy-trial.js'};
-  const filename=routes[path];if(!filename){res.writeHead(404);res.end();return;}
+  const filename=path==='/battle-showcase'?'battle-showcase.html':path==='/battle-showcase.js'?'battle-showcase.js':routes[path];if(!filename){res.writeHead(404);res.end();return;}
   res.writeHead(200,{'Content-Type':filename.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store'});res.end(await readFile(`${root}/${filename}`));
 });
 const port=Number(process.env.PORT??4174);

@@ -21,7 +21,7 @@ roads.camps=roads.camps.filter(c=>c.id===from||c.id===to);
 /** A one-shot storyboard, using the same architecture, pennants, roads and troops as battle. */
 export function drawManualDiagram(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,chapter:ManualChapter,elapsed:number|null,reduced:boolean):void{
   c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.translate(x,y);
-  const label=(value:string,px:number,py:number,size=13)=>{c.font=`500 ${size}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#38291E';c.fillText(value,px,py);};
+  const label=(value:string,px:number,py:number,size=13)=>{c.font=`500 ${size}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#E5D3B4';c.fillText(value,px,py);};
   const age=elapsed===null?0:reduced?3000:Math.max(0,Math.min(3000,elapsed));
   const a={x:w*.19,y:h*.61},z={x:w*.8,y:h*.42};
   if(chapter===1){
@@ -34,9 +34,9 @@ export function drawManualDiagram(c:CanvasRenderingContext2D,x:number,y:number,w
       }
       label(tier===1?'升二级':'升三级',w*.52,py-14,15);
       label(`消耗 ${rule.cost} 兵`,w*.52,py+8,12);
-      c.strokeStyle='#896438';c.lineWidth=1.4;c.beginPath();c.moveTo(w*.43,py+29);c.lineTo(w*.61,py+29);c.lineTo(w*.61-4,py+25);c.moveTo(w*.61,py+29);c.lineTo(w*.61-4,py+33);c.stroke();
+      c.strokeStyle='#C4A26A';c.lineWidth=1.4;c.beginPath();c.moveTo(w*.43,py+29);c.lineTo(w*.61,py+29);c.lineTo(w*.61-4,py+25);c.moveTo(w*.61,py+29);c.lineTo(w*.61-4,py+33);c.stroke();
       label('升级前',w*.22,row+h/2-13,11);label('升级后',w*.83,row+h/2-13,11);
-      if(tier===1){c.strokeStyle='#82603B40';c.lineWidth=.7;c.beginPath();c.moveTo(12,h/2-1);c.lineTo(w-12,h/2-1);c.stroke();}
+      if(tier===1){c.strokeStyle='#C4A26A40';c.lineWidth=.7;c.beginPath();c.moveTo(12,h/2-1);c.lineTo(w-12,h/2-1);c.stroke();}
     }
   }else{
     drawRoads(c,roads,p=>p===roads.camps.find(camp=>camp.id===from)?a:z,null,1);

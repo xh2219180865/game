@@ -51,7 +51,7 @@ test('animated home preserves every click region, authoritative profile and stor
 });
 for(const width of [320,375,430])test(`sound preview ${width}: one tap auditions without toggling or saving and is unavailable when sound is off`,()=>{
   const h=home();h.v.viewport={width,height:812,top:48,bottom:12};h.s.page='settings';h.s.profile!.settings.sound=true;h.v.draw(0);
-  const r=h.v.regions.find(r=>r.id==='test-sound')!;assert.ok(r);assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x+r.w<=width-82,'preview stays left of the sound switch');
+  const r=h.v.regions.find(r=>r.id==='test-sound')!;assert.ok(r);assert.ok(r.w>=44&&r.h>=44);const sound=h.v.regions.find(region=>region.id==='setting-sound')!;assert.ok(r.y+r.h<=sound.y,'preview has its own header row and cannot toggle sound');assert.ok(r.x>=24&&r.x+r.w<=width-24);
   const before=JSON.stringify(h.s.profile);h.v.down(1,r.x+r.w/2,r.y+r.h/2);h.v.up(1,r.x+r.w/2,r.y+r.h/2);
   assert.equal(h.previews(),1);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.writes(),0);
   h.s.profile!.settings.sound=false;h.v.draw(1);assert.ok(!h.v.regions.some(region=>region.id==='test-sound'));r.run();assert.equal(h.previews(),1,'a stale preview cannot play after sound is disabled');

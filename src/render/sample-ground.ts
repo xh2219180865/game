@@ -37,6 +37,15 @@ export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:
       ctx.quadraticCurveTo(-w*1.12,h*.04,-w*.84,-h*.42);ctx.closePath();ctx.fill();
     };
     court(0,palette.edge);court(3,palette.earth);court(7,central?palette.center:palette.yard);
+    // Worn forecourts join the settlement to its land, with small type-specific working yards.
+    if(!central){
+      ctx.save();ctx.globalAlpha*=.5;
+      ctx.fillStyle=b.mapId==='A02'?'#777D68':'#826F49';
+      ctx.beginPath();ctx.moveTo(-35,9);ctx.lineTo(-14,5);ctx.lineTo(-6,20);ctx.lineTo(-29,25);ctx.closePath();ctx.fill();
+      ctx.strokeStyle=b.mapId==='A02'?'#A6AB94':'#B19B6F';ctx.lineWidth=.8;
+      for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(-32+i*5,10);ctx.lineTo(-27+i*5,22);ctx.stroke();}
+      ctx.restore();
+    }
     // A shared upper-left light grounds the roof above the flat yard, without a token-shaped base.
     ctx.fillStyle='#29271F25';ctx.beginPath();ctx.moveTo(-21,1);ctx.lineTo(18,-3);
     ctx.lineTo(34,13);ctx.lineTo(16,20);ctx.lineTo(-12,16);ctx.closePath();ctx.fill();

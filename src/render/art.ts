@@ -170,10 +170,13 @@ export function cardAccent(ctx:CanvasRenderingContext2D,x:number,y:number,id:Act
   ctx.save();
   ctx.globalAlpha*=Math.min(1,(1-progress)*3);
   if(id==='supply'){
-    const gather=1-(1-progress)**3;
-    for(let i=0;i<Math.min(3,amount);i++)soldier(ctx,x-12+gather*14+i*6,y+16,troop,faction,.55,Math.sin(progress*Math.PI*3+i));
-    // A short muster baseline follows the men; it is not another troop counter.
-    if(amount>0){ctx.globalAlpha*=1-progress;ctx.strokeStyle='#B79151';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x-16+progress*8,y+22);ctx.lineTo(x+12,y+22);ctx.stroke();}
+    // Actual recruits run across the forecourt and disappear into the gate.
+    const gather=progress*progress*(3-2*progress);
+    for(let i=0;i<Math.min(3,amount);i++){
+      const px=x-39+gather*35-i*7*(1-gather),py=y+19-i*6-gather*9;
+      ctx.fillStyle='#49372533';ctx.beginPath();ctx.ellipse(px,py+5,6,2,0,0,Math.PI*2);ctx.fill();
+      soldier(ctx,px,py,troop,faction,.92,Math.sin(progress*Math.PI*8+i),0,1,Math.floor(progress*12+i)%6);
+    }
   }else if(id==='mobilize'){
     const strike=Math.sin(Math.PI*Math.min(1,progress/.38));cardSymbol(ctx,x,y+strike*2,14*(1+.03*strike),id);ctx.globalAlpha*=1-progress;ctx.strokeStyle='#BD9455';ctx.lineWidth=1.5;
     const radius=12+progress*8;for(const direction of [-1,1]){const angle=direction<0?Math.PI:0;ctx.beginPath();ctx.arc(x,y,radius,angle-.45,angle+.45);ctx.stroke();}

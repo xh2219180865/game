@@ -58,7 +58,7 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
   const lessons=h.find('lessons'),library=h.find('library'),board=h.find('leaderboard');
   assert.equal(lessons.y,library.y);assert.equal(library.y,board.y);assert.ok(lessons.x<library.x&&library.x<board.x);
   assert.ok(h.find('primary').y+h.find('primary').h<lessons.y,'the main action is above the bottom entries');
-  assert.ok(h.find('home-prepare').x>h.find('primary').x+h.find('primary').w,'optional map entry remains separate');
+  assert.ok(h.find('home-prepare').y+h.find('home-prepare').h<h.find('primary').y,'optional map entry has its own row above departure');
   h.view.wheel(10000);h.draw();assert.deepEqual(h.snapshot(),before);
   for(const r of regions){const now=h.find(r.id);assert.deepEqual([now.x,now.y,now.w,now.h],[r.x,r.y,r.w,r.h],'ordinary scrolling does not move fixed entries');}
 });

@@ -126,3 +126,17 @@ test('local battle accents respect the enclosing scene opacity',()=>{
   ];
   for(const draw of draws){const d=drawing();draw(d);d.balanced();for(const c of d.calls.filter(c=>['fill','stroke'].includes(c.op)))assert.ok(Number(c.style.globalAlpha)<=.8,'effects cannot brighten a fading or dimmed scene');}
 });
+
+test('resolved assault keeps only brief bounded silhouettes; quiet, crowded and invalid counts add none',()=>{
+  for(const count of [1,2,40,0,-1,NaN])for(const age of [0,180,399,400,550])for(const [reduced,crowded]of [[false,false],[true,false],[false,true]]){
+    const d=drawing();tacticalAccent(d.ctx,'arrival',{x:80,y:100},{x:20,y:100},'P',age,reduced!,crowded!,{troop:'infantry',count});d.balanced();
+    const people=d.calls.filter(c=>c.op==='scale'&&Math.abs(Number(c.args[0]))===1.25*.72);
+    assert.equal(people.length,!reduced&&!crowded&&age<550&&count>0?Math.min(3,count):0);
+  }
+});
+test('capture entrance never depicts more surviving figures than the actual new garrison',()=>{
+  for(const survivors of [0,1,2,12]){
+    const d=drawing();tacticalAccent(d.ctx,'arrival',{x:80,y:100},{x:20,y:100},'P',400,false,false,{troop:'infantry',count:40,captured:true,survivors});d.balanced();
+    assert.equal(d.calls.filter(c=>c.op==='scale'&&c.args[0]===1.25*.72).length,Math.min(3,survivors));
+  }
+});

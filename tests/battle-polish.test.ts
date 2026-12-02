@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureScale, drawCampGlow, drawCaptureWave, drawTacticalRoute, drawMarchDots, impactFrame, TroopGains } from '../src/render/battle-polish.ts';
+import { captureScale, drawCampGlow, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureStandard } from '../src/render/battle-polish.ts';
 import { factionColor, campPennant } from '../src/render/art.ts';
 import { drawFieldHeader } from '../src/render/battlefield-ui.ts';
 import type { BattleEvent } from '../src/core/types.ts';
@@ -28,32 +28,22 @@ test('impact is bounded to ±2px and 150ms, damage text expires at 450ms, quiet 
   for(const [amount,age]of [[0,0],[-1,1],[1.5,0],[NaN,0],[25,-1],[25,450],[25,Infinity]])assert.equal(impactFrame(amount!,age!),null);
 });
 
-test('march beads follow the real path in groups of 3–5 and remain cosmetic, finite and frame-stable',()=>{
-  for(const count of [1,25,50]){
-    const traces=[];for(const [clock,reduced]of [[0,false],[100,false],[0,true],[100,true]] as const){
-      const d=canvas();drawMarchDots(d.ctx,{x:0,y:10},{x:120,y:10},{x:80,y:10},'P',count,clock,reduced);d.balanced();
-      const dots=d.calls.filter(c=>c.op==='arc');assert.equal(dots.length,count<30?3:5);
-      for(const dot of dots){assert.ok(Number(dot.args[0])>=0&&Number(dot.args[0])<80);assert.ok(Math.abs(Number(dot.args[1])-10)<=1.7);assert.ok(Number(dot.state.globalAlpha)<=.7);}
-      traces.push(d.calls);
-    }
-    assert.notDeepEqual(traces[0],traces[1]);assert.deepEqual(traces[2],traces[3]);
-  }
-  for(const head of [0,2]){const d=canvas();drawMarchDots(d.ctx,{x:0,y:0},{x:100,y:0},{x:head,y:0},'P',25,0,false);assert.equal(d.calls.filter(c=>c.op==='arc').length,0);d.balanced();}
-  const d=canvas();drawMarchDots(d.ctx,{x:NaN,y:0},{x:100,y:0},{x:80,y:0},'P',25,0,false);assert.equal(d.calls.length,0);
-});
 test('capture bounce follows its four keyframes, bounds and reduced motion',()=>{
   for(const [age,value]of [[0,1],[120,1.2],[260,.95],[420,1],[-1,1],[NaN,1],[Infinity,1]])assert.equal(captureScale(age!),value);
   for(let age=0;age<800;age++){assert.ok(captureScale(age)>=.95&&captureScale(age)<=1.2);assert.equal(captureScale(age,true),1);}
 });
 test('ground rings and routes use deterministic game time, static reduction and balanced Canvas state',()=>{
   for(const render of [
-    (c:CanvasRenderingContext2D,t:number,r:boolean)=>drawCampGlow(c,{x:50,y:70},3,'P',t,r),
     (c:CanvasRenderingContext2D,t:number,r:boolean)=>drawTacticalRoute(c,{x:20,y:50},{x:170,y:80},'#D93829',t,r,true),
     (c:CanvasRenderingContext2D,t:number,r:boolean)=>campPennant(c,50,70,Number.MAX_SAFE_INTEGER,'P',false,3,true,t,r),
   ]){
     const traces=[];for(const [clock,reduced]of [[0,false],[100,false],[0,true],[100,true]] as const){const d=canvas();render(d.ctx,clock,reduced);d.balanced();traces.push(d.calls);}
     assert.notDeepEqual(traces[0],traces[1]);assert.deepEqual(traces[2],traces[3]);
   }
+});
+test('city grounding is static earth rather than a rotating ownership ring',()=>{
+  const traces=[0,500].map(t=>{const d=canvas();drawCampGlow(d.ctx,{x:50,y:70},3,'P',t,false);d.balanced();return d.calls;});
+  assert.deepEqual(traces[0],traces[1]);assert.ok(!traces[0]!.some(c=>c.op==='rotate'));
 });
 test('capture waves expire exactly, have bounded radii and reject invalid input',()=>{
   for(const age of [-1,0,120,619,620,NaN,Infinity])for(const reduced of [false,true]){
@@ -65,15 +55,40 @@ test('capture waves expire exactly, have bounded radii and reject invalid input'
 });
 test('gains coalesce actual committed additions and reset on ownership, expiry and restore',()=>{
   const gains=new TroopGains();const event=(type:BattleEvent['type'],amount:number,reason?:string)=>({id:1,atMs:100,type,amount,targetId:'camp',reason} as BattleEvent);
-  gains.consume(event('production',1),'P',100);gains.consume(event('production',2),'P',200);
+  gains.consume(event('production',1),'P',100);assert.equal(gains.frame('camp','P',100),null,'ordinary production never competes with combat feedback');
+  gains.consume(event('garrison-change',1),'P',100);gains.consume(event('garrison-change',2),'P',200);
   assert.deepEqual(gains.frame('camp','P',100),{amount:3,rise:0,alpha:1});
-  for(const invalid of [NaN,-2,0,Infinity,.5])gains.consume(event('production',invalid),'P',250);
+  for(const invalid of [NaN,-2,0,Infinity,.5])gains.consume(event('garrison-change',invalid),'P',250);
   gains.consume(event('garrison-change',-5),'P',250);assert.equal(gains.frame('camp','P',250)?.amount,3);
   assert.equal(gains.frame('camp','P',800),null);
   gains.consume(event('card',6,'supply'),'P',900);assert.equal(gains.frame('camp','P',900)?.amount,6);
   gains.consume(event('capture',9),'E1',910);assert.equal(gains.frame('camp','E1',910),null);
-  gains.consume(event('production',1),'P',1000);assert.equal(gains.frame('camp','E1',1000),null);
-  gains.consume(event('production',1),'P',1100);gains.reset();assert.equal(gains.frame('camp','P',1100),null);
+  gains.consume(event('garrison-change',1),'P',1000);assert.equal(gains.frame('camp','E1',1000),null);
+  gains.consume(event('garrison-change',1),'P',1100);gains.reset();assert.equal(gains.frame('camp','P',1100),null);
+});
+
+test('formations keep the true head, grow within the travelled road and stay bounded under pressure',()=>{
+  for(const angle of [0,Math.PI/2,Math.PI,-Math.PI/4])for(const travel of [0,10,28,100])for(const count of [1,5,20,50,256]){
+    const from={x:40,y:50},head={x:40+Math.cos(angle)*travel,y:50+Math.sin(angle)*travel};
+    const before=JSON.stringify({from,head}),members=marchFormation(from,head,angle,count);
+    assert.deepEqual(members[0]!.point,head);assert.ok(members.length<=7&&members.length<=count);
+    for(const {point}of members){const along=(point.x-from.x)*Math.cos(angle)+(point.y-from.y)*Math.sin(angle);assert.ok(along>=-1e-8&&along<=travel+1e-8);}
+    assert.equal(marchFormation(from,head,angle,count,true).length,1);assert.equal(JSON.stringify({from,head}),before);
+  }
+  for(const count of [0,-1,NaN,Infinity,1.5])assert.deepEqual(marchFormation({x:0,y:0},{x:10,y:0},0,count),[]);
+});
+test('incoming warnings and planted standards respect expiry, quiet mode and Canvas state',()=>{
+  for(const eta of [-1,0,2500,2501,NaN]){const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},eta,100,false);d.balanced();assert.equal(d.calls.length>0,eta>=0&&eta<=2500);}
+  const traces=[0,500].map(clock=>{const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},1000,clock,true);d.balanced();return d.calls;});assert.deepEqual(traces[0],traces[1]);
+  for(const age of [-1,0,1000,1599,1600,NaN]){const d=canvas();drawCaptureStandard(d.ctx,{x:50,y:60},'P',age,false);d.balanced();assert.equal(d.calls.length>0,age>=0&&age<1600);}
+});
+test('a bridge narrows only the decorative ranks while keeping the actual head and source bounds',()=>{
+  const from={x:0,y:0},head={x:80,y:0},corridors=[{x:50,y:0,radius:25}];
+  const open=marchFormation(from,head,0,40),bridge=marchFormation(from,head,0,40,false,corridors);
+  assert.deepEqual(bridge[0],open[0]);assert.equal(bridge.length,open.length);
+  assert.ok(bridge.slice(1).every(m=>Math.abs(m.point.y)<=2.2&&m.point.x>=0&&m.point.x<=80));
+  assert.ok(open.some(m=>Math.abs(m.point.y)===18));
+  assert.deepEqual(marchFormation(from,head,0,40,false,[{x:NaN,y:0,radius:25}]),open);
 });
 test('power bar uses owned camps, omits neutral and redistributes after a capture; zero totals stay finite',()=>{
   for(const counts of [[1,1,1,1],[3,1,0,0],[0,0,0,0]]){

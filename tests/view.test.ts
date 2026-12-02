@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GameSession } from '../src/app/session.ts';
+import type {CardId} from '../src/core/types.ts';
 import type { Page } from '../src/app/session.ts';
 import { GameView, type Region } from '../src/render/game.ts';
 import { freshProfile, CARD_IDS, CARDS } from '../src/core/progress.ts';
@@ -429,8 +430,8 @@ test('H17 N63: two archers near the central tower keep exact count-only labels w
     assert.equal(b.camps.find(c=>c.id===tower.id)!.garrison,0);assert.equal(b.camps.find(c=>c.id===tower.id)!.owner,'E1');
   }
 });
-test('H10: one to five decorative soldiers never delay authoritative army arrival',()=>{
-  for(const [count,figures]of [[1,1],[9,2],[10,3],[20,4],[40,5]]){
+test('H10: one to seven decorative soldiers never delay authoritative army arrival',()=>{
+  for(const [count,figures]of [[1,1],[9,3],[10,5],[20,5],[40,7]]){
     const {s,v,d}=harness();const onBattlefield=battlefieldAudit(v);d.ctx.scale=x=>{if(onBattlefield())d.scales.push(x);};
     pageProfile(s);s.page='battle';const b=s.match!.battle;b.status='running';
     const source=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(c=>c.id==='A01-N4')!;
@@ -439,10 +440,10 @@ test('H10: one to five decorative soldiers never delay authoritative army arriva
     for(const f of b.factions)f.nextAiAtMs=1000000;
     assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id}).ok);
     const army=b.armies[0]!;advanceBattle(b,army.arrivalAtMs-1);const before=JSON.stringify(b);
-    d.scales.length=0;v.draw(0);assert.equal(d.scales.filter(scale=>scale===.7*.72).length,figures!-1);
+    d.scales.length=0;v.draw(0);assert.equal(d.scales.filter(scale=>scale===1.25*.72).length,figures!-1);
     assert.equal(army.remainingCount,count);assert.equal(JSON.stringify(b),before);
     const events=advanceBattle(b,army.arrivalAtMs);assert.equal(events.filter(e=>e.type==='arrival').length,1);assert.equal(b.armies.length,0);
-    d.scales.length=0;v.draw(1);assert.equal(d.scales.filter(scale=>scale===.7*.72).length,0,'decorative tails disappear with the settled army');
+    d.scales.length=0;v.draw(1);assert.equal(d.scales.filter(scale=>scale===1.25*.72).length,0,'decorative tails disappear with the settled army');
   }
 });
 test('H17 N63: compact army count avoids adjacent camp numbers at all three sizes',async()=>{
@@ -491,7 +492,7 @@ for(const count of [40,41,256])for(const reducedMotion of [false,true])test(`H16
   s.profile!.activeMatch!.battle=b;s.profile!.settings.reducedMotion=reducedMotion;s.page='battle';v.viewport={width:375,height:812,top:16,bottom:12};
   const fire=applyBattleAction(b,{kind:'card',faction:'P',sequence:count+1,cardId:'feint',targetId:'A01-E1'});assert.ok(fire.ok);v.events(fire.events);
   const points:{x:number;y:number;lineWidth:number}[]=[],translations:{x:number;y:number}[]=[],smoke:unknown[]=[];
-  d.ctx.ellipse=(...args)=>{if(d.ctx.fillStyle==='#6D6A60')smoke.push(args);};
+  d.ctx.ellipse=(...args)=>{if(d.ctx.fillStyle==='#3A3430')smoke.push(args);};
   d.ctx.lineTo=(x,y)=>points.push({x,y,lineWidth:d.ctx.lineWidth});d.ctx.translate=(x,y)=>translations.push({x,y});
   const before=JSON.stringify(b);d.scales.length=0;v.draw(100);
   const board=(v as unknown as {board:{x:number;y:number;k:number}}).board,a=b.armies[0]!,p=armyPosition(a,b.gameMs),x=board.x+p.x*board.k,y=board.y+p.y*board.k,angle=Math.atan2(a.to.y-a.from.y,a.to.x-a.from.x);
@@ -499,12 +500,12 @@ for(const count of [40,41,256])for(const reducedMotion of [false,true])test(`H16
   assert.equal(trails.length,count===40&&!reducedMotion?count:0,'crowding removes march trails with the decorative tail');
   const secondTrails=points.filter(t=>Math.abs(t.x-(x-26*Math.cos(angle)-4*Math.sin(angle)))<1e-8&&Math.abs(t.y-(y-26*Math.sin(angle)+4*Math.cos(angle)))<1e-8&&t.lineWidth===1);
   assert.equal(secondTrails.length,count===40&&!reducedMotion?count:0,'march has two short trails and both disappear in crowded or reduced motion');
-  assert.equal(smoke.length,count===40&&!reducedMotion?1:0,'crowding removes smoke while suppression remains visible');
+  assert.equal(smoke.length,count===40&&!reducedMotion?4:0,'crowding removes smoke while suppression remains visible');
   assert.ok(d.statuses.some(l=>l.color==='#F6E7C7'));
   const feet=points.filter(t=>t.lineWidth===3&&t.y===8&&Math.abs(t.x)>=2&&Math.abs(t.x)<=6);assert.ok(feet.length>=count*2);
   if(count>40||reducedMotion)assert.ok(feet.every(t=>Math.abs(t.x)===4),'pressure keeps heads moving but removes periodic leg motion');
   else assert.ok(feet.some(t=>Math.abs(t.x)!==4));
-  assert.equal(d.scales.filter(n=>n===.7*.72).length,count===40?count*4:0);
+  assert.equal(d.scales.filter(n=>n===1.25*.72).length,count===40?count*3:0,'only the first three-abreast row has cleared the source; crowded armies retain just their true head');
   assert.ok(translations.filter(t=>Math.abs(t.x-x)<1e-8&&Math.abs(t.y-y)<1e-8).length>=count,'every real head retains its exact position');
   assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
 });
@@ -571,8 +572,8 @@ test('F05: enemy arrival releases two local dust puffs from contact onward witho
     for(const age of [0,80,120,279,280,300,549,550]){
 
       advanceBattle(b,arrivalAt+age);dust.length=0;order.length=0;const before=JSON.stringify(b);v.draw(9000+age);assert.equal(JSON.stringify(b),before);assert.equal(dust.length,!reduced&&!crowded&&age>=120&&age<550?2:0,'dust begins at contact, never during approach');
-      assert.equal(order.filter(value=>value==='blade').length,age<550?2:0,'two crossed blades remain readable, including quiet and crowded modes');
-      if(age<550){assert.ok(order.indexOf('building')<order.indexOf('blade'));assert.ok(order.indexOf('count')<order.indexOf('blade'),'local combat particles use the final world layer');}
+      assert.equal(order.filter(value=>value==='blade').length,age<550&&(reduced||crowded)?2:0,'quiet and crowded modes retain the static contact marker; full motion uses soldiers');
+      if(age<550&&(reduced||crowded)){assert.ok(order.indexOf('building')<order.indexOf('blade'));assert.ok(order.indexOf('count')<order.indexOf('blade'),'local combat particles use the final world layer');}
       for(const dot of dust)assert.ok(Math.abs(dot.x)<=18&&Math.abs(dot.y)<=12,'dust stays near the impact anchor, below city information');
     }
     assert.equal(d.depth(),0);
@@ -589,8 +590,9 @@ test('F05 F06: a real successful assault retains contact before the capture flou
     const board=(v as unknown as {board:{x:number;y:number;k:number}}).board;let seals=0;
     d.ctx.arc=(x,y,r)=>{if(Math.abs(x-(board.x+target.x*board.k))<1e-8&&Math.abs(y-(board.y+target.y*board.k))<1e-8&&d.ctx.strokeStyle===COLORS.player+'99'&&r>=0&&r<=60)seals++;};
     for(const age of [0,180,550,800]){
-      advanceBattle(b,at+age);const before=JSON.stringify(b);d.strokes.length=0;d.labels.length=0;seals=0;v.draw(age);
-      assert.equal(d.strokes.filter(stroke=>stroke.color==='#F9EBCB'&&stroke.width===3).length,age<550?2:0,`${width}/${reduced}/${age}: successful capture must retain exactly one contact pair`);
+      advanceBattle(b,at+age);const before=JSON.stringify(b);d.strokes.length=0;d.scales.length=0;d.labels.length=0;seals=0;v.draw(age);
+      assert.equal(d.strokes.filter(stroke=>stroke.color==='#F9EBCB'&&stroke.width===3).length,age<550&&reduced?2:0,`${width}/${reduced}/${age}: reduced motion retains exactly one contact pair`);
+      assert.equal(d.scales.filter(scale=>scale===1.25*.72).length,age<550&&!reduced?3:0,'the actual captured camp gets one three-soldier entrance sequence, not duplicated arrival/capture effects');
       assert.equal(seals,age<620&&!reduced?1:0,'capture wave follows real ownership and ends at 620 game ms');
       assert.ok(d.labels.includes('12'),'the final garrison is already visible during contact');assert.equal(target.owner,'P');assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
     }
@@ -981,7 +983,7 @@ test('U05 U17: compact home scrolling keeps the full weekly summary and dismiss 
     assert.equal(v.regions.find(r=>r.id==='settings')!.y,settings.y);assert.ok(d.labels.join('').includes('旧锦囊、兵法、待选已到期'));assert.ok(d.labels.includes('军功与历史最高保留'));
     for(const r of v.regions)assert.ok(r.y>=viewport.top&&r.y+r.h<=viewport.height-viewport.bottom,`${r.id} extends outside safe area`);
     close.run();v.draw(2);assert.equal(s.weekNotice,false);assert.ok(v.regions.some(r=>r.id==='primary'&&r.h>=44));assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);
-    v.viewport={width:375,height:812,top:16,bottom:12};v.draw(3);const expanded=v.regions.find(r=>r.id==='rank-card')!;assert.equal(expanded.y,67,'rank entry stays anchored to the safe area after resize');assert.equal(s.page,'home');
+    v.viewport={width:375,height:812,top:16,bottom:12};v.draw(3);const expanded=v.regions.find(r=>r.id==='rank-card')!;assert.equal(expanded.y,v.viewport.top+57,'rank entry stays anchored to the safe area after resize');assert.equal(s.page,'home');
   }
 });
 test('U11: losing an ordinary camp keeps battle active and only the remaining threatened camp receives a bounded reminder',()=>{
@@ -1008,17 +1010,14 @@ test('N39: long rank and historical records wrap within all three screen widths 
     assert.ok(rendered.join('').includes(String(s.profile!.rankPoints)));assert.ok(rendered.join('').includes(String(Number.MAX_SAFE_INTEGER)));assert.ok(!rendered.join('').includes('军衔为游戏化设计，并非历史统一晋升制度。'));v.regions.find(r=>r.id==='rank-rules')!.run();v.draw(0);assert.ok(rendered.join('').includes('军衔为游戏化设计，并非历史统一晋升制度。'));assert.equal(JSON.stringify(s.profile),before);assert.equal(d.depth(),0);
   }
 });
-test('N39 U10: an unrepresentable next card count cannot crash or submit the choice page and other candidates stay selectable',()=>{
+test('N39 U10: carousel rejects unrepresentable rewards, preserves exact counts and keeps other candidates selectable',()=>{
   const {s,v,d}=harness();pageProfile(s);s.page='choice';s.profile!.passiveLevels.farming=Number.MAX_SAFE_INTEGER;s.profile!.activeInventory.mobilize=Number.MAX_SAFE_INTEGER;
   v.viewport={width:320,height:568,top:16,bottom:12};const before=JSON.stringify(s.profile);let claims=0;s.claim=async()=>{claims++;};
-  v.draw(0);assert.ok(d.labels.join('').includes('数量超出可保存范围'));
-  v.regions.find(r=>r.id==='choice-mobilize')?.run();assert.equal(v.selectedChoice,null);
-  v.wheel(10000);v.draw(0);v.regions.find(r=>r.id==='choice-farming')!.run();assert.ok(!v.regions.some(r=>r.id==='claim'));assert.equal(claims,0);
-  assert.equal(JSON.stringify(s.profile),before);
-  v.wheel(-10000);v.draw(0);for(let i=0;i<40&&!v.regions.some(r=>r.id==='choice-supply');i++){v.wheel(30);v.draw(0);}
-  const supply=v.regions.find(r=>r.id==='choice-supply');assert.ok(supply&&supply.h>=44,'scroll the second candidate into a usable touch area');supply.run();v.draw(0);v.regions.find(r=>r.id==='claim')!.run();assert.equal(claims,1);
-  s.profile!.passiveLevels.farming=Number.MAX_SAFE_INTEGER-1;v.selectedChoice=null;v.wheel(10000);d.labels.length=0;d.statuses.length=0;v.draw(0);
-  v.regions.find(r=>r.id==='choice-farming')!.run();assert.equal(v.selectedChoice,'farming');assert.ok(d.labels.join('').includes(`${Number.MAX_SAFE_INTEGER-1} → ${Number.MAX_SAFE_INTEGER}`));
+  v.draw(0);v.regions.find(r=>r.id==='choice-mobilize')!.run();v.draw(1);assert.equal(v.selectedChoice,null);assert.ok(d.labels.join('').includes('数量超出可保存范围'));
+  v.regions.find(r=>r.id==='choice-farming')!.run();v.draw(2);assert.equal(v.selectedChoice,null);assert.ok(!v.regions.some(r=>r.id==='claim'));assert.equal(claims,0);assert.equal(JSON.stringify(s.profile),before);
+  v.regions.find(r=>r.id==='choice-supply')!.run();v.draw(3);assert.equal(v.selectedChoice,'supply');v.regions.find(r=>r.id==='card-sheet-close')!.run();v.draw(4);v.regions.find(r=>r.id==='claim')!.run();assert.equal(claims,1);
+  s.profile!.passiveLevels.farming=Number.MAX_SAFE_INTEGER-1;v.selectedChoice=null;v.draw(5);v.regions.find(r=>r.id==='choice-farming')!.run();d.labels.length=0;v.draw(300);
+  assert.equal(v.selectedChoice,'farming');assert.ok(d.labels.join('').includes(`${Number.MAX_SAFE_INTEGER-1} → ${Number.MAX_SAFE_INTEGER}`));
 });
 for(const [width,height]of [[320,568],[375,812],[430,932]])test(`U04 U05 U10: ${width}×${height} controls remain reachable and drawing stacks balanced`,()=>{
   const {s,v,d}=harness();pageProfile(s);v.viewport={width:width!,height:height!,top:16,bottom:12};
@@ -1372,9 +1371,9 @@ test('H18: result shows committed elapsed time, rank change and settlement week 
 test('U05 U10 H08: large inventory stays complete, wraps and leaves every choice reachable',()=>{
   const {s,v,d}=harness();pageProfile(s);v.viewport={width:320,height:568,top:16,bottom:12};
   s.profile!.activeInventory.mobilize=999999999999;s.profile!.passiveLevels.farming=999999999999;
-  s.page='choice';v.draw(0);assert.ok(d.labels.join('').includes('库存 999999999999 → 1000000000000'));
+  s.page='choice';v.draw(0);v.regions.find(r=>r.id==='choice-mobilize')!.run();d.labels.length=0;v.draw(300);assert.ok(d.labels.join('').includes('库存 999999999999 → 1000000000000'));
   assert.ok(d.labels.some(line=>line.includes('1000000000000')),'a readable number must stay on one line when it fits');
-  v.wheel(10000);v.draw(0);assert.ok(v.regions.some(r=>r.id==='choice-farming'));assert.ok(!v.regions.some(r=>r.id==='claim'),'unselected reward is disabled');
+  v.selectedChoice=null;v.draw(301);v.regions.find(r=>r.id==='choice-supply')!.run();v.draw(600);assert.ok(v.regions.some(r=>r.id==='choice-farming'));assert.equal(s.profile!.activeInventory.mobilize,999999999999,'browsing never grants a card');
   s.page='prepare';d.labels.length=0;d.statuses.length=0;v.draw(0);
   for(let i=0;i<40&&!v.regions.some(r=>r.id==='prepare-card-mobilize');i++){v.wheel(20);v.draw(0);}
   const mobilize=v.regions.find(r=>r.id==='prepare-card-mobilize');assert.ok(mobilize);mobilize.run();v.draw(1);assert.ok(d.labels.join('').includes('持有 999999999999 张'));
@@ -1462,8 +1461,8 @@ test('F06 F10: capture immediately exposes the final flag and conversion without
   assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:target.id,targetId:source.id}).ok,true);assert.equal(b.armies[0]!.troopType,'cavalry');assert.equal(b.armies[0]!.initialCount,2);
 });
 test('G4: supply uses at most three local figures; card accents preserve Canvas state and do not loop in reduced motion',()=>{
-  const d=drawing();for(const amount of [1,2,6]){d.scales.length=0;cardAccent(d.ctx,100,100,'supply','archer','P',amount,50,false);assert.equal(d.scales.filter(s=>s===.55).length,Math.min(3,amount));assert.equal(d.depth(),0);}
-  d.scales.length=0;cardAccent(d.ctx,100,100,'supply','archer','P',6,50,true);assert.ok(!d.scales.includes(.55));
+  const d=drawing();for(const amount of [1,2,6]){d.scales.length=0;cardAccent(d.ctx,100,100,'supply','archer','P',amount,50,false);assert.equal(d.scales.filter(s=>s===.92).length,Math.min(3,amount));assert.equal(d.depth(),0);}
+  d.scales.length=0;cardAccent(d.ctx,100,100,'supply','archer','P',6,50,true);assert.ok(!d.scales.includes(.92));
   for(const id of ['mobilize','feint'] as const){for(const age of [0,100,220]){cardAccent(d.ctx,100,100,id,'infantry','P',0,age,false);assert.equal(d.depth(),0);assert.equal(d.ctx.globalAlpha,1);}}
   arrivalAccent(d.ctx,100,100,'cavalry','archer','P',80);assert.equal(d.depth(),0);assert.equal(d.ctx.globalAlpha,1);
 });
@@ -1477,12 +1476,14 @@ test('G4: committed orders display their identity once for 600 game milliseconds
     await s.load();d.labels.length=0;d.statuses.length=0;v.draw(50002);assert.ok(!d.labels.includes(CARDS[id].name),'restoration does not replay a confirmed order');
   }
 });
-test('G4 H13: renewing suppression uses a 280 ms accent and retains the complete 8-second commitment',()=>{
+test('G4 H13: renewed suppression keeps the granary burning for the complete 8-second commitment',()=>{
   const {s,v,d}=harness();pageProfile(s);s.page='battle';const b=s.match!.battle;b.status='running';b.factions.find(f=>f.id==='P')!.inventory.feint=2;v.draw(0);
   v.events(applyBattleAction(b,{kind:'card',cardId:'feint',faction:'P',sequence:1,targetId:'A01-E1'}).events);b.gameMs=50;
   v.events(applyBattleAction(b,{kind:'card',cardId:'feint',faction:'P',sequence:2,targetId:'A01-E1'}).events);assert.equal(b.camps.find(c=>c.id==='A01-E1')!.feintUntil,8000);
-  d.scales.length=0;v.draw(50);assert.ok(d.scales.includes(14/16));
-  b.gameMs=330;d.scales.length=0;d.labels.length=0;d.statuses.length=0;v.draw(330);assert.ok(!d.scales.includes(14/16));assert.ok(d.labels.includes('停产 +8秒'));assert.ok(d.labels.includes('停产 7.7s'));assert.equal(b.factions.find(f=>f.id==='P')!.inventory.feint,0);
+  let flames=0;const fill=d.ctx.fill;d.ctx.fill=()=>{if(d.ctx.fillStyle==='#F6CF77')flames++;fill.call(d.ctx);};
+  v.draw(50);assert.equal(flames,3);
+  b.gameMs=330;flames=0;d.labels.length=0;d.statuses.length=0;v.draw(330);assert.equal(flames,3);assert.ok(d.labels.includes('停产 +8秒'));assert.ok(d.labels.includes('停产 7.7s'));assert.equal(b.factions.find(f=>f.id==='P')!.inventory.feint,0);
+  b.gameMs=8000;flames=0;v.draw(8000);assert.equal(flames,0,'persistent fire ends with the actual suppression deadline');
 });
 
 test('S03: pause retains full-size camp and march positions while its backdrop rejects input and clock advancement',async()=>{
@@ -1578,7 +1579,7 @@ test('T2: valid fire-strategy and dispatch target rings stay below buildings and
   }
 });
 
-test('T2: a real 300 ms departure stays above buildings and badges in the explicit particle layer at three phone sizes',async()=>{
+test('T2: a real 300 ms departure sorts with building feet and stays below authoritative badges at three phone sizes',async()=>{
   for(const [width,height]of [[320,568],[375,812],[430,932]])for(const reduced of [false,true]){
     const {s,v,d}=await readyCards();s.profile!.settings.reducedMotion=reduced;v.viewport={width:width!,height:height!,top:16,bottom:12};
     const b=s.match!.battle;assert.equal(await s.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N2'}),true);
@@ -1595,7 +1596,8 @@ test('T2: a real 300 ms departure stays above buildings and badges in the explic
       const buildingIndex=events.findIndex(e=>e.kind==='translate'&&close(e.x,x)&&close(e.y,buildingY));
       const countIndex=events.findIndex(e=>e.kind==='text'&&e.text===String(camp.garrison)&&close(e.x,x)&&close(e.y,(v as unknown as {campBadge(c:typeof camp):{y:number}}).campBadge(camp).y+.5));
       assert.ok(buildingIndex>=0);
-      assert.ok(buildingIndex<countIndex&&countIndex<headIndex,'buildings precede badges, then marching units');
+      assert.equal(buildingIndex<headIndex,y+16<=head.y+4,'near buildings occlude a passing army; farther buildings stay behind it');
+      assert.ok(headIndex<countIndex,'authoritative badges remain above every world actor');
     }
     assert.equal(b.id,current.id);assert.equal(d.depth(),0);
   }
@@ -1746,11 +1748,11 @@ test('weekly memorial is readable in rank details without writes or inheriting c
   assert.match(d.labels.join(''),/已归档 2 周.*冠军累计 7.*最佳单周 5 胜/);assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);
 });
 
-test('polish: production floats are committed, deduplicated, frozen in pause and cleared by reload',async()=>{
-  const {s,v,d}=harness(true);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];assert.equal(await s.start('A01'),true);v.draw(0);
+test('polish: production stays quiet while committed supply floats deduplicate, freeze and clear on reload',async()=>{
+  const {s,v,d}=harness(true);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.activeInventory.supply=1;assert.equal(await s.start('A01'),true);v.draw(0);
   const events=advanceBattle(s.match!.battle,1200);v.events(events);v.events(events);
   const floats:unknown[][]=[];const fill=d.ctx.fillText;d.ctx.fillText=(text,x,y)=>{if(/^\+\d+$/.test(text))floats.push([text,x,y,d.ctx.globalAlpha]);fill.call(d.ctx,text,x,y);};
-  const before=JSON.stringify(s.profile);v.draw(0);const initial=structuredClone(floats);assert.ok(initial.length);assert.ok(initial.every(f=>f[0]==='+1'));assert.equal(JSON.stringify(s.profile),before);
+  v.draw(0);assert.equal(floats.length,0,'natural growth only updates the badge');assert.ok(await s.action({kind:'card',cardId:'supply',targetId:'A01-P1'}));const before=JSON.stringify(s.profile);v.draw(0);const initial=structuredClone(floats);assert.ok(initial.length);assert.ok(initial.every(f=>f[0]==='+6'));assert.equal(JSON.stringify(s.profile),before);
   await s.pause();floats.length=0;v.draw(1);const paused=structuredClone(floats);s.tick(9000);floats.length=0;v.draw(99999);assert.deepEqual(floats,paused);
   await s.load();floats.length=0;v.draw(100000);assert.equal(floats.length,0);
 });
@@ -1772,4 +1774,73 @@ for(const fail of [false,true])test(`result card pick saves exactly once and pre
  v.regions.find(r=>r.id===`choice-${id}`)!.run();v.draw(100);assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);
  if(fail){const original=data.set.bind(data);data.set=()=>{throw Error('test write failure');};const claim=v.regions.find(r=>r.id==='choose-reward')!.run;claim();await idle(s);data.set=original;assert.equal(s.profile!.choice!.state,'pending');assert.deepEqual([...data],bytes);}
  else{const claim=v.regions.find(r=>r.id==='choose-reward')!.run;claim();claim();await idle(s);assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.choice!.selected,id);assert.equal(s.profile!.latestResult!.resultAcknowledged,true);const saved=JSON.stringify(s.profile);claim();await idle(s);assert.equal(JSON.stringify(s.profile),saved);await s.load();assert.equal(s.profile!.choice!.state,'claimed');}
+});
+
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const reduced of [false,true])test(`strategy carousel: horizontal drag, cancellation, detail return and safe bounds at ${width} with reduced motion ${reduced}`,()=>{
+  const {s,v,d,data}=harness();pageProfile(s);s.page='library';s.profile!.settings.reducedMotion=reduced;v.viewport={width,height,top:16,bottom:12};v.draw(0);
+  const state=()=>v as unknown as {strategyDeck:{focus:CardId;position:number};carouselArea:{y:number;h:number};librarySelection:CardId|null};
+  const {y,h}=state().carouselArea,cy=y+Math.min(h/2,80),before=JSON.stringify(s.profile),bytes=[...data];
+  v.down(1,width*.7,cy);v.move(1,width*.3,cy);v.draw(30);assert.equal(state().librarySelection,null);v.up(1,width*.3,cy);v.draw(300);assert.equal(state().strategyDeck.focus,'march');assert.equal(state().strategyDeck.position,1);
+  v.down(2,width*.5,cy);v.move(2,width*.5-18,cy);v.up(2,width*.5-18,cy);v.draw(600);assert.equal(state().strategyDeck.focus,'march','short horizontal drag must not navigate or open details');assert.equal(state().librarySelection,null);
+  v.down(3,width*.7,cy);v.move(3,width*.3,cy);v.cancel(3);v.up(3,width*.3,cy);v.draw(900);assert.equal(state().strategyDeck.focus,'march');assert.equal(state().strategyDeck.position,1);
+  // Native releases may have no preceding move, and a second finger cannot steal the first.
+  v.down(4,width*.7,cy);v.down(5,width*.7,cy);v.up(5,width*.3,cy);assert.equal(state().strategyDeck.focus,'march');v.up(4,width*.3,cy);v.draw(1200);assert.equal(state().strategyDeck.focus,'supply');
+  const focused=v.regions.find(r=>r.id==='library-focus-supply')!;focused.run();v.draw(1201);assert.equal(state().librarySelection,'supply');assert.ok(d.labels.includes('48 → 50'));
+  for(const r of v.regions)assert.ok(r.w>=44&&r.h>=44&&r.y>=16&&r.y+r.h<=height-12,r.id);
+  v.wheel(10000);v.draw(1202);v.regions.find(r=>r.id==='card-sheet-done')!.run();v.draw(1203);assert.equal(state().strategyDeck.focus,'supply');assert.equal(state().librarySelection,null);
+  assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);assert.equal(d.depth(),0);
+});
+test('strategy carousel: first/last bounds, vertical scroll and context replacement cannot select or claim stale rewards',()=>{
+  const {s,v,data}=harness();pageProfile(s);s.page='choice';v.draw(0);const before=JSON.stringify(s.profile),bytes=[...data];
+  const state=()=>v as unknown as {strategyDeck:{focus:CardId;position:number};carouselArea:{y:number;h:number};librarySelection:CardId|null};
+  const cy=state().carouselArea.y+80;
+  v.down(1,270,cy);v.move(1,110,cy);v.up(1,110,cy);v.draw(300);assert.equal(v.selectedChoice,'farming');const stale=v.regions.find(r=>r.id==='claim')!.run;
+  v.down(2,270,cy);v.up(2,110,cy);v.draw(600);assert.equal(state().strategyDeck.position,2);assert.equal(v.selectedChoice,'farming');
+  v.down(3,188,cy);v.move(3,190,cy+80);v.up(3,190,cy+80);v.draw(900);assert.equal(v.selectedChoice,'farming');assert.equal(state().librarySelection,null);
+  assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);
+  v.wheel(-10000);v.draw(901);v.regions.find(r=>r.id==='choice-farming')!.run();v.draw(902);assert.equal(state().librarySelection,'farming');stale();assert.equal(s.busy,0,'hidden reward callback cannot commit through details');
+  v.regions.find(r=>r.id==='card-sheet-close')!.run();v.draw(903);assert.equal(v.selectedChoice,'farming');stale();assert.equal(s.busy,0,'closing details cannot revive old callbacks');
+  v.down(4,270,cy);s.profile!.choice!.choiceId='replacement';v.draw(904);v.up(4,100,cy);v.draw(905);assert.equal(v.selectedChoice,null);stale();assert.equal(s.busy,0);assert.equal(s.profile!.choice!.state,'pending');
+});
+test('all seven locked/unlocked details are read-only and preserve the chosen strategy when closed',()=>{
+  const {s,v,d,data}=harness();pageProfile(s);s.page='library';s.profile!.unlockedCardIds=['mobilize','supply','farming'];v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);
+  const before=JSON.stringify(s.profile),bytes=[...data];
+  for(const [i,id]of CARD_IDS.entries()){
+    v.regions.find(r=>r.id===`library-${id}`)!.run();v.draw(i*500+300);v.regions.find(r=>r.id===`library-focus-${id}`)!.run();d.labels.length=0;v.draw(i*500+301);
+    assert.ok(d.labels.includes(CARDS[id].name));assert.ok(!v.regions.some(r=>r.id==='claim'||r.id==='choose-reward'));assert.equal((v as unknown as {librarySelection:CardId}).librarySelection,id);
+    v.wheel(10000);v.draw(i*500+302);v.regions.find(r=>r.id==='card-rules')!.run();v.draw(i*500+303);assert.ok(d.labels.join('').includes(CARDS[id].description.replaceAll('\n','')));
+    v.regions.find(r=>r.id==='card-sheet-done')!.run();v.draw(i*500+304);assert.equal((v as unknown as {strategyDeck:{focus:CardId}}).strategyDeck.focus,id);
+  }
+  assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);assert.equal(d.depth(),0);
+});
+test('compact detail rule disclosure retains a full touch target at maximum scroll with injected safe areas',()=>{
+ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,60,28],[375,812,16,12]] as const){
+  const {s,v,d}=harness();pageProfile(s);s.page='prepare';v.viewport={width,height,top,bottom};v.draw(0);
+  (v as unknown as {openCardDetails(id:CardId):void}).openCardDetails('farming');v.draw(1);v.wheel(10000);v.draw(2);
+  const rules=v.regions.find(r=>r.id==='card-rules');assert.ok(rules&&rules.h>=44&&rules.y+rules.h<=height-bottom-64,`${width}: rules must be clickable, not just painted`);
+  rules.run();v.draw(3);v.wheel(10000);v.draw(4);assert.ok(d.labels.join('').includes('解锁资格保留'));assert.equal(d.depth(),0);
+ }
+});
+
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`report returns to reward selection without granting, losing focus or leaving dead actions at ${width}`,()=>{
+  for(const selected of [false,true])for(const back of ['result-rewards','back']){
+    const {s,v,data}=harness();pageProfile(s);s.page='result';v.viewport={width,height,top:60,bottom:28};v.draw(0);
+    if(selected){v.regions.find(r=>r.id==='choice-mobilize')!.run();v.draw(300);}
+    const choice=v.selectedChoice,before=JSON.stringify(s.profile),bytes=[...data],claim=v.regions.find(r=>r.id==='choose-reward')?.run;
+    v.regions.find(r=>r.id==='result-details')!.run();v.draw(301);
+    assert.ok(v.regions.some(r=>r.id==='result-rewards'&&r.label==='返回选策'));
+    assert.ok(!v.regions.some(r=>r.id==='choose-reward'||r.id.startsWith('choice-')));
+    claim?.();assert.equal(JSON.stringify(s.profile),before,'hidden claim callbacks must be inert');
+    for(const region of v.regions)assert.ok(region.y>=60&&region.h>=44&&region.y+region.h<=height-28,region.id);
+    v.wheel(10000);v.draw(302);v.regions.find(r=>r.id===back)!.run();v.draw(303);
+    assert.equal(v.selectedChoice,choice);assert.equal(s.page,'result');assert.ok(v.regions.some(r=>r.id.startsWith('choice-')));
+    assert.equal(v.regions.some(r=>r.id==='choose-reward'),selected);assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);
+  }
+});
+test('report without a pending reward and processed records retain working navigation',()=>{
+  const {s,v,d}=harness();pageProfile(s);s.page='result';s.profile!.choice=null;v.draw(0);
+  assert.ok(v.regions.some(r=>r.id==='again'));assert.ok(!v.regions.some(r=>r.id==='result-rewards'));
+  v.regions.find(r=>r.id==='result-details')!.run();v.draw(1);v.wheel(10000);v.draw(2);
+  assert.ok(d.labels.includes('本周 1 胜'));assert.ok(v.regions.some(r=>r.id==='again'));assert.equal(d.depth(),0);
+  s.profile!.latestResult=null;v.draw(3);assert.ok(v.regions.some(r=>r.id==='result-home'&&r.h>=44));
 });

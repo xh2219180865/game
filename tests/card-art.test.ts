@@ -21,14 +21,14 @@ function canvas(){
 
 test('G4: reduced card effects are the same static prop at every phase, with no recruitment figures or extra particles',()=>{
   for(const id of ['mobilize','march','supply','feint'] as const){const expected=canvas();cardSymbol(expected.ctx,90,120,10,id);expected.balanced();
-    for(const duration of [160,220])for(const age of [0,80,160,220,5000]){const actual=canvas();cardAccent(actual.ctx,90,120,id,'infantry','P',20,age,true,duration);actual.balanced();assert.deepEqual(actual.calls,expected.calls);assert.ok(!actual.scales.includes(.55));}
+    for(const duration of [160,220])for(const age of [0,80,160,220,5000]){const actual=canvas();cardAccent(actual.ctx,90,120,id,'infantry','P',20,age,true,duration);actual.balanced();assert.deepEqual(actual.calls,expected.calls);assert.ok(!actual.scales.includes(.92));}
   }
 });
 
 test('G4: painted card accents stay local through both durations and recruitment never draws more than three soldiers',()=>{
   for(const id of ['mobilize','march','supply','feint'] as const)for(const troop of ['infantry','archer','cavalry','guard'] as const)for(const duration of [160,220])for(const age of [0,80,160,220])for(const amount of [0,1,2,3,20]){
     const d=canvas();cardAccent(d.ctx,90,120,id,troop,'P',amount,age,false,duration);d.balanced();
-    assert.equal(d.scales.filter(s=>s===.55).length,id==='supply'?Math.min(3,amount):0);
-    for(const p of d.points)assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x-90)<=24&&Math.abs(p.y-120)<=24,`${id} ${troop} ${age} leaves its local 48 px box at ${p.x},${p.y}`);
+    assert.equal(d.scales.filter(s=>s===.92).length,id==='supply'?Math.min(3,amount):0);
+    for(const p of d.points)assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x-90)<=(id==='supply'?70:24)&&Math.abs(p.y-120)<=(id==='supply'?36:24),`${id} ${troop} ${age} leaves its local forecourt at ${p.x},${p.y}`);
   }
 });
