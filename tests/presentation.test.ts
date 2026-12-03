@@ -32,7 +32,7 @@ test('U11 H15: last-camp alerts track new threats, rate-limit and do not replay 
   const b=createBattle('L01',{id:'threat',firstDragCompleted:true,ruleRevision:'1.5'}),alerts=new LastCampAlerts();assert.equal(alerts.update(b).campId,null);
   applyBattleAction(b,{kind:'dispatch',faction:'E',sequence:1,sourceId:'L01-E1',targetId:'L01-P1'});
   const army=b.armies[0]!;assert.equal(alerts.update(b).fresh,true);assert.equal(alerts.update(b).fresh,false);
-  assert.equal(alerts.update(b).emphasized,true);b.gameMs=300;assert.equal(alerts.update(b).emphasized,false);
+  assert.equal(alerts.update(b).emphasized,true);b.gameMs=1200;assert.equal(alerts.update(b).emphasized,false);
   b.armies=[];alerts.update(b);b.armies=[army];assert.equal(alerts.update(b).fresh,false);
   b.gameMs=3000;b.armies=[];alerts.update(b);b.armies=[army];assert.equal(alerts.update(b).fresh,true);
   const restored=new LastCampAlerts();assert.deepEqual(restored.update(b),{campId:'L01-P1',fresh:false,emphasized:false});
@@ -109,4 +109,16 @@ test('current standings and competing arrivals use public state without predicti
   result.stats[1]!.camps=2;result.stats[1]!.troops=110;
   assert.match(resultExplanation(result),/你有 100 兵.*110 兵/);
   assert.match(resultExplanation({...result,reason:'eliminated'}),/最后一城失守.*在途部队/);
+});
+
+test('major city alerts use aggregate nearby enemy strength, reject distant/weak/friendly armies and silence restored threats',()=>{
+  const b=createBattle('A01',{id:'major',firstDragCompleted:true,ruleRevision:'1.5'}),alerts=new LastCampAlerts(),home=b.camps.find(c=>c.owner==='P')!;
+  b.camps.find(c=>c.owner===null)!.owner='P';home.tier=2;home.garrison=40;
+  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-E1',targetId:home.id}).ok);
+  const army=b.armies[0]!;army.remainingCount=24;army.arrivalAtMs=b.gameMs+5001;assert.equal(alerts.update(b).campId,null);
+  army.arrivalAtMs=b.gameMs+5000;assert.equal(alerts.update(b).fresh,true);assert.equal(alerts.update(b).fresh,false);
+  assert.equal(new LastCampAlerts().update(b).fresh,false);
+  b.status='paused';const before=JSON.stringify(b);assert.equal(alerts.update(b).fresh,false);assert.equal(JSON.stringify(b),before);
+  army.remainingCount=23;assert.equal(alerts.update(b).campId,null);
+  army.remainingCount=24;army.faction='P';assert.equal(alerts.update(b).campId,null);
 });

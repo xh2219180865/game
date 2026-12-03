@@ -1,8 +1,10 @@
+import { weaponOf, weaponRange } from '../core/city-abilities.ts';
+import { orderReady } from '../core/tactics.ts';
 import { battleStats, factionOf } from '../core/battle.ts';
-import { CAMP_CONFIG, CAMP_RADIUS, TOWER_RANGE, campCapacity, movementSpeed } from '../core/config.ts';
+import { CAMP_CONFIG, CAMP_RADIUS, campCapacity, movementSpeed } from '../core/config.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
-import { distance, travelTime } from '../core/geometry.ts';
+import { armyPosition, distance, travelTime } from '../core/geometry.ts';
 import type { ActiveCardId, Army, Battle, BattleEvent, BattleResult, Camp, Point } from '../core/types.ts';
 
 /** Public, current standings; never predicts unissued orders or a guaranteed win. */
@@ -50,12 +52,12 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     !target?'移到目标营地，松手派兵':source.id===target.id?'拖回源营，松手取消':
     b.awaitingFirstDispatch&&(source.id!=='L01-P1'||target.id!=='L01-N1')?'请先拖到提示的营地':
     !connected(b,source.id,target.id)?'道路不相连，请先到相邻城池':
-    march&&actor.inventory.march<1?'兼行库存不足':march&&travelMs>=normalMs?'此路线无需加急，松手取消':'';
+    march&&!orderReady(b,actor,'march')?'兼行未携带或不可用':march&&travelMs>=normalMs?'此路线无需加急，松手取消':'';
   let towerIds:string[]=[];
   if(target&&source.id!==target.id&&connected(b,source.id,target.id)){
     const d=distance(source,target),dx=(target.x-source.x)/d,dy=(target.y-source.y)/d;
     const from={x:source.x+dx*CAMP_RADIUS,y:source.y+dy*CAMP_RADIUS},to={x:target.x-dx*CAMP_RADIUS,y:target.y-dy*CAMP_RADIUS};
-    towerIds=b.camps.filter(c=>c.type==='fort'&&c.owner&&c.owner!=='P'&&segmentDistance(c,from,to)<=TOWER_RANGE).map(c=>c.id);
+    towerIds=b.camps.filter(c=>weaponOf(b,c)&&c.owner&&c.owner!=='P'&&segmentDistance(c,from,to)<=weaponRange(weaponOf(b,c)!)).map(c=>c.id);
   }
   return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,
     conversion:target?`${CAMP_CONFIG[source.type].troopName} → ${CAMP_CONFIG[target.type].troopName}（${target.owner==='P'?'到达后':'占领后'}）`:'',
@@ -64,15 +66,22 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
   const actor=factionOf(b,'P')!,room=campCapacity(target,actor)-target.garrison;
   if(b.status!=='running'||actor.eliminated)return {valid:false,message:'当前不能施策'};
-  if(actor.inventory[id]<1)return {valid:false,message:'本周库存不足，不消耗'};
+  if(!orderReady(b,actor,id))return {valid:false,message:'策略不可用，不消耗'};
+  if(id==='barrage'){
+    if(b.ruleRevision!=='1.8')return {valid:false,message:'本局不支持此策略'};
+    const support=b.camps.some(c=>c.owner==='P'&&c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id));
+    if(target.owner&&target.owner!=='P'&&support&&target.garrison===0&&!b.armies.some(a=>a.faction!=='P'&&a.remainingCount>0&&distance(armyPosition(a,b.gameMs),target)<=38))return {valid:false,message:'此处没有可打击的敌军'};
+    return target.owner&&target.owner!=='P'&&support?{valid:true,message:'箭雨 · 敌营最多 −6，附近三队各 −2'}:{valid:false,message:'选择有相邻己城接应的敌营'};
+  }
+  if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:'坚壁 6 秒 · 本城驻军减伤 40%'}:{valid:false,message:'选择未受火袭、未在坚壁中的己城'};
   if(id==='feint')return target.owner&&target.owner!=='P'
-    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+4).toFixed(1)} 秒${target.type==='fort'?'，同时停射':''}`}
+    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?6:4)).toFixed(1)} 秒${b.ruleRevision==='1.8'?'，同时压制城池能力':target.type==='fort'?'，同时停射':''}`}
     :{valid:false,message:'请选择敌方营地，不消耗'};
   if(target.owner!=='P')return {valid:false,message:'请选择己方营地，不消耗'};
   if(room<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
-  if(id==='supply'){const added=Math.min(6,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
+  if(id==='supply'){const added=Math.min((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?12:6,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
   if(target.feintUntil>b.gameMs)return {valid:false,message:'停产中不能征兵，不消耗'};
-  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+6).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+8).toFixed(1)}`};
+  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+6).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?18:8)).toFixed(1)}`};
 }
 export function isMarching(b:Battle,a:Army):boolean {
   const source=b.camps.find(c=>c.id===a.sourceId),f=factionOf(b,a.faction);
@@ -81,19 +90,31 @@ export function isMarching(b:Battle,a:Army):boolean {
 /** Presentation-only edge detection; loading an already threatened save is silent. */
 export class LastCampAlerts {
   private matchId:string|null=null;
-  private previous:string|null=null;
+  private previous=new Set<string>();
   private lastAt=-Infinity;
   private until=0;
+  private emphasizedCamp:string|null=null;
   update(b:Battle):{campId:string|null;fresh:boolean;emphasized:boolean}{
-    const owned=b.camps.filter(c=>c.owner==='P'),campId=owned.length===1&&b.armies.some(a=>a.faction!=='P'&&a.targetId===owned[0]!.id)?owned[0]!.id:null;
-    if(this.matchId!==b.id){this.matchId=b.id;this.previous=campId;this.lastAt=-Infinity;this.until=0;return {campId,fresh:false,emphasized:false};}
-    const fresh=b.status==='running'&&campId!==null&&campId!==this.previous&&b.gameMs-this.lastAt>=3000;
-    if(fresh){this.lastAt=b.gameMs;this.until=b.gameMs+300;}
-    this.previous=campId;return {campId,fresh,emphasized:campId!==null&&b.gameMs<this.until};
+    const owned=b.camps.filter(c=>c.owner==='P'),largest=Math.max(0,...owned.map(c=>c.garrison));
+    const threats=owned.filter(c=>{
+      const incoming=b.armies.filter(a=>a.remainingCount>0&&a.faction!=='P'&&a.targetId===c.id&&!factionOf(b,a.faction)?.eliminated);
+      if(owned.length===1)return incoming.length>0;
+      if(c.tier<2&&c.garrison<largest)return false;
+      return incoming.filter(a=>a.arrivalAtMs-b.gameMs<=5000).reduce((n,a)=>n+a.remainingCount,0)>=Math.max(15,Math.ceil(c.garrison*.6));
+    });
+    const ids=new Set(threats.map(c=>c.id)),newThreat=threats.find(c=>!this.previous.has(c.id));
+    const campId=newThreat?.id??(ids.has(this.emphasizedCamp??'')?this.emphasizedCamp:threats[0]?.id??null);
+    if(this.matchId!==b.id){this.matchId=b.id;this.previous=ids;this.lastAt=-Infinity;this.until=0;this.emphasizedCamp=null;return {campId,fresh:false,emphasized:false};}
+    const fresh=b.status==='running'&&!!newThreat&&b.gameMs-this.lastAt>=3000;
+    if(fresh){this.lastAt=b.gameMs;this.until=b.gameMs+1200;this.emphasizedCamp=campId;}
+    this.previous=ids;
+    return {campId,fresh,emphasized:campId!==null&&campId===this.emphasizedCamp&&b.gameMs<this.until};
   }
 }
 export interface Rect {x:number;y:number;w:number;h:number}
 export function battleAccentCost(e:BattleEvent):number{
+  if(e.type==='tower-shot'&&e.ability==='stone'||e.type==='card'&&(e.reason==='barrage'||e.reason==='rampart'))return 7;
+  if(e.type==='tower-shot'&&e.ability==='fire')return 5;
   return e.type==='capture'?5:e.type==='dispatch'||e.type==='arrival'&&e.reason==='enemy'?2:['volley','card'].includes(e.type)?3:1;
 }
 /** One transient accent per destination; the limit is decorative, never a rule cap. */

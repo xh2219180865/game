@@ -194,3 +194,11 @@ test('unified badge: committed upgrade rings with two short inharmonic tones, du
   time(1200);audio.play([event(2,'upgrade')],false,'badge');assert.equal(oscillators.length,2);assert.ok(oscillators.every(o=>o.disconnected));
   audio.play([event(2,'upgrade')],true,'badge');assert.equal(oscillators.length,2);
 });
+
+test('threat warning is distinct, respects mute and cannot outlive stop; player capture adds a drum once',()=>{
+  const h=harness();h.audio.warning(false);assert.equal(h.oscillators.length,0);h.audio.warning(true);assert.equal(h.oscillators[0]!.hz,880);
+  h.audio.warning(true);assert.equal(h.oscillators.length,1);h.audio.stop();assert.ok(h.oscillators.every(o=>o.stopped));
+  h.time(1500);const capture={...h.event(1,'capture'),faction:'P' as const};h.audio.play([capture],true,'capture');assert.deepEqual(h.oscillators.slice(1).map(o=>o.hz),[392,140]);
+  h.time(2000);h.audio.play([capture],true,'capture');assert.equal(h.oscillators.length,3);
+  h.audio.play([{...capture,id:2}],false,'capture');assert.ok(h.oscillators.every(o=>o.stopped));
+});

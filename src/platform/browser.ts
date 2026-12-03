@@ -24,7 +24,7 @@ const session=new GameSession({storage,now:()=>Date.now(),random:()=>Math.random
   view.events(events);audio.play(events,session.profile?.settings.sound??false,session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
   if(events.some(e=>e.type==='capture'&&e.faction==='P'))vibrate();
 }});
-view=new GameView(ctx,session,vibrate);
+view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
 function resize():void{
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(window.devicePixelRatio||1,3);

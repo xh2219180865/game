@@ -46,7 +46,7 @@ const session=new GameSession({storage,now:()=>Date.now(),random:()=>Math.random
   view.events(events);audio.play(events,!hidden&&(session.profile?.settings.sound??false),session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
   if(events.some(e=>e.type==='capture'&&e.faction==='P'))vibrate();
 }});
-view=new GameView(ctx,session,vibrate);
+view=new GameView(ctx,session,()=>{if(!hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
 function resize():void{
   const info=wx.getWindowInfo?.()??wx.getSystemInfoSync(),ratio=Math.min(info.pixelRatio,3),safeTop=info.safeArea?.top??16;

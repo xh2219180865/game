@@ -29,10 +29,10 @@ test('granary fire follows the actual deadline, freezes, reduces motion and neve
 test('drum crew only gathers during usable recruitment, and fire suppresses the gathering',()=>{
   const camp=createBattle('A01',{id:'muster'}).camps[0]!;camp.mobilizeUntil=6000;camp.bonusBudget=fraction(8);
   const render=(clock:number)=>{const d=drawing();drawCampActivity(d.ctx,{x:0,y:0},camp,clock,1,false,false);d.check();return d.calls;};
-  assert.ok(render(100).some(c=>c.op==='scale'&&c.args[0]===.85*.72));
+  assert.equal(render(100).filter(c=>c.op==='scale'&&c.args[0]===1.02*.72).length,3,'three recruits gather at the current soldier scale');
   camp.bonusBudget=fraction(0);assert.deepEqual(render(100),[]);
   camp.bonusBudget=fraction(8);assert.deepEqual(render(6000),[]);
-  camp.feintUntil=2000;assert.ok(!render(100).some(c=>c.op==='scale'&&c.args[0]===.85*.72));
+  camp.feintUntil=2000;assert.ok(!render(100).some(c=>c.op==='scale'&&c.args[0]===1.02*.72));
 });
 
 test('camp outworks stay finite, deterministic, state-balanced and inside the existing forecourt',()=>{

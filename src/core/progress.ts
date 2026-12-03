@@ -5,6 +5,8 @@ export const ACTIVE_IDS: ActiveCardId[] = ['mobilize','march','supply','feint'];
 export const PASSIVE_IDS: PassiveCardId[] = ['farming','logistics','fortification'];
 export const CARD_IDS: CardId[] = [...ACTIVE_IDS,...PASSIVE_IDS];
 export const CARDS: Record<CardId,{ name:string; short:string; kind:'active'|'passive'; lesson:MapId; description:string }> = {
+  barrage:{name:'万箭齐发',short:'箭雨',kind:'active',lesson:'L01',description:'借相邻己城向敌营与附近来军发起齐射。'},
+  rampart:{name:'坚壁固守',short:'坚壁',kind:'active',lesson:'L01',description:'己城临时加固，6 秒内驻军减伤 40%。'},
   mobilize:{name:'鸣鼓征兵',short:'征兵',kind:'active',lesson:'L01',description:'己营增募 6 秒，额外增加一倍自然产速，每张最多增募 8 点额度。'},
   march:{name:'倍道兼行',short:'兼行',kind:'active',lesson:'L03',description:'本次出征速度 ×1.4；只有实际到达更快时才消耗。'},
   supply:{name:'征召乡勇',short:'乡勇',kind:'active',lesson:'L01',description:'己营立即补充最多 6 兵，受容量限制。'},
@@ -19,14 +21,15 @@ export interface Choice {
 }
 export interface Match {
   battle:Battle; modeId:'arena-four'|'tutorial'; realStartedAt:number; startWeekId:string; rankedCommitment:boolean;
-  meritPolicy?:'growth-v1';
+  meritPolicy?:'growth-v1'|'tiered-v1';
 }
 export interface Settlement {
   matchId:string; mapId:MapId; modeId:Match['modeId']; settledAt:number; settlementWeek:string; settlementKind:'natural'|'forfeit'|'technical_void';
   result:BattleResult|null; qualified:boolean; rankDeltaRequested:number; rankDeltaApplied:number; rankPointsBefore:number; rankPointsAfter:number;
   highestRankPointsAfter:number; winsBefore:number; winsAfter:number; formalCompletedBefore:number; formalCompletedAfter:number;
   fixedChoices:CardId[]; resultAcknowledged:boolean;
-  meritPolicy?:'growth-v1';
+  playerDispatched?:boolean;
+  meritPolicy?:'growth-v1'|'tiered-v1';
 }
 export interface WeeklyRecord {
   archivedWeeks:number; totalWins:number; bestWins:number; lastWeekId:string; lastWeekWins:number;
@@ -36,6 +39,7 @@ export interface Profile {
   firstDragCompleted:boolean; formalCompleted:number; weekId:string; activeInventory:ActiveInventory; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
   maxObservedWeek:string; maxObservedTime:number; activeMatch:Match|null; latestResult:Settlement|null; choice:Choice|null;
   settings:{sound:boolean;vibration:boolean;reducedMotion:boolean};
+  tacticLoadout?: [ActiveCardId,ActiveCardId];
   weeklyRecord?:WeeklyRecord;
   leaderboard:{optedIn:boolean;pendingWins:number|null;syncStatus:'off'|'pending'|'synced'|'error';lastSuccessAt:number|null};
 }
@@ -84,6 +88,14 @@ export function mixedCandidates(unlocked:CardId[],random:()=>number):CardId[] {
   const picked=[...sample(pool.filter(id=>CARDS[id].kind==='active'),2,random),...sample(pool.filter(id=>CARDS[id].kind==='passive'),1,random)];
   return [...picked,...sample(pool.filter(id=>!picked.includes(id)),3-picked.length,random)];
 }
+/** Participation rewards use simulation time; background and paused time never qualify. */
+export function tieredMerit(result:BattleResult|null,champion:boolean,participated:boolean):number {
+  if(!result||!participated||!Number.isSafeInteger(result.atMs)||result.atMs<0)return 0;
+  if(champion)return 30;
+  if(result.atMs<60000)return 0;
+  return result.playerRank===2?15:result.playerRank===3?5:0;
+}
+
 export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement['settlementKind'],random:()=>number):Settlement {
   if(p.latestResult?.matchId===matchId)return p.latestResult;
   const match=p.activeMatch;
@@ -95,8 +107,8 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
   const formal=match.modeId==='arena-four'&&match.rankedCommitment;
   const qualified=formal&&kind==='natural'&&b.result?.independentWinner==='P'&&b.hasPlayerDispatch;
   const rank=b.result?.playerRank??0;
-  const delta=!formal||kind==='technical_void'?0:match.meritPolicy==='growth-v1'?(qualified?30:0):kind==='forfeit'?-10:qualified?30:rank===2?-5:rank===3?-8:rank===4?-10:0;
-  const candidates=qualified?mixedCandidates(p.unlockedCardIds,random):[];
+  const delta=!formal||kind==='technical_void'?0:match.meritPolicy==='tiered-v1'?tieredMerit(b.result,qualified,kind==='natural'&&b.hasPlayerDispatch):match.meritPolicy==='growth-v1'?(qualified?30:0):kind==='forfeit'?-10:qualified?30:rank===2?-5:rank===3?-8:rank===4?-10:0;
+  const candidates=qualified?mixedCandidates((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?p.unlockedCardIds.filter(id=>PASSIVE_IDS.includes(id as PassiveCardId)):p.unlockedCardIds,random):[];
   const points=Math.max(0,increment(p.rankPoints,delta));
   const completion=formal&&kind==='natural'&&b.hasPlayerDispatch?increment(p.formalCompleted):p.formalCompleted;
   const wins=qualified?increment(p.qualifiedArenaWins):p.qualifiedArenaWins;
@@ -104,6 +116,7 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
     qualified,rankDeltaRequested:delta,rankDeltaApplied:points-p.rankPoints,rankPointsBefore:p.rankPoints,rankPointsAfter:points,highestRankPointsAfter:Math.max(p.highestRankPoints,points),
     winsBefore:p.qualifiedArenaWins,winsAfter:wins,formalCompletedBefore:p.formalCompleted,formalCompletedAfter:completion,fixedChoices:candidates,resultAcknowledged:kind!=='natural'};
   if(match.meritPolicy)result.meritPolicy=match.meritPolicy;
+  if(match.meritPolicy==='tiered-v1')result.playerDispatched=b.hasPlayerDispatch;
   if(match.modeId==='tutorial'&&kind==='natural'&&b.result?.independentWinner==='P'){
     if(!p.tutorialFirstWins.includes(b.mapId))p.tutorialFirstWins.push(b.mapId);
     p.unlockedCardIds=CARD_IDS.filter(id=>p.tutorialFirstWins.includes(CARDS[id].lesson));
@@ -118,7 +131,7 @@ export function claimChoice(p:Profile,id:string,cardId:CardId,now:number):boolea
   if(observeTime(p,now)==='backward')throw new Error('请先校准设备时间');
   const c=p.choice;
   if(!c||c.choiceId!==id||c.state!=='pending'||c.weekId!==p.weekId||!c.candidateIds.includes(cardId))return false;
-  if(CARDS[cardId].kind==='active')p.activeInventory[cardId as ActiveCardId]=increment(p.activeInventory[cardId as ActiveCardId]);
+  if(CARDS[cardId].kind==='active')p.activeInventory[cardId as ActiveCardId]=increment(p.activeInventory[cardId as ActiveCardId]??0);
   else p.passiveLevels[cardId as PassiveCardId]=increment(p.passiveLevels[cardId as PassiveCardId]);
   c.selected=cardId;c.state='claimed';if(p.latestResult?.matchId===c.matchId)p.latestResult.resultAcknowledged=true;
   return true;

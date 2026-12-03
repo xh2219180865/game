@@ -29,19 +29,23 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   const {session,view,labels,find,writes}=harness(width,height);
   session.profile!.unlockedCardIds=['mobilize'];session.page='library';view.draw(0);
   const before=JSON.stringify(session.profile),beforeWrites=writes();
-  assert.ok(!labels.some(l=>/持有|累计|已解锁 \d/.test(l.text)));assert.ok(labels.some(l=>l.text==='未解锁'));
-  assert.equal(find('library-mobilize').label,'查看鸣鼓征兵，已解锁');
-  const initial=find('library-mobilize');find('library-march').run();labels.length=0;view.draw(1);
-  assert.match(labels.map(l=>l.text).join(''),/通关.*解锁/);
-  assert.ok(!view.regions.some(r=>r.id.startsWith('card-')&&!['card-sheet-scrim','card-sheet-surface','card-sheet-close','card-sheet-done','card-rules'].includes(r.id)));
-  find('card-sheet-close').run();view.draw(2);
-  const restored=find('library-mobilize');assert.equal(restored.x,initial.x);assert.equal(restored.y,initial.y);
-  restored.run();labels.length=0;view.draw(3);assert.match(labels.map(l=>l.text).join(''),/通关.*解锁/);
-  assert.ok(!labels.some(l=>/持有|累计|当前增益/.test(l.text)));
+  const seek=(id:string)=>{view.wheel(-10000);view.draw(10);for(let i=0;i<160;i++){if(view.regions.some(r=>r.id===id))return find(id);view.wheel(12);view.draw(20+i*200);}assert.fail(`unreachable ${id}`);};
+  assert.ok(!labels.some(l=>/持有|累计|已解锁 \d/.test(l.text)));
+  assert.equal(seek('library-mobilize').label,'选择鸣鼓征兵，已解锁');
+  assert.equal(seek('library-march').label,'选择倍道兼行，已解锁');
+  assert.ok(seek('library-farming').label.endsWith('未解锁'));
+  for(const id of ['farming','mobilize']){
+    seek(`library-${id}`).run();view.draw(400);seek('library-detail').run();labels.length=0;view.draw(600);
+    const offset=(view as unknown as {scroll:number}).scroll;
+    assert.match(labels.map(l=>l.text).join(''),id==='farming'?/通关.*解锁/:/再施间隔 36 秒/);
+    assert.ok(!view.regions.some(r=>r.id.startsWith('library-')),'detail owns the whole scene');
+    assert.ok(!labels.some(l=>/持有|累计|当前增益/.test(l.text)));
+    find('card-sheet-close').run();view.draw(800);assert.equal((view as unknown as {scroll:number}).scroll,offset);
+  }
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),beforeWrites);
 });
 
-for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: clipped cards have no tiny touch target, while all seven remain reachable`,()=>{
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: clipped cards have no tiny touch target, while all nine remain reachable`,()=>{
   const {session,view,find,writes}=harness(width,height);session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
   for(let i=0;i<80&&!view.regions.some(r=>r.id==='prepare-rules');i++){view.wheel(10);view.draw(i+1);}
@@ -58,7 +62,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
     const start=find('start-arena');assert.equal(start.h,50);assert.ok(start.y+start.h<=height-12);
     view.wheel(10);view.draw(i+3);
   }
-  assert.equal(reached.size,7,'filtering clipped strips cannot make a strategy permanently unreachable');
+  assert.equal(reached.size,9,'filtering clipped strips cannot make a strategy permanently unreachable');
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
@@ -69,7 +73,7 @@ test('switching an expanded about section keeps its new heading and opening expl
   clicked.run();labels.length=0;view.draw(3);
   const selected=find('about-section-1');assert.ok(selected.label.endsWith('−'));
   assert.ok(selected.y>=80&&selected.y+selected.h<=556,'a newly opened heading must not jump underneath the header');
-  const opening=labels.find(line=>line.text.startsWith('新局一级步营每秒'));
+  const opening=labels.find(line=>line.text.startsWith('一级基础产速：步营每秒'));
   assert.ok(opening&&opening.y>selected.y+selected.h&&opening.y<556,'the beginning of the selected explanation remains visible');
   selected.run();view.draw(4);assert.ok(find('about-section-1').label.endsWith('+'));
   clicked.run();view.draw(5);assert.ok(find('about-section-1').label.endsWith('+'),'an old collapsed/expanded callback cannot reopen a different UI state');

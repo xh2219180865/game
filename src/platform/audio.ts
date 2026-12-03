@@ -14,7 +14,7 @@ export function eventSound(event:BattleEvent):Sound|null {
   const common={wave:'sine' as const,duration:.09,priority:2};
   switch(event.type){
     case 'result': return {...common,key:'result',frequency:event.faction==='P'?523:event.amount===1?330:220,end:event.faction==='P'?784:event.amount===1?330:165,duration:.32,priority:9};
-    case 'capture': return {...common,key:'capture',frequency:392,end:587,duration:.2,priority:8};
+    case 'capture': return {...common,key:'capture',frequency:392,end:784,duration:.28,priority:8,wave:'triangle'};
     case 'upgrade': return {...common,key:'upgrade',frequency:1120,end:1040,duration:.16,priority:6,wave:'triangle'};
     case 'card': return {...common,key:'command',frequency:event.reason==='mobilize'?110:event.reason==='feint'?170:330,end:event.reason==='mobilize'?70:event.reason==='feint'?80:440,duration:.16,priority:6,wave:'triangle'};
     case 'dispatch': return {...common,key:'dispatch',frequency:220,end:event.reason==='march'?440:290,priority:4};
@@ -57,6 +57,11 @@ export class GameAudio {
     this.unlock();
     this.afterResume({key:'preview',frequency:523,end:784,duration:.24,priority:1,wave:'triangle'});
   }
+  warning(enabled:boolean):void {
+    if(!enabled)return;
+    const match=this.playedMatch,version=this.restorationVersion;
+    this.afterResume({key:'warning',frequency:880,end:440,duration:.28,priority:10,wave:'triangle'},()=>this.playedMatch===match&&this.restorationVersion===version);
+  }
   private afterResume(sound:Sound,stillCurrent:()=>boolean=()=>true):void {
     try{
       if(this.resumePending&&this.context?.state!=='running'){const version=this.stopVersion;void this.resumePending.then(()=>{if(version===this.stopVersion&&stillCurrent())this.emit(sound);});}
@@ -72,6 +77,7 @@ export class GameAudio {
       const sound=sounds[0],current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
       this.afterResume(sound,current);
       if(sound.key==='upgrade')this.afterResume({...sound,key:'upgrade-ring',frequency:2630,end:2500,duration:.10,wave:'sine'},current);
+      if(sound.key==='capture'&&fresh.some(e=>e.type==='capture'&&e.faction==='P'))this.afterResume({...sound,key:'capture-drum',frequency:140,end:55,duration:.18,wave:'sine'},current);
     }
   }
   private emit(sound:Sound):void {

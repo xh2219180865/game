@@ -27,7 +27,7 @@ function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:n
 }
 
 export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
-  if(b.ruleRevision!=='1.6'||!Number.isFinite(scale)||scale<=0)return;
+  if(b.ruleRevision==='1.5'||!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
   const palette=snow?['#8C938A25','#93988B3D','#ABB09B70','#343D354C']:sand?['#9D845A2B','#AA8E6245','#B59A707A','#493A264C']:['#8A775A22','#A38B6240','#B09B767A','#352C204B'];
@@ -73,12 +73,39 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
   ctx.restore();
 }
 
+/** Remaining travel only. Ends before the destination footprint; opposing headings use opposite lanes. */
+export function marchGuideGeometry(head:Point,target:Point,fullRoute:boolean):{from:Point;to:Point;angle:number;length:number}|null{
+  if(![head.x,head.y,target.x,target.y].every(Number.isFinite))return null;
+  const dx=target.x-head.x,dy=target.y-head.y,distance=Math.hypot(dx,dy);
+  if(distance<=48)return null;
+  const ux=dx/distance,uy=dy/distance,start=17,end=Math.min(distance-31,fullRoute?distance:65);
+  if(end-start<8)return null;
+  return {from:{x:head.x+ux*start-uy*3,y:head.y+uy*start+ux*3},to:{x:head.x+ux*end-uy*3,y:head.y+uy*end+ux*3},angle:Math.atan2(dy,dx),length:end-start};
+}
+export function drawMarchGuide(c:CanvasRenderingContext2D,head:Point,target:Point,faction:FactionId,clock:number,reduced:boolean,hastened:boolean,fullRoute:boolean):void{
+  const line=marchGuideGeometry(head,target,fullRoute);if(!line||!Number.isFinite(clock))return;
+  c.save();c.translate(line.from.x,line.from.y);c.rotate(line.angle);c.lineCap='round';c.lineJoin='round';
+  if(fullRoute){
+    c.strokeStyle='#33291F';c.globalAlpha*=.23;c.lineWidth=3;c.beginPath();c.moveTo(0,0);c.lineTo(line.length,0);c.stroke();
+    c.globalAlpha/=.23;c.globalAlpha*=.55;c.strokeStyle='#DCC28E';c.lineWidth=1;c.setLineDash([3,5]);c.beginPath();c.moveTo(0,0);c.lineTo(line.length,0);c.stroke();c.setLineDash([]);c.globalAlpha/=.55;
+  }
+  const marks=Math.min(fullRoute?5:2,Math.max(1,Math.floor(line.length/28)));
+  for(let i=0;i<marks;i++){
+    const x=marks===1?line.length*.5:5+(line.length-10)*i/(marks-1),phase=reduced?1:.78+.22*Math.cos(clock/(hastened?105:190)-i*1.3);
+    c.save();c.globalAlpha*=phase*(fullRoute?.95:.65);c.strokeStyle='#392A20';c.lineWidth=4;c.beginPath();
+    c.moveTo(x-5,-5);c.lineTo(x,0);c.lineTo(x-5,5);
+    if(hastened){c.moveTo(x,-5);c.lineTo(x+5,0);c.lineTo(x,5);}c.stroke();
+    c.strokeStyle='#EED5A4';c.lineWidth=3;c.stroke();c.strokeStyle=factionColor(faction);c.lineWidth=1.4;c.stroke();c.restore();
+  }
+  c.restore();
+}
+
 /** Formation direction stays visible without animation or additional simulated soldiers. */
-export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,faction:FactionId,clock:number,reduced:boolean,crowded:boolean,hastened=false):void {
+export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,faction:FactionId,clock:number,reduced:boolean,crowded:boolean,hastened=false,showArrow=true):void {
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angle);ctx.lineCap='round';
-  ctx.strokeStyle='#FCF1D8';ctx.lineWidth=3.5;ctx.beginPath();
+  if(showArrow){ctx.strokeStyle='#FCF1D8';ctx.lineWidth=3.5;ctx.beginPath();
   for(let i=0;i<(hastened?2:1);i++){const x=8+i*6;ctx.moveTo(x,-4);ctx.lineTo(x+5,0);ctx.lineTo(x,4);}ctx.stroke();
-  ctx.strokeStyle=factionColor(faction);ctx.lineWidth=1.5;ctx.stroke();
+  ctx.strokeStyle=factionColor(faction);ctx.lineWidth=1.5;ctx.stroke();}
   if(!reduced&&!crowded){
     ctx.fillStyle='#C6AF84';
     const opacity=ctx.globalAlpha;

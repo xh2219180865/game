@@ -1,3 +1,6 @@
+import {canvasRecorder} from './canvas-recorder.ts';
+import {ALL_ACTIVE_IDS,TACTICS} from '../src/core/tactics.ts';
+import {PASSIVE_IDS} from '../src/core/progress.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameView } from '../src/render/game.ts';
@@ -16,22 +19,13 @@ test.before(async()=>{
 
 function harness(width:number,height:number){
   let writes=0,frame=0;
-  const labels:{text:string;y:number}[]=[],state:Record<string,unknown>={globalAlpha:1};
-  const ctx=new Proxy(state,{
-    get(t,key){
-      if(key in t)return t[String(key)];
-      if(key==='measureText')return (text:string)=>({width:[...text].length*7});
-      if(key==='fillText')return (text:string,_x:number,y:number)=>labels.push({text,y});
-      if(key==='createLinearGradient'||key==='createRadialGradient')return ()=>({addColorStop(){}});
-      return ()=>{};
-    },set(t,key,value){t[String(key)]=value;return true;},
-  }) as unknown as CanvasRenderingContext2D;
+  const d=canvasRecorder(),labels=d.texts,ctx=d.ctx;
   const session=new GameSession({storage:{async read(){return null;},async write(){writes++;},async remove(){writes++;}},now:()=>NOW,random:()=>.3,notify:()=>{},events:()=>{}});
   const p=session.profile=freshProfile(NOW,`scheme-a-pages-${width}`);
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.rankPoints=108;p.highestRankPoints=150;
   p.activeInventory={mobilize:3,march:2,supply:1,feint:0};p.passiveLevels={farming:4,logistics:5,fortification:6};
   const view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};
-  const draw=()=>{labels.length=0;view.draw(frame++);};
+  const draw=()=>{labels.length=0;view.draw(++frame*200);};
   const controls=()=>{for(const r of view.regions){assert.ok(r.w>=44&&r.h>=44,`${r.id} has ${r.w}×${r.h} touch area`);assert.ok(r.y>=16&&r.y+r.h<=height-12,`${r.id} leaves safe bounds`);}};
   const seek=(id:string)=>{
     view.wheel(-10000);draw();
@@ -44,7 +38,7 @@ function harness(width:number,height:number){
   const scan=(contentBottom=height-12)=>{
     const seen=new Set<string>();view.wheel(-10000);draw();
     for(let i=0;i<200;i++){
-      controls();for(const l of labels)if(l.y>=80&&l.y<=contentBottom)seen.add(l.text);
+      controls();for(const l of labels)if(l.visible&&l.y>=16&&l.y<=contentBottom)seen.add(l.text);
       view.wheel(13);draw();
     }
     return [...seen].join('');
@@ -58,23 +52,24 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const before=JSON.stringify(session.profile);assert.ok(h.labels.some(l=>l.text==='军功 108'));
     assert.ok(!h.labels.some(l=>l.text.includes('军衔没有战斗属性')));
     seek('rank-rules').run();draw();
-    const full=scan();assert.ok(full.includes('军衔没有战斗属性'));assert.ok(full.includes('失败、平局和放弃不扣军功'));
+    const full=scan();assert.ok(full.includes('军衔没有战斗属性'));assert.ok(full.includes('第二 +15、第三 +5')&&full.includes('战斗满 60 秒')&&full.includes('不扣军功'));
     const expanded=seek('rank-rules');assert.equal(expanded.label,'收起规则');expanded.run();draw();
     expanded.run();draw();assert.equal(seek('rank-rules').label,'军功规则 ›');assert.ok(!scan().includes('军衔没有战斗属性'));
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
-  test(`scheme A strategies ${width}: seven effects, full rules, one-tap return and stale disclosure protection`,()=>{
+  test(`scheme A strategies ${width}: nine effects, full rules, one-tap return and stale disclosure protection`,()=>{
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='library';draw();
     const before=JSON.stringify(session.profile);
-    for(const id of CARD_IDS){
-      seek(`library-${id}`).run();draw();
-      assert.ok(!h.labels.map(l=>l.text).join('').includes(CARDS[id].description),'long prose starts collapsed');
+    for(const id of [...ALL_ACTIVE_IDS,...PASSIVE_IDS]){
+      seek(`library-${id}`).run();draw();seek('library-detail').run();draw();
+      const description=CARDS[id].kind==='active'?TACTICS[id as keyof typeof TACTICS].description:CARDS[id].description;
+      assert.ok(!h.labels.map(l=>l.text).join('').includes(description),'long prose starts collapsed');
       seek('card-rules').run();draw();
-      assert.ok(scan().includes(CARDS[id].description),`${id} complete prose must be readable via actual scrolling`);
-      const expanded=seek('card-rules');assert.equal(expanded.label,'收起说明');expanded.run();draw();
-      expanded.run();draw();assert.equal(seek('card-rules').label,'详细规则 ›','callback from the expanded state is rejected');
-      const returnControl=seek('card-sheet-close');assert.equal(returnControl.label,'关闭');returnControl.run();draw();assert.equal(session.page,'library');
+      assert.ok(scan().includes(description),`${id} complete prose must be readable via actual scrolling`);
+      const expanded=seek('card-rules');assert.equal(expanded.label,'收起细则');expanded.run();draw();
+      expanded.run();draw();assert.equal(seek('card-rules').label,'施策细则 ›','callback from the expanded state is rejected');
+      const returnControl=seek('card-sheet-close');assert.equal(returnControl.label,'返回');returnControl.run();draw();assert.equal(session.page,'library');
       expanded.run();draw();assert.ok(!view.regions.some(r=>r.id==='card-rules'),'old detail callback cannot reopen the returned catalogue');
     }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);
@@ -91,18 +86,18 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
-    assert.equal(h.labels.some(l=>l.text==='冠军奖励 · 策略任选一张'),won);
+    assert.equal(h.labels.some(l=>l.text==='3 策 · 择一领赏'),won);
     if(won){
       assert.ok(!h.view.regions.some(r=>r.id==='choose-reward'),'selection required before claiming');
-      assert.ok(h.labels.some(l=>l.text==='冠军奖励 · 策略任选一张'&&l.y===height-12-143),'fixed action area retains the exact entitlement on every screen size');
+      assert.ok(h.labels.some(l=>l.text==='请先择一策'&&l.visible),'fixed action requires explicit choice');
     }
     assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),false);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`本周 ${result.winsAfter} 胜`));
-    seek('result-details').run();draw();const full=scan(height-12-151);
+    seek('result-details').run();draw();const full=scan(height-12-128);
     assert.ok(full.includes(`本周 ${result.winsAfter} 胜`));
     for(const stat of result.result!.stats)assert.ok(full.includes(`${stat.camps} 城 / ${stat.troops} 兵`));
-    const expanded=seek('result-details');assert.equal(expanded.label,'收起战报');expanded.run();draw();expanded.run();draw();
-    assert.equal(seek('result-details').label,'查看战报 ›');assert.ok(!scan(height-12-151).includes(`本周 ${result.winsAfter} 胜`));
+    const expanded=seek('result-details');assert.equal(expanded.label,'收起详情 ‹');expanded.run();draw();expanded.run();draw();
+    assert.equal(seek('result-details').label,won?'查看战报 ›':'各方战绩 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0,'viewing results must never settle or grant twice');
   });
 }

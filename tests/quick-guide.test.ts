@@ -40,7 +40,7 @@ async function harness(width:number,height:number,origin:'home'|'pause'='home',r
 test('manual chapter change fades only the new illustration and instructions for 120 ms with stable controls',async()=>{
   for(const reduced of [false,true]){
     const h=await harness(375,812,'pause',reduced);h.draw(50000);const before=h.snapshot(),alpha:number[]=[],titles:number[]=[];
-    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='玩法与关于')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
+    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='行军须知')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
     const rects=()=>h.v.regions.map(({run,...r})=>r);
     h.tap(h.find('about-chapter-2'));h.draw(50000);const controls=rects();h.draw(50060);h.draw(50120);
     assert.deepEqual(alpha,reduced?[1,1,1]:[.55,.775,1]);assert.deepEqual(titles,[1,1,1]);assert.deepEqual(rects(),controls);assert.deepEqual(h.snapshot(),before);
@@ -50,7 +50,7 @@ test('manual chapter change fades only the new illustration and instructions for
 
 test('upgrade illustrations pair each required garrison with its real post-upgrade remainder',async()=>{
   const h=await harness(375,812),before=h.snapshot(),counts:string[]=[],levels:string[]=[];let rivets=0;
-  const arc=h.ctx.arc;h.ctx.arc=(x,y,r,...rest)=>{if(r===1.5&&h.ctx.fillStyle==='#E8C579')rivets++;arc.call(h.ctx,x,y,r,...rest);};
+  const fillRect=h.ctx.fillRect;h.ctx.fillRect=(x,y,w,height)=>{if(w===5&&height===3&&h.ctx.fillStyle==='#FFE4A3')rivets++;fillRect.call(h.ctx,x,y,w,height);};
   const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(h.ctx.font===CAMP_COUNT_FONT)counts.push(label);if(['一级','二级','三级'].includes(label))levels.push(label);original.call(h.ctx,label,x,y);};
   h.tap(h.find('about-chapter-1'));h.draw(100000);
   const expected:string[]=[];

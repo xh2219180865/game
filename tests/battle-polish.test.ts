@@ -100,12 +100,12 @@ test('power bar uses owned camps, omits neutral and redistributes after a captur
   }
 });
 
-test('unified badge: ready arrow rises and fades through a repeating loop, breathes, freezes with game time and reduces to a static crown',()=>{
+test('unified badge: ready arrow stays visible through a breathing loop, breathes, freezes with game time and reduces to a static crown',()=>{
   const draw=(time:number,reduced=false,ready=true,owner:'P'|'E2'='P',tier=1)=>{const d=canvas();campPennant(d.ctx,80,120,30,owner,false,tier,false,time,reduced,ready);d.balanced();return d.calls;};
   for(const time of [0,350,700,1399,1400,1750]){
     const ops=draw(time),arrow=ops.filter(c=>c.op==='moveTo'&&c.state.strokeStyle==='#6C471E');
-    assert.ok(Math.abs(Number(arrow[0]!.args[1])-(120-23-(time%1400)/1400*6+4))<1e-8);
-    assert.ok(Math.abs(Number(arrow[0]!.state.globalAlpha)-.7*(1-(time%1400)/1400*.6))<1e-8);
+    assert.ok(Math.abs(Number(arrow[0]!.args[1])-(120-25-(Math.sin(time*.005)+1)/2*3+5))<1e-8);
+    assert.ok(Math.abs(Number(arrow[0]!.state.globalAlpha)-.7*(.8+(Math.sin(time*.005)+1)/2*.2))<1e-8);
     assert.deepEqual(ops,draw(time),'same game time produces identical crown and light');
     assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle==='#F2CC78'));
   }
@@ -128,4 +128,10 @@ test('full shields glow gold and twinkle without inventing troop text or leaking
     }
     if(full)assert.notDeepEqual(traces[0],traces[1]);assert.deepEqual(traces[2],traces[3]);
   }
+});
+
+test('threat rings animate only on a fresh alert, reduce to a static ring and preserve Canvas state',async()=>{
+  const {drawThreatRing}=await import('../src/render/battle-polish.ts');
+  const draw=(clock:number,reduced:boolean,emphasized=true)=>{const d=canvas();drawThreatRing(d.ctx,{x:60,y:80},clock,reduced,emphasized);d.balanced();return d.calls;};
+  assert.notDeepEqual(draw(0,false),draw(300,false));assert.deepEqual(draw(0,true),draw(300,true));assert.deepEqual(draw(0,false,false),draw(300,false,false));
 });

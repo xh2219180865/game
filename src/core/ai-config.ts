@@ -1,0 +1,40 @@
+import type { Battle, Camp, FactionId } from './types.ts';
+
+export type AiDifficulty = 'beginner' | 'normal';
+export interface AiPolicy { version: 1; difficulty: AiDifficulty }
+// Version 1 is part of saved battle behaviour. Future tuning must use a new version.
+export const AI_CONFIG = {
+  beginner: { firstAt:12000, stagger:1000, openingUntil:25000, openingInterval:7000, settlingUntil:60000, settlingInterval:5000, interval:3500,
+    mobilizeAt:20000, attackMarchAt:25000, tier2At:30000, tier3At:80000, upgradeGap:15000, strongNeutralAt:60000 },
+  normal: { firstAt:8000, stagger:700, openingUntil:0, openingInterval:3500, settlingUntil:0, settlingInterval:3500, interval:3500,
+    mobilizeAt:0, attackMarchAt:0, tier2At:0, tier3At:0, upgradeGap:0, strongNeutralAt:0 },
+} as const;
+export const BALANCE_WEIGHTS = { campShare:.4, campLead:2, troopShare:.45, troopRatio:1.5, leaderBonus:60, weakPenalty:40, finishBonus:20, preferredAttackFloor:0 } as const;
+export function aiConfig(b:Battle){return b.ai?AI_CONFIG[b.ai.difficulty]:null;}
+export function aiInterval(b:Battle,at=b.gameMs):number {
+  const c=aiConfig(b);return c?(at<c.openingUntil?c.openingInterval:at<c.settlingUntil?c.settlingInterval:c.interval):3500;
+}
+/** Public strength only; moving troops count once, regardless of destination. */
+export function strategicSituation(b:Battle){
+  const live=b.factions.filter(f=>!f.eliminated).map(f=>({id:f.id,camps:b.camps.filter(c=>c.owner===f.id).length,
+    troops:b.camps.filter(c=>c.owner===f.id).reduce((n,c)=>n+c.garrison,0)+b.armies.filter(a=>a.faction===f.id).reduce((n,a)=>n+a.remainingCount,0)}));
+  const camps=live.reduce((n,f)=>n+f.camps,0),troops=live.reduce((n,f)=>n+f.troops,0),w=BALANCE_WEIGHTS;
+  const candidates=live.filter(f=>{
+    const others=live.filter(o=>o.id!==f.id),secondC=Math.max(0,...others.map(o=>o.camps)),secondT=Math.max(0,...others.map(o=>o.troops));
+    return f.camps>=camps*w.campShare&&f.camps>=secondC+w.campLead || f.troops>secondT&&f.troops>=troops*w.troopShare&&f.troops>=secondT*w.troopRatio;
+  });
+  // Conflicting land/army leaders are not an unambiguous common threat.
+  const leader=live.length>=3&&candidates.length===1?candidates[0]!.id:null;
+  return {live,leader};
+}
+export function strategicTargetBonus(b:Battle,actor:FactionId,target:Camp,situation= strategicSituation(b)):number {
+  if(!b.ai||!target.owner||target.owner===actor)return 0;
+  const {live,leader}=situation,w=BALANCE_WEIGHTS,owner=live.find(f=>f.id===target.owner);
+  if(live.length<=2)return owner?.camps===1?w.finishBonus:0;
+  if(target.owner===leader){
+    const strength=owner!.troops;
+    const incoming=b.armies.filter(a=>a.faction!==leader&&b.camps.some(c=>c.id===a.targetId&&c.owner===leader)).reduce((n,a)=>n+a.remainingCount,0);
+    return w.leaderBonus*Math.max(0,1-incoming/Math.max(1,strength));
+  }
+  return owner?.camps===1?-w.weakPenalty:0;
+}

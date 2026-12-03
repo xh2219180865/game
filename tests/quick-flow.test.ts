@@ -94,21 +94,23 @@ for(const [width,height]of SIZES){
     session.page='prepare';view.draw(0);
     for(let i=0;i<80&&!view.regions.some(r=>r.id==='prepare-rules');i++){view.wheel(10);view.draw(i+1);}
     find('prepare-rules').run();view.draw(1);
-    view.wheel(10000);view.draw(2);
+    view.wheel(-10000);view.draw(2);
+    for(let i=0;i<100&&!view.regions.some(r=>r.id==='prepare-card-supply');i++){view.wheel(15);view.draw(2);}
     const before=snapshot(),geometry=()=>view.regions.map(({id,x,y,w,h})=>({id,x,y,w,h}));
     const prepared=geometry();
     find('prepare-card-supply').run();view.draw(3);assert.equal(session.page,'prepare');
     assert.ok(!view.regions.some(r=>r.id==='library-supply'),'direct entry displays the selected detail');
     const baseScroll=(view as unknown as {scroll:number}).scroll;
+    for(let i=0;i<100&&!view.regions.some(r=>r.id==='card-rules');i++){view.wheel(20);view.draw(3);}
     find('card-rules').run();view.draw(3.1);view.wheel(10000);view.draw(3.2);
     assert.equal((view as unknown as {scroll:number}).scroll,baseScroll,'detail scrolling leaves the prepared page in place');
     find('card-sheet-close').run();view.draw(4);
     assert.equal(session.page,'prepare');assert.deepEqual(geometry(),prepared,'return preserves disclosure content and its prior scroll position');
     assert.deepEqual(snapshot(),before);assert.equal(session.match,null);
-    find('prepare-library').run();view.draw(5);assert.equal(session.page,'library');
-    find('library-mobilize').run();view.draw(6);
+    view.wheel(10000);view.draw(5);find('prepare-library').run();view.draw(5);assert.equal(session.page,'library');
+    find('library-focus-mobilize').run();view.draw(6);
     find('card-sheet-close').run();view.draw(7);
-    assert.equal(session.page,'library');assert.ok(find('library-mobilize'),'card-catalogue detail returns to its catalogue');
+    assert.equal(session.page,'library');assert.ok(find('library-focus-mobilize'),'card-catalogue detail returns to its catalogue');
     find('back').run();view.draw(8);assert.equal(session.page,'prepare');
     assert.deepEqual(snapshot(),before);assert.equal(session.match,null);
   });

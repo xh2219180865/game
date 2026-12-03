@@ -1,15 +1,18 @@
+import type { AiPolicy } from './ai-config.ts';
 import type { Fraction } from './fraction.ts';
 
 export type FactionId = 'P' | 'E' | 'E1' | 'E2' | 'E3';
 export type CampType = 'barracks' | 'archery' | 'relay' | 'fort';
 export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
+export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
 export type MapId = 'L01' | 'L02' | 'L03' | 'A01' | 'A02' | 'A03';
-export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint';
+export type LegacyActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint';
+export type ActiveCardId = LegacyActiveCardId | 'barrage' | 'rampart';
 export type PassiveCardId = 'farming' | 'logistics' | 'fortification';
 export type CardId = ActiveCardId | PassiveCardId;
 export type PassiveLevels = Record<PassiveCardId, number>;
-export type ActiveInventory = Record<ActiveCardId, number>;
+export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Record<'barrage'|'rampart',number>>;
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
@@ -24,6 +27,11 @@ export interface CampSeed extends Point {
 }
 
 export interface Camp extends CampSeed {
+  /** Only v1.8 camps have an ability. Identity survives capture. */
+  ability?: CityAbility;
+  /** Fifths of one damage point, retained to prevent split-hit armour exploits. */
+  defenseCredit?: number;
+  rampartUntil?: number;
   credit: Fraction;
   mobilizeUntil: number;
   bonusBudget: Fraction;
@@ -51,11 +59,17 @@ export interface Faction {
   rank: number | null;
   passives: PassiveLevels;
   inventory: ActiveInventory;
+  orders?: { loadout: [ActiveCardId, ActiveCardId]; readyAt: ActiveInventory };
   nextAiAtMs: number;
+  aiLastUpgradeAt?: number;
   lastActionSequence: number;
 }
 
 export interface Army {
+  /** One queued dispatch after friendly arrival; never a through-moving army. */
+  relayTargetId?: string;
+  /** Snapshot of the source drum at departure; never free extra soldiers. */
+  inspired?: boolean;
   id: string;
   faction: FactionId;
   sourceId: string;
@@ -85,9 +99,10 @@ export interface BattleResult {
 export interface Battle {
   id: string;
   rulesetId: 'tc-v1';
-  ruleRevision: '1.5' | '1.6';
+  ruleRevision: '1.5' | '1.6' | '1.7' | '1.8';
   mapId: MapId;
   topology?: TopologySpec;
+  ai?: AiPolicy;
   gameMs: number;
   deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';
@@ -102,6 +117,7 @@ export interface Battle {
 }
 
 export interface BattleEvent {
+  ability?: CityAbility;
   id: number;
   atMs: number;
   type: 'dispatch' | 'arrival' | 'capture' | 'tower-shot' | 'volley' | 'volley-skipped' | 'upgrade' | 'card' | 'eliminated' | 'result' | 'production' | 'garrison-loss' | 'army-loss' | 'garrison-change' | 'overflow';
@@ -119,7 +135,8 @@ export type BattleAction = {
   sequence: number;
   faction: FactionId;
 } & (
-  | { kind: 'dispatch'; sourceId: string; targetId: string; march?: boolean }
+  | { kind: 'dispatch'; sourceId: string; targetId: string; march?: boolean; relayTargetId?: string }
+  | { kind: 'cancel-relay'; targetId: string }
   | { kind: 'upgrade'; targetId: string }
   | { kind: 'card'; cardId: Exclude<ActiveCardId, 'march'>; targetId: string }
 );

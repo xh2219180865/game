@@ -1,26 +1,30 @@
 import { createBattle, applyBattleAction, battleStats, factionOf } from '../src/core/battle.ts';
-import { advanceSimulation, chooseAiAction } from '../src/core/ai.ts';
-import { UPGRADE, campCapacity } from '../src/core/config.ts';
+import { advanceSimulation, chooseAiAction, cloneBattle } from '../src/core/ai.ts';
+import { PRESET_SEEDS } from '../src/core/topology.ts';
 
-// Deterministic policy probes, not a player study or a win-rate estimate.
-const report=[];
-for(const map of ['A01','A02','A03'])for(const policy of ['idle','upgrade-only','late-attack','active']){
-  const b=createBattle(map,{id:`audit:${map}:${policy}`,firstDragCompleted:true});
-  let actions=0,captures=0,quietMs=0,fullCampMs=0,lastActionMs=null;
-  for(let at=100;at<=240000&&b.status==='running';at+=100){
-    const before=b.gameMs,events=advanceSimulation(b,at);
-    captures+=events.filter(e=>e.type==='capture'&&e.faction==='P').length;
-    quietMs+=b.gameMs-before;
-    fullCampMs+=(b.gameMs-before)*b.camps.filter(c=>c.owner==='P'&&c.garrison>=campCapacity(c,factionOf(b,'P'))).length;
-    if(b.status!=='running'||at<8000||(at-8000)%3500!==0)continue;
-    let action=null;
-    if(policy==='active'||policy==='late-attack'&&at>=210000)action=chooseAiAction(b,'P');
-    else if(policy==='upgrade-only'||policy==='late-attack'){
-      const c=b.camps.find(c=>c.owner==='P'&&c.tier<3&&c.garrison>=UPGRADE[c.tier].threshold);
-      if(c)action={kind:'upgrade',faction:'P',sequence:factionOf(b,'P').lastActionSequence+1,targetId:c.id};
+// Paired current-version probes. No player-study or win-rate claim.
+const cases=[];
+for(const seed of [PRESET_SEEDS.radial,1,123])for(const player of ['idle','ai-every-5s'])for(const difficulty of ['legacy','beginner','normal']){
+  const b=createBattle('A01',{id:`audit:${seed}:${player}`,ruleRevision:'1.8',firstDragCompleted:true,topology:{version:1,template:'radial',seed},
+    ...(difficulty==='legacy'?{}:{ai:{version:1,difficulty}})});
+  const captures={E1:0,E2:0,E3:0},tiers=new Map(b.camps.map(c=>[c.id,c.tier]));
+  let firstCapture=null,secondCapture=null,firstThirdUpgrade=null,firstOwnedThird=null,firstHundred=null,at60=null,at120=null;
+  for(let at=250;at<=240000&&b.status==='running';at+=250){
+    const events=advanceSimulation(b,at);
+    for(const e of events){
+      if(e.type==='upgrade'){const tier=(tiers.get(e.targetId)??1)+1;tiers.set(e.targetId,tier);if(e.faction!=='P'&&tier===3)firstThirdUpgrade??=e.atMs;}
+      if(e.type==='capture'&&e.faction!=='P'){firstCapture??=e.atMs;if(++captures[e.faction]===2)secondCapture??=e.atMs;}
     }
-    if(action){const r=applyBattleAction(b,action);if(r.ok){actions++;lastActionMs=b.gameMs;quietMs=0;}}
+    const enemies=b.camps.filter(c=>c.owner&&c.owner!=='P');
+    if(enemies.some(c=>c.tier===3))firstOwnedThird??=b.gameMs;
+    if(enemies.some(c=>c.garrison>=100))firstHundred??=b.gameMs;
+    if(at===60000)at60=battleStats(b);if(at===120000)at120=battleStats(b);
+    if(player==='ai-every-5s'&&at>=8000&&(at-8000)%5000===0&&b.status==='running'){
+      // Identical public player policy across difficulties, with no AI-only gates.
+      const snapshot=cloneBattle(b);delete snapshot.ai;
+      const action=chooseAiAction(snapshot,'P');if(action)applyBattleAction(b,{...action,sequence:factionOf(b,'P').lastActionSequence+1});
+    }
   }
-  report.push({map,policy,rank:b.result?.playerRank,winner:b.result?.independentWinner,endedAtMs:b.gameMs,actions,captures,lastActionMs,endingQuietMs:quietMs,fullCampMs,stats:battleStats(b),rewardEligible:b.result?.independentWinner==='P'&&b.hasPlayerDispatch});
+  cases.push({seed,player,difficulty,firstCapture,secondCapture,firstOwnedThird,firstThirdUpgrade,firstHundred,at60,at120,ended:b.gameMs,rank:b.result?.playerRank,winner:b.result?.independentWinner});
 }
-console.log(JSON.stringify({kind:'deterministic-policy-audit',ruleRevision:'1.6',limitations:'Each map/policy is one deterministic trajectory. No human input, touch measurement or retention evidence. No cards/passives, standard initial state and standard opposing AI. Late policy upgrades then uses the same public AI after 210 seconds.',cases:report},null,2));
+console.log(JSON.stringify({ruleRevision:'1.8',limitations:'Three radial seeds; idle or public AI player every 5s. Same initial state and policy per comparison. Not human win rates, other map balance, or device testing.',cases},null,2));

@@ -26,5 +26,13 @@
     "source": "https://fonts.gstatic.com/l/font?kit=w8gDH20td8wNsI3f40DmtXZb48uKNfPM5rKlhKRDryf_Q4bM4czRNuZo2Wb949Nhps0Z4nmLyigInvi20iZ_jBo&skey=48fda7aef9028035&v=v11",
     "bytes": 9224,
     "sha256": "25ba6d4fbe6f34c38de7ae8c4d13000db001aeee95b504b789ecb5f4cbf8c360"
+  },
+  {
+    "file": "wenkai-tc-4.ttf",
+    "unicodeRange": "U+4E4B,U+4F8B,U+516D,U+517B,U+51B3,U+52A1,U+5377,U+538B,U+53E0,U+5E10,U+5F3A,U+5F79,U+5F80,U+65AD,U+6728,U+6B66,U+6ED1,U+6EE1,U+711A,U+7531,U+7686,U+805A,U+8206,U+8BAE,U+8BF8,U+8D4F,U+8F9E,U+9605,U+9632,U+9644,U+9694,U+96C4,U+987B",
+    "source": "https://fonts.gstatic.com/l/font?kit=w8gDH20td8wNsI3f40DmtXZb48uKNbrN36aktLVDpQb_WLbM3OzSEPlr5Vj_9uZjtvYU9W-GyzwFnem69yBwswfBAtjcq0BSzvoRQ1w5FI8nsheZXgAlCWf4BdF4itj4z5Mkk5-efBCDFj5pRa5QXXXqtUXsGiZs8LQ&skey=48fda7aef9028035&v=v11",
+    "request": "https://fonts.googleapis.com/css?family=LXGW+WenKai+TC&text=%E4%B9%8B%E4%BE%8B%E5%85%AD%E5%85%BB%E5%86%B3%E5%8A%A1%E5%8D%B7%E5%8E%8B%E5%8F%A0%E5%B8%90%E5%BC%BA%E5%BD%B9%E5%BE%80%E6%96%AD%E6%9C%A8%E6%AD%A6%E6%BB%91%E6%BB%A1%E7%84%9A%E7%94%B1%E7%9A%86%E8%81%9A%E8%88%86%E8%AE%AE%E8%AF%B8%E8%B5%8F%E8%BE%9E%E9%98%85%E9%98%B2%E9%99%84%E9%9A%94%E9%9B%84%E9%A1%BB",
+    "bytes": 18456,
+    "sha256": "0a8ac7a1993f7c5e74727916262c7ca4b06deaa24c480e481c76a1131f131277"
   }
 ]

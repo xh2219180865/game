@@ -31,10 +31,11 @@ async function harness(width=375,height=812){
   return {session,view,paints,stack,ctx};
 }
 
-for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${width}: approaching soldiers use the final world layer; drawing is read-only`,async()=>{
+for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${width}: approaching soldiers use the same feet-depth order as cities; drawing is read-only`,async()=>{
+  for(const [faction,sourceId,remaining,front]of [['E2','A01-E2',300,false],['P','A01-P1',1000,true]] as const){
   const h=await harness(width,height),b=h.session.match!.battle;
-  const result=applyBattleAction(b,{kind:'dispatch',faction:'E2',sequence:1,sourceId:'A01-E2',targetId:'A01-N2'});assert.ok(result.ok);
-  b.gameMs=b.armies[0]!.arrivalAtMs-300;
+  const result=applyBattleAction(b,{kind:'dispatch',faction,sequence:1,sourceId,targetId:'A01-N2'});assert.ok(result.ok);
+  b.gameMs=b.armies[0]!.arrivalAtMs-remaining;
   const before=JSON.stringify(h.session.profile);h.view.draw(100);
   const point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(b.camps.find(c=>c.id==='A01-N2')!);
   const k=Math.min((width!-16)/360,(height!-16-12-140)/540),roofY=point.y+16-22*Math.max(20,30*k)*1.12/28;
@@ -42,8 +43,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${
   const head=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(armyPosition(b.armies[0]!,b.gameMs));
   const leader=h.paints.findIndex(p=>Math.abs(p.x-head.x)<.01&&Math.abs(p.y-head.y)<.01);
   assert.ok(roof>=0&&leader>=0,'both authoritative camp and marching head are visible');
-  assert.ok(roof<leader,'the explicit world-layer order keeps units after the city artwork');
+  assert.equal(point.y+16<head.y+4,front,'fixtures cover both sides of the city');
+  assert.equal(roof<leader,front,'soldiers behind a city are occluded; soldiers in front cover its artwork');
   assert.equal(JSON.stringify(h.session.profile),before);assert.equal(h.stack.length,0);
+  }
 });
 
 test('strategy feedback remains readable at 400 game ms, freezes with pause, expires, and does not replay events',async()=>{

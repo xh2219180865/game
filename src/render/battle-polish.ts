@@ -34,12 +34,21 @@ export function drawIncomingFront(c:CanvasRenderingContext2D,target:Point,from:P
   c.restore();
 }
 
+/** Warning remains legible when motion is reduced; no full-screen flash or shake. */
+export function drawThreatRing(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,emphasized:boolean):void{
+  if(![p.x,p.y,clock].every(Number.isFinite))return;
+  const pulse=reduced||!emphasized?0:(1+Math.sin(clock*Math.PI/600))/2;
+  c.save();c.setLineDash([]);c.strokeStyle='#FF6955';c.lineWidth=2+pulse*2;c.globalAlpha*=.65+pulse*.3;
+  c.beginPath();c.ellipse(p.x,p.y+10,35+pulse*5,19+pulse*3,0,0,Math.PI*2);c.stroke();
+  c.restore();
+}
+
 /** A planted standard persists long enough to connect the contact with its actual new owner. */
 export function drawCaptureStandard(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
   if(![p.x,p.y,age].every(Number.isFinite)||age<0||age>=1600)return;
-  c.save();c.globalAlpha*=Math.min(1,(1600-age)/350);
+  c.save();c.globalAlpha*=reduced?1:Math.min(1,(1600-age)/350);
   const lift=reduced?0:Math.max(0,1-age/260)*12;
-  flag(c,p.x+27,p.y+8-lift,10,owner);c.restore();
+  flag(c,p.x+27,p.y+8-lift,owner==='P'?14:10,owner);c.restore();
 }
 
 /** Cosmetic time is always game time: pause freezes it and restore discards transients. */
@@ -83,9 +92,11 @@ export function drawTacticalRoute(c:CanvasRenderingContext2D,from:Point,to:Point
   c.strokeStyle=color;c.lineWidth=2;c.setLineDash([7,6]);c.lineDashOffset=reduced?0:-clock/55;
   c.beginPath();c.moveTo(0,0);c.lineTo(run,0);c.stroke();c.setLineDash([]);
   if(valid){
-    for(let i=0;i<3;i++){
-      const t=(i/3+(reduced?0:clock/1400))%1,x=run*t;
-      c.fillStyle='#FFF1C8';c.beginPath();c.arc(x,0,1.8,0,Math.PI*2);c.fill();
+    const marks=Math.min(5,Math.max(1,Math.floor(run/28)));
+    for(let i=0;i<marks;i++){
+      const x=run*(i+.5)/marks;c.save();c.globalAlpha*=reduced?.85:.65+.35*Math.cos(clock/170-i*1.5);
+      c.strokeStyle='#392A20';c.lineWidth=4;c.beginPath();c.moveTo(x-5,-4);c.lineTo(x,0);c.lineTo(x-5,4);c.stroke();
+      c.strokeStyle=color;c.lineWidth=2;c.stroke();c.restore();
     }
     c.fillStyle=color;c.beginPath();c.moveTo(run+6,0);c.lineTo(run-2,-5);c.lineTo(run-2,5);c.closePath();c.fill();
   }

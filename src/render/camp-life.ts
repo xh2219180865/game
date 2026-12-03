@@ -49,19 +49,19 @@ export function drawCampOutworks(c:CanvasRenderingContext2D,p:Point,camp:Camp,sc
 }
 
 /** Persistent effects follow actual deadlines, so pause/restore/ownership changes stay truthful. */
-export function drawCampActivity(c:CanvasRenderingContext2D,p:Point,camp:Camp,clock:number,scale:number,reduced:boolean,crowded:boolean):void{
+export function drawCampActivity(c:CanvasRenderingContext2D,p:Point,camp:Camp,clock:number,scale:number,reduced:boolean,crowded:boolean,acceptingRecruits=true):void{
   if(![p.x,p.y,clock,scale].every(Number.isFinite)||scale<=0)return;
   const burning=camp.feintUntil>clock,mustering=camp.mobilizeUntil>clock&&asNumber(camp.bonusBudget)>0;
   if(!burning&&!mustering)return;
   c.save();c.translate(p.x,p.y);c.scale(scale,scale);
   if(burning){
     // Fire stays on stores, never on the whole city: this card suppresses production, not health.
-    c.fillStyle='#EC78212B';c.beginPath();c.ellipse(24,13,19,9,0,0,Math.PI*2);c.fill();
+    c.fillStyle='#EC78213B';c.beginPath();c.ellipse(24,13,19,9,0,0,Math.PI*2);c.fill();
     const time=reduced?0:clock;
     if(!reduced&&!crowded)for(let i=0;i<4;i++){
       const t=((time/1500+i/4)%1+1)%1;
-      c.save();c.globalAlpha*=.25*(1-t);c.fillStyle='#3A3430';c.beginPath();
-      c.ellipse(24+t*11+Math.sin(t*5+i)*2,-5-t*31,5+t*8,4+t*7,-.3,0,Math.PI*2);c.fill();c.restore();
+      c.save();c.globalAlpha*=.36*(1-t);c.fillStyle='#3A3430';c.beginPath();
+      c.ellipse(24+t*11+Math.sin(t*5+i)*2,-5-t*31,6+t*9,5+t*8,-.3,0,Math.PI*2);c.fill();c.restore();
     }
     for(let i=0;i<3;i++){
       const x=18+i*6,h=13+(reduced?3:Math.sin(time/90+i*2)*4),sway=reduced?0:Math.sin(time/130+i)*3;
@@ -76,10 +76,10 @@ export function drawCampActivity(c:CanvasRenderingContext2D,p:Point,camp:Camp,cl
     c.fillStyle='#8E3C2D';c.fillRect(-29,1,12,10);c.fillStyle='#DEC28D';c.beginPath();c.ellipse(-23,1,7,3,0,0,Math.PI*2);c.fill();
     const beat=reduced||crowded?0:Math.sin(clock/110)*3;
     c.strokeStyle='#DBBA7E';c.lineWidth=1.8;c.beginPath();c.moveTo(-33,-7-beat);c.lineTo(-26,1);c.moveTo(-15,-6+beat);c.lineTo(-21,1);c.stroke();
-    if(!crowded)for(let i=0;i<2;i++){
-      const t=reduced?.5:((clock/2100+i*.45)%1+1)%1;
+    if(!crowded&&acceptingRecruits)for(let i=0;i<3;i++){
+      const t=reduced?.5:((clock/1800+i/3)%1+1)%1;
       c.save();c.globalAlpha*=reduced?.8:Math.min(1,t*5,(1-t)*5);
-      marchingSoldier(c,-20+t*17,21-i*7,CAMP_CONFIG[camp.type].troop,camp.owner,.85,reduced?0:Math.sin(clock/90+i),0,1,reduced?0:Math.floor(clock/90+i)%6);c.restore();
+      marchingSoldier(c,-35+t*29,27-i*4,CAMP_CONFIG[camp.type].troop,camp.owner,1.02,reduced?0:Math.sin(clock/90+i),0,1,reduced?0:Math.floor(clock/90+i)%6);c.restore();
     }
   }
   c.restore();

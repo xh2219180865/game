@@ -83,15 +83,22 @@ function grayCamp(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,tie
 
 /** Close military subjects share the battlefield's camps, troops and material palette. */
 export function drawStrategyIllustration(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:CardId,muted=false):void{
-  if(![x,y,w,h,x+w,y+h].every(Number.isFinite)||w<=0||h<=0||!['mobilize','march','supply','feint','farming','logistics','fortification'].includes(id))return;
+  if(![x,y,w,h,x+w,y+h].every(Number.isFinite)||w<=0||h<=0||!['mobilize','march','supply','feint','barrage','rampart','farming','logistics','fortification'].includes(id))return;
   const field=h<=48&&w/h>1.4,k=Math.min(w*(field?.7:.94)/48,h*.94/40),p=muted?GRAY:COLOR;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.translate(x+w*(field?.36:.5),y+h*.5);ctx.scale(k,k);ctx.setLineDash([]);
   // All seven full-colour subjects share the homepage's painted materials; names and stock remain live text.
-  if(!muted&&drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain')){ctx.restore();return;}
+  if(id!=='barrage'&&id!=='rampart'&&!muted&&drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain')){ctx.restore();return;}
   ctx.lineCap='round';ctx.lineJoin='round';ctx.fillStyle=muted?'#77777725':'#82796925';ctx.beginPath();ctx.ellipse(0,14,21,4,0,0,Math.PI*2);ctx.fill();
   const troop=(x:number,y:number,s:number,cavalry=false,walking=false)=>muted?grayTroop(ctx,x,y,s,cavalry,walking):soldier(ctx,x,y,cavalry?'cavalry':'infantry','P',s,0,0,1,walking?2:0);
   const camp=(x:number,y:number,s:number,tier:number)=>muted?grayCamp(ctx,x,y,s,tier):building(ctx,x,y,s,'barracks',tier,id==='feint'?'E1':'P');
-  if(id==='mobilize'){
+  if(id==='barrage'){
+    camp(6,7,14,2);ctx.strokeStyle=p.mid;ctx.lineWidth=1.6;
+    for(let i=0;i<5;i++){const xx=-18+i*7,yy=-15+(i%2)*5;ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx+8,yy+15);ctx.moveTo(xx+8,yy+15);ctx.lineTo(xx+3,yy+12);ctx.moveTo(xx+8,yy+15);ctx.lineTo(xx+8,yy+9);ctx.stroke();}
+  }else if(id==='rampart'){
+    camp(0,-3,17,2);ctx.fillStyle=p.mid;ctx.strokeStyle=p.dark;ctx.lineWidth=.8;
+    for(let i=0;i<7;i++){const xx=-21+i*6;ctx.beginPath();ctx.moveTo(xx,17);ctx.lineTo(xx,4);ctx.lineTo(xx+2,0);ctx.lineTo(xx+4,4);ctx.lineTo(xx+4,17);ctx.closePath();ctx.fill();ctx.stroke();}
+    ctx.strokeStyle=p.light;ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(-22,9);ctx.lineTo(22,9);ctx.stroke();
+  }else if(id==='mobilize'){
     troop(11,2,.67);ctx.save();ctx.translate(-6,0);prop(ctx,id,p);ctx.restore();
   }else if(id==='march'){
     ctx.strokeStyle=muted?p.mid:'#9B8B70';ctx.lineWidth=1.3;ctx.beginPath();

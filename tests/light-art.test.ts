@@ -44,15 +44,15 @@ test('invalid pennant values do not touch drawing state or silently round troop 
   for(const value of [-1,.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.deepEqual(pennant(value),[]);
 });
 
-test('tier rivets retain their own space above exact counts for every owner, tier and digit width',()=>{
+test('tier segments retain their own space above exact counts for every owner, tier and digit width',()=>{
   for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3])for(const count of [0,30,9999,Number.MAX_SAFE_INTEGER]){
     const calls=pennant(count,owner,false,tier),text=calls.filter(c=>c.op==='fillText');
     assert.deepEqual(text[0]!.args,[String(count),100,200.5]);
     assert.equal(text[0]!.font,CAMP_COUNT_FONT);
     assert.equal(text.length,1,'no Chinese tier labels obscure the shield');
-    const rivets=calls.filter(c=>c.op==='arc'&&c.args[2]===1.5);
+    const rivets=calls.filter(c=>c.op==='fillRect'&&c.args[2]===5&&c.args[3]===3);
     assert.equal(rivets.length,tier);
-    assert.ok(rivets.every(c=>c.args[1]===188));
+    assert.ok(rivets.every(c=>c.args[1]===185));
   }
 });
 
@@ -61,7 +61,7 @@ test('copper shields keep precise numbers above 4.5 to 1 contrast for every owne
   const lum=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i]!,0);
   for(const owner of ['P','E1','E2','E3',null] as const){
     const calls=pennant(30,owner,false,3),base=campBadgeMaterial(owner).enamel;
-    assert.equal(calls.find(c=>c.op==='fill')!.fill,base);assert.ok(calls.some(c=>c.op==='strokeText'&&c.args[0]==='30'),'white numbers retain an engraved shadow outline');assert.ok(!calls.some(c=>c.op==='fillRect'),'no separate black rectangular plate');
+    assert.equal(calls.find(c=>c.op==='fill')!.fill,base);assert.ok(calls.some(c=>c.op==='strokeText'&&c.args[0]==='30'),'white numbers retain an engraved shadow outline');assert.ok(!calls.some(c=>c.op==='fillRect'&&Number(c.args[3])>5),'no separate black rectangular plate');
     for(const text of calls.filter(c=>c.op==='fillText')){const a=lum(String(text.fill)),b=lum(base);assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5);}
   }
 });

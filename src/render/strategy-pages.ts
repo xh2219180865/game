@@ -9,15 +9,17 @@ import {fraction} from '../core/fraction.ts';
 import {CARDS} from '../core/progress.ts';
 import type {CardId,ActiveCardId} from '../core/types.ts';
 
-export const STRATEGY_CAPTIONS:Record<CardId,string>={mobilize:'鸣鼓聚兵，短时加速增募',march:'疾行赴战，抢先抵达',supply:'召集乡勇，立即补充驻军',feint:'焚其粮秣，断其援势',farming:'积谷备战，持续增产',logistics:'兵行贵速，疾赴战场',fortification:'增筑营垒，扩充驻军'};
+export const STRATEGY_CAPTIONS:Record<CardId,string>={barrage:'箭落敌阵，截断援势',rampart:'立木固守，护住城中兵',mobilize:'鸣鼓聚兵，短时加速增募',march:'疾行赴战，抢先抵达',supply:'召集乡勇，立即补充驻军',feint:'焚其粮秣，断其援势',farming:'积谷备战，持续增产',logistics:'兵行贵速，疾赴战场',fortification:'增筑营垒，扩充驻军'};
 export const STRATEGY_DETAILS:Record<CardId,{target:string;stats:string[];note:string;sceneLabel:string}>={
- mobilize:{target:'主动锦囊 · 一座己方营地',stats:['持续增募','6 秒','额外额度','最多 8'],note:'额外增加一倍自然产速，非立即补兵',sceneLabel:'营门击鼓 · 士兵陆续入营'},
- march:{target:'主动锦囊 · 下一支有效出征',stats:['本队速度','×1.4','作用范围','本次出征'],note:'实际到达更快才扣卡，不增加攻击',sceneLabel:'同路同兵种 · 兼行更早抵达'},
- supply:{target:'主动锦囊 · 一座己方营地',stats:['立即补兵','最多 6 兵','容量示例','48 → 50'],note:'满仓不消耗，补充兵种由本营决定',sceneLabel:'乡勇立即入营 · 此例仅补 2 兵'},
- feint:{target:'主动锦囊 · 一座敌方营地',stats:['停产','4 秒','塔营','同时停射'],note:'不伤现有驻军，不伤在途部队',sceneLabel:'粮仓起火 · 塔营暂停射击'},
- farming:{target:'被动兵法 · 所有己方营地',stats:['首张产速','+4%','生效方式','每局自动'],note:'本周后续正式局生效，重复收益递减',sceneLabel:'首张示例 · 自然产兵更快'},
- logistics:{target:'被动兵法 · 所有新出征部队',stats:['首张速度','+3%','生效方式','每局自动'],note:'不改变已在途部队，仍受速度上限',sceneLabel:'首张示例 · 同路行军时间缩短'},
- fortification:{target:'被动兵法 · 所有己方营地',stats:['首张容量','+4%','一级示例','50 → 52'],note:'不补兵、不减伤；容量向下取整',sceneLabel:'一级营地首张示例 · 驻军保持 20'},
+ barrage:{target:'军令 · 须有邻城接应',stats:['守军伤害','最多 6','附近敌军','三队各 2'],note:'木垒可减伤，仍须派兵夺城',sceneLabel:'邻城齐射'},
+ rampart:{target:'军令 · 己城',stats:['驻军减伤','40%','持续','6 秒'],note:'与木垒取较强减伤，受火袭压制',sceneLabel:'列木固守'},
+ mobilize:{target:'军令 · 己城',stats:['持续增募','6 秒','额外额度','最多 18'],note:'每秒增募 3 兵',sceneLabel:'鸣鼓聚兵'},
+ march:{target:'军令 · 下次出征',stats:['本队速度','最高×1.6','作用范围','本次出征'],note:'移速上限 48，不增伤害',sceneLabel:'倍道兼行'},
+ supply:{target:'军令 · 己城',stats:['立即补兵','最多 12 兵','容量示例','48 → 50'],note:'满营不可施策',sceneLabel:'乡勇入营 · 此例补 2 兵'},
+ feint:{target:'军令 · 敌城',stats:['停产','6 秒','城池能力','同时压制'],note:'断其兵源，不伤现有守军',sceneLabel:'焚粮断援'},
+ farming:{target:'兵法 · 己方诸城',stats:['首张产速','+4%','生效方式','每局自动'],note:'本周新战生效，叠加收益递减',sceneLabel:'首卷示例 · 屯田养兵'},
+ logistics:{target:'兵法 · 新出征部队',stats:['首张速度','+3%','生效方式','每局自动'],note:'不改变已在途部队，仍受速度上限',sceneLabel:'首卷示例 · 兵贵神速'},
+ fortification:{target:'兵法 · 己方诸城',stats:['首张容量','+4%','一级示例','50 → 52'],note:'不补兵、不减伤；容量向下取整',sceneLabel:'首卷示例 · 扩营不增兵'},
 };
 
 /** Shared painted cards and read-only effect scenes. No DOM, storage or live battle mutations. */
@@ -58,7 +60,9 @@ function ground(){
 function troops(x:number,y:number,n:number,scale=1){for(let i=0;i<n;i++)marchingSoldier(c,x+(i%3)*12,y+Math.floor(i/3)*12,'infantry','P',scale,0,0,1,i%6);}
 function scene(id:CardId){
  ground();
- if(id==='feint'||id==='mobilize'){
+ if(id==='barrage'||id==='rampart'){
+  drawStrategyIllustration(c,75,325,225,170,id);
+ }else if(id==='feint'||id==='mobilize'){
   const camp={...sampleCamps.find(x=>x.type===(id==='feint'?'fort':'barracks'))!};
   camp.owner=id==='feint'?'E1':'P';camp.feintUntil=id==='feint'?6000:0;camp.mobilizeUntil=id==='mobilize'?6000:0;camp.bonusBudget=fraction(8);
   const pos={x:172,y:424};drawCampOutworks(c,pos,camp,2.1);building(c,pos.x,pos.y,60,camp.type,2,camp.owner);
@@ -67,7 +71,7 @@ function scene(id:CardId){
  }else if(id==='supply'){
   building(c,203,409,58,'barracks',1,'P');troops(88,468,2,1.5);line(126,468,173,445,'#D5B476');text('48 / 50',203,331,14,gold);text('+2',156,469,22,'#E5C383');
  }else if(id==='march'||id==='logistics'){
-  const bonus=id==='march'?1.4:1.03;
+  const bonus=id==='march'?1.6:1.03;
   for(let i=0;i<2;i++){
    const y=385+i*91;line(42,y+7,334,y+7,'#CAAF7C77');line(327,y+2,334,y+7,'#CAAF7C77');line(327,y+12,334,y+7,'#CAAF7C77');
    text(i===0?'普通行军':id==='march'?'使用兼行':'首张神速',34,y-30,12,i===0?soft:cream,'left');

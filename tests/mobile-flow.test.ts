@@ -7,12 +7,12 @@ import {applyBattleAction} from '../src/core/battle.ts';
 import {advanceSimulation} from '../src/core/ai.ts';
 import {loadArt,type ArtImage} from '../src/render/assets.ts';
 
-async function harness(width=375,height=812){
+async function harness(width=375,height=812,measuredText=false){
   const data=new Map<string,string>();let writes=0;
   const labels:string[]=[],state:Record<string,unknown>={};
   const ctx=new Proxy(state,{get(t,key){
     if(key in t)return t[String(key)];
-    if(key==='measureText')return (text:string)=>({width:[...text].length*7});
+    if(key==='measureText')return (text:string)=>({width:measuredText?[...text].reduce((n,c)=>n+(/[^\x00-\x7F]/.test(c)?1:.55),0)*Number(String(state.font).match(/([\d.]+)px/)?.[1]??16):[...text].length*7});
     if(key==='fillText')return (text:string)=>labels.push(text);
     if(key==='createLinearGradient'||key==='createRadialGradient')return ()=>({addColorStop(){}});
     return ()=>{};
@@ -42,13 +42,29 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   for(let i=0;i<40&&h.session.page==='battle';i++){h.session.tick(250);await idle(h.session);}
   assert.equal(h.session.page,'result');h.draw();
   const result=h.session.profile!.latestResult!;assert.equal(result.result!.playerRank,4);assert.equal(result.rankDeltaRequested,0);assert.equal(result.rankDeltaApplied,0);
-  assert.ok(!h.labels.some(t=>t.includes('军功最低为 0')),'the zero-floor explanation belongs to the optional war report');assert.ok(h.labels.includes('查看战报 ›'));
+  assert.ok(!h.labels.some(t=>t.includes('军功最低为 0')),'the zero-floor explanation belongs to the optional war report');assert.ok(h.labels.includes('各方战绩 ›'));
   const report=h.find('result-details'),action=h.find('again'),before=h.snapshot();
-  assert.equal(report.h,44);assert.ok(report.y>=48+72-8&&report.y+report.h<=height-12-151,'the first paint exposes the complete report control inside its clip');
-  h.tap('result-details');h.draw();assert.equal(h.find('result-details').label,'收起战报');assert.ok(h.labels.join('').includes('最后一城失守'));assert.equal(h.find('again').y,action.y);assert.deepEqual(h.snapshot(),before);
+  assert.equal(report.h,44);assert.ok(report.y>=48+72-8&&report.y+report.h<=height-12-128,'the first paint exposes the complete report control inside its clip');
+  h.tap('result-details');h.draw();assert.equal(h.find('result-details').label,'收起详情 ‹');assert.ok(h.labels.join('').includes('最后一城失守'));assert.equal(h.find('again').y,action.y);assert.deepEqual(h.snapshot(),before);
   h.view.wheel(10000);h.draw();h.tap('result-details');h.draw();
   assert.equal((h.view as unknown as {scroll:number}).scroll,0,'collapsing a scrolled report returns to its summary instead of leaving blank space');
-  assert.equal(h.find('result-details').label,'查看战报 ›');assert.deepEqual(h.snapshot(),before);
+  assert.equal(h.find('result-details').label,'各方战绩 ›');assert.deepEqual(h.snapshot(),before);
+});
+
+// Real CJK glyph widths expose wrapping hidden by the old fixed 7 px mock.
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile deadline result ${width}: wrapped defeat explanation and safe areas retain a complete first-paint report action`,async()=>{
+  const h=await harness(width,height,true);h.view.viewport={width,height,top:60,bottom:34};
+  h.session.profile!.rankPoints=209;h.session.profile!.highestRankPoints=209;await h.session.start('A01');
+  const b=h.session.match!.battle;b.gameMs=239999;b.hasPlayerDispatch=true;
+  for(const f of b.factions)f.nextAiAtMs=240001;
+  for(const c of b.camps)if(c.owner)c.garrison=c.owner==='P'?1:40;
+  h.session.tick(1);await idle(h.session);h.draw();
+  assert.equal(h.session.page,'result');assert.equal(h.session.profile!.latestResult!.result!.reason,'deadline');
+  const before=h.snapshot(),report=h.find('result-details'),again=h.find('again');
+  assert.equal(report.h,44);assert.ok(report.y>=60&&report.y+report.h<=height-34-128,'entire report target remains above the fixed footer');
+  assert.ok(h.labels.join('').includes('四分钟截止：城数相同，你有 1 兵，领先方 40 兵；含有效在途兵力。'),'summary retains the complete defeat reason');
+  h.tap('result-details');h.draw();h.view.wheel(10000);h.draw();assert.equal(h.find('again').y,again.y);assert.deepEqual(h.snapshot(),before);
+  h.view.wheel(-10000);h.draw();h.tap('result-details');h.draw();assert.equal((h.view as unknown as {scroll:number}).scroll,0);assert.deepEqual(h.snapshot(),before);
 });
 
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
@@ -91,10 +107,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
       h.tap(`about-section-${i}`);h.draw();assert.ok(state.scroll<=state.maxScroll,'closing also clamps to the smaller content height');
     }
   });
-  test(`mobile home ${width}: single departure skips mandatory preparation and duplicate taps cannot create a second match`,async()=>{
+  test(`mobile home ${width}: departure starts with all orders and duplicate taps cannot create a second match`,async()=>{
     const h=await harness(width,height);await art();h.draw();
-    for(const id of ['settings','lessons','library','leaderboard','rank-card']){const r=h.find(id);assert.ok(r.w<=200&&r.h>=44&&r.w>=44,'small, usable home entry');}
-    h.tap('primary');h.tap('primary');await idle(h.session);h.draw();assert.equal(h.session.page,'battle');assert.equal(h.session.profile!.nextMatchSequence,2);
+    for(const id of ['settings','lessons','library','leaderboard','rank-card']){const r=h.find(id);assert.ok(r.h>=44&&r.w>=44&&r.x>=0&&r.x+r.w<=width&&r.y>=16&&r.y+r.h<=height-12,'usable home entry within safe bounds');}
+    h.tap('primary');h.tap('primary');await idle(h.session);h.draw();assert.equal(h.session.page,'battle');assert.equal(h.session.match!.battle.ruleRevision,'1.8');assert.equal(h.session.profile!.nextMatchSequence,2);
   });
   test(`mobile card ${width}: card drag never targets; tapping supply then its city commits once`,async()=>{
     const h=await harness(width,height);await h.session.start('A01');h.draw();
@@ -117,9 +133,9 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);
     assert.equal(h.session.page,'battle');
   });
-  test(`mobile detail ${width}: opens above original library, no full-page return, closes to same grid`,async()=>{
-    const h=await harness(width,height);await art();h.session.page='library';h.draw();const source=h.find('library-mobilize'),snap=h.snapshot();h.tap('library-mobilize');h.draw();
+  test(`mobile detail ${width}: focused card opens a detail scene and closes to the same catalogue position`,async()=>{
+    const h=await harness(width,height);await art();h.session.page='library';h.draw();const source=h.find('library-focus-mobilize'),snap=h.snapshot();h.tap('library-focus-mobilize');h.draw();
     assert.equal(h.session.page,'library');assert.ok(h.view.regions.some(r=>r.id==='card-sheet-close'));assert.ok(!h.view.regions.some(r=>r.id==='card-return'));assert.ok(!h.view.regions.some(r=>r.id==='library-mobilize'));
-    h.tap('card-sheet-close');h.draw();const {run:beforeRun,...beforeRect}=source;const {run:afterRun,...afterRect}=h.find('library-mobilize');assert.deepEqual(afterRect,beforeRect);assert.deepEqual(h.snapshot(),snap);
+    h.tap('card-sheet-close');h.draw();const {run:beforeRun,...beforeRect}=source;const {run:afterRun,...afterRect}=h.find('library-focus-mobilize');assert.deepEqual(afterRect,beforeRect);assert.deepEqual(h.snapshot(),snap);
   });
 }

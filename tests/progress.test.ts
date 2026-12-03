@@ -90,3 +90,15 @@ test('W01 W02: Beijing Monday remains the same instant under UTC, Shanghai and L
     const result=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',script],{env:{...process.env,TZ:zone},encoding:'utf8'}));assert.equal(result.offset,offset);assert.deepEqual(result.weeks,['2026-09-07','2026-09-14']);
   }
 });
+
+test('tiered merit: 60-second boundary, no-dispatch, ties, forfeits, legacy policies and settlement replay',()=>{
+  for(const policy of ['tiered-v1','growth-v1'] as const)for(const rank of [1,2,3,4])for(const elapsed of [0,59999,60000,240000])for(const dispatched of [false,true]){
+    const p=unlocked(),id=ended(p,'A01',rank,dispatched);p.activeMatch!.meritPolicy=policy;p.activeMatch!.battle.result!.atMs=elapsed;
+    const r=settleMatch(p,id,NOW,'natural',()=>0);
+    const expected=!dispatched?0:rank===1?30:policy==='tiered-v1'&&elapsed>=60000?([0,0,15,5,0][rank]!):0;
+    assert.equal(r.rankDeltaApplied,expected);assert.equal(p.choice!==null,dispatched&&rank===1);assert.equal(p.qualifiedArenaWins,dispatched&&rank===1?1:0);
+    const saved=JSON.stringify(p);assert.equal(settleMatch(p,id,NOW+100,'natural',()=>.9),r);assert.equal(JSON.stringify(p),saved);
+  }
+  for(const kind of ['forfeit','technical_void'] as const){const p=unlocked(),id=ended(p,'A01',2);p.activeMatch!.meritPolicy='tiered-v1';p.activeMatch!.battle.result=null;p.activeMatch!.battle.gameMs=240000;assert.equal(settleMatch(p,id,NOW,kind,()=>0).rankDeltaApplied,0);}
+  for(const rank of [1,2,3]){const p=unlocked(),id=ended(p,'A01',rank,true,false);p.activeMatch!.meritPolicy='tiered-v1';p.activeMatch!.battle.result!.atMs=240000;assert.equal(settleMatch(p,id,NOW,'natural',()=>0).rankDeltaApplied,rank===1?0:rank===2?15:5);assert.equal(p.choice,null);}
+});

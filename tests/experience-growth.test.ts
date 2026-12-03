@@ -16,14 +16,15 @@ async function ready(){
 }
 async function idle(s:GameSession){for(let i=0;s.busy&&i<100;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);assert.equal(s.error,'');}
 for(const rank of [1,2,3,4])for(const dispatched of [true,false])test(`growth scoring: rank ${rank}, dispatch ${dispatched}, survives reload without loss or participation farming`,async()=>{
-  const {s,make}=await ready();await s.start('A01');assert.equal(s.match!.meritPolicy,'growth-v1');
+  const {s,make}=await ready();await s.start('A01');assert.equal(s.match!.meritPolicy,'tiered-v1');
   const b=s.match!.battle;b.hasPlayerDispatch=dispatched;b.gameMs=239999;
   for(const f of b.factions)f.nextAiAtMs=240001;
   const own=50-rank*10,counts=[own,...[40,30,20,10].filter(n=>n!==own)];
   for(const c of b.camps){if(c.owner)c.garrison=counts[['P','E1','E2','E3'].indexOf(c.owner)]!;c.credit=fraction(0);if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}
   s.tick(1);await idle(s);const p=s.profile!,reward=rank===1&&dispatched;
-  assert.equal(p.latestResult!.result!.playerRank,rank);assert.equal(p.rankPoints,reward?90:60);assert.equal(p.highestRankPoints,90);
-  assert.equal(p.qualifiedArenaWins,reward?1:0);assert.equal(p.choice?.grantQuantity??0,reward?1:0);assert.equal(p.latestResult!.meritPolicy,'growth-v1');
+  assert.equal(p.latestResult!.result!.playerRank,rank);assert.equal(p.rankPoints,60+(dispatched?[30,15,5,0][rank-1]!:0));assert.equal(p.highestRankPoints,90);
+  assert.equal(p.qualifiedArenaWins,reward?1:0);assert.equal(p.choice?.grantQuantity??0,reward?1:0);assert.equal(p.latestResult!.meritPolicy,'tiered-v1');
+  if(rank===2&&dispatched){const invalid=structuredClone(p);invalid.latestResult!.playerDispatched=false;assert.throws(()=>validateProfile(invalid),/阶梯军功结果异常/);invalid.latestResult!.playerDispatched=true;invalid.latestResult!.result!.atMs=59999;assert.throws(()=>validateProfile(invalid),/阶梯军功结果异常/);}
   const expected=structuredClone(p),restored=make();await restored.load();assert.deepEqual(restored.profile,expected);await restored.forfeit();assert.deepEqual(restored.profile,expected);
 });
 test('weekly memorial commits once, retains only known results, and never creates cards or combat inheritance',async()=>{

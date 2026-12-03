@@ -12,7 +12,7 @@ await build({entryPoints:['src/platform/browser.ts'],outfile:'dist/browser/game.
 await copyFile('index.html','dist/browser/index.html');
 console.log('Browser build: dist/browser/');
 await mkdir('dist/wechat',{recursive:true});
-await build({entryPoints:['src/platform/wechat.ts'],outfile:'dist/wechat/game-core.js',bundle:true,format:'iife',target:'es2020',sourcemap:false,minify:true});
+await build({entryPoints:['src/platform/wechat.ts'],outfile:'dist/wechat/game-core.js',bundle:true,format:'iife',target:'es2020',sourcemap:false,minify:true,charset:'utf8'});
 await build({entryPoints:['src/platform/wechat-boot.ts'],outfile:'dist/wechat/game.js',bundle:true,external:['./game-core.js'],format:'cjs',target:'es2015',sourcemap:false,minify:true});
 for(const file of ['game.js.map','game-core.js.map'])await rm(`dist/wechat/${file}`,{force:true});
 await writeFile('dist/wechat/game.json',JSON.stringify({deviceOrientation:'portrait',showStatusBar:false},null,2)+'\n');
