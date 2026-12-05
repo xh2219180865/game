@@ -1,4 +1,7 @@
 import { emptyInventory, emptyPassives } from './config.ts';
+import {campaignFromBattle,encodeCampaign} from './campaign.ts';
+import type {BattleReview} from './battle-review.ts';
+import {defaultCosmetics,syncCosmetics,type Cosmetics} from './cosmetics.ts';
 import type { ActiveCardId, ActiveInventory, Battle, BattleResult, CardId, MapId, PassiveCardId, PassiveLevels } from './types.ts';
 
 export const ACTIVE_IDS: ActiveCardId[] = ['mobilize','march','supply','feint'];
@@ -20,10 +23,16 @@ export interface Choice {
   weekId:string; state:'pending'|'claimed'|'abandoned'|'expired'; selected:CardId|null;
 }
 export interface Match {
+  review?:BattleReview;
+  challengeCode?:string;
   battle:Battle; modeId:'arena-four'|'tutorial'; realStartedAt:number; startWeekId:string; rankedCommitment:boolean;
   meritPolicy?:'growth-v1'|'tiered-v1';
 }
 export interface Settlement {
+  bonusMerit?:number;
+  review?:BattleReview;
+  campaignCode?:string;
+  challengeCode?:string;
   matchId:string; mapId:MapId; modeId:Match['modeId']; settledAt:number; settlementWeek:string; settlementKind:'natural'|'forfeit'|'technical_void';
   result:BattleResult|null; qualified:boolean; rankDeltaRequested:number; rankDeltaApplied:number; rankPointsBefore:number; rankPointsAfter:number;
   highestRankPointsAfter:number; winsBefore:number; winsAfter:number; formalCompletedBefore:number; formalCompletedAfter:number;
@@ -35,6 +44,7 @@ export interface WeeklyRecord {
   archivedWeeks:number; totalWins:number; bestWins:number; lastWeekId:string; lastWeekWins:number;
 }
 export interface Profile {
+  cosmetics?:Cosmetics;
   generation:string; nextMatchSequence:number; rankPoints:number; highestRankPoints:number; tutorialFirstWins:MapId[]; unlockedCardIds:CardId[];
   firstDragCompleted:boolean; formalCompleted:number; weekId:string; activeInventory:ActiveInventory; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
   maxObservedWeek:string; maxObservedTime:number; activeMatch:Match|null; latestResult:Settlement|null; choice:Choice|null;
@@ -53,7 +63,7 @@ export function freshProfile(now:number,generation:string):Profile {
   const weekId=weekIdAt(now);
   return {generation,nextMatchSequence:1,rankPoints:0,highestRankPoints:0,tutorialFirstWins:[],unlockedCardIds:[],firstDragCompleted:false,formalCompleted:0,
     weekId,activeInventory:emptyInventory(),passiveLevels:emptyPassives(),qualifiedArenaWins:0,maxObservedWeek:weekId,maxObservedTime:now,
-    activeMatch:null,latestResult:null,choice:null,settings:{sound:true,vibration:false,reducedMotion:false},
+    activeMatch:null,latestResult:null,choice:null,cosmetics:defaultCosmetics(),settings:{sound:true,vibration:false,reducedMotion:false},
     leaderboard:{optedIn:false,pendingWins:null,syncStatus:'off',lastSuccessAt:null}};
 }
 export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {
@@ -62,6 +72,7 @@ export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {
   p.maxObservedTime=Math.max(p.maxObservedTime,now);p.maxObservedWeek=week;
   if(week===p.weekId)return 'same';
   const previous=p.weeklyRecord;
+  syncCosmetics(p);
   p.weeklyRecord={archivedWeeks:increment(previous?.archivedWeeks??0),totalWins:increment(previous?.totalWins??0,p.qualifiedArenaWins),
     bestWins:Math.max(previous?.bestWins??0,p.qualifiedArenaWins),lastWeekId:p.weekId,lastWeekWins:p.qualifiedArenaWins};
   p.weekId=week;p.activeInventory=emptyInventory();p.passiveLevels=emptyPassives();p.qualifiedArenaWins=0;
@@ -117,6 +128,9 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
     winsBefore:p.qualifiedArenaWins,winsAfter:wins,formalCompletedBefore:p.formalCompleted,formalCompletedAfter:completion,fixedChoices:candidates,resultAcknowledged:kind!=='natural'};
   if(match.meritPolicy)result.meritPolicy=match.meritPolicy;
   if(match.meritPolicy==='tiered-v1')result.playerDispatched=b.hasPlayerDispatch;
+  if(match.review)result.review={...match.review,kinds:[...match.review.kinds]};
+  const campaign=campaignFromBattle(b);if(campaign&&b.result)result.campaignCode=encodeCampaign(campaign);
+  if(match.challengeCode&&campaign&&b.result)result.challengeCode=match.challengeCode;
   if(match.modeId==='tutorial'&&kind==='natural'&&b.result?.independentWinner==='P'){
     if(!p.tutorialFirstWins.includes(b.mapId))p.tutorialFirstWins.push(b.mapId);
     p.unlockedCardIds=CARD_IDS.filter(id=>p.tutorialFirstWins.includes(CARDS[id].lesson));
@@ -125,6 +139,7 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
   p.rankPoints=points;p.highestRankPoints=result.highestRankPointsAfter;p.formalCompleted=completion;p.qualifiedArenaWins=wins;
   if(qualified&&p.leaderboard.optedIn){p.leaderboard.pendingWins=wins;p.leaderboard.syncStatus='pending';}
   p.latestResult=result;p.activeMatch=null;
+  syncCosmetics(p);
   return result;
 }
 export function claimChoice(p:Profile,id:string,cardId:CardId,now:number):boolean {

@@ -1,3 +1,4 @@
+import { isDecisive } from './pace.ts';
 import { add, asNumber, fraction, multiply, ONE } from './fraction.ts';
 import type { Fraction } from './fraction.ts';
 import type { Battle, Camp, CampType, Faction, PassiveLevels, ActiveInventory, Tier, TroopType } from './types.ts';
@@ -40,14 +41,14 @@ export function troopSpeed(camp: Camp, owner: Faction, march = false): number {
   return Math.min(160, 80 * CAMP_CONFIG[camp.type].speed * (1 + asNumber(passiveBonus(15, owner.passives.logistics))) * (march ? 1.4 : 1));
 }
 
-export function movementSpeed(b: Pick<Battle,'ruleRevision'>, camp: Camp, owner: Faction, march = false): number {
+export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'pace'|'mapId'|'deadlineMs'|'gameMs'>>, camp: Camp, owner: Faction, march = false): number {
   if (b.ruleRevision==='1.5') return troopSpeed(camp,owner,march);
-  return Math.min(48,24*CAMP_CONFIG[camp.type].speed*(1+asNumber(passiveBonus(15,owner.passives.logistics)))*(march?((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?1.6:1.4):1));
+  return Math.min(48,24*CAMP_CONFIG[camp.type].speed*(1+asNumber(passiveBonus(15,owner.passives.logistics)))*(march?((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?1.6:1.4):1)*(isDecisive(b)?1.25:1));
 }
 
-export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
+export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'> & Partial<Pick<Battle,'pace'|'deadlineMs'>>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
   const rate=naturalRate(camp,owner,atMs);
   const multiplier=b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`?2:1;
   const grain=b.ruleRevision==='1.8'&&camp.ability==='grain'?fraction(13,10):ONE;
-  return b.ruleRevision==='1.5'?rate:multiply(multiply(rate,fraction(3*multiplier,4)),grain);
+  return b.ruleRevision==='1.5'?rate:multiply(multiply(multiply(rate,fraction(3*multiplier,4)),grain),isDecisive(b,atMs)?fraction(3,2):ONE);
 }

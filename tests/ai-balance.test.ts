@@ -57,7 +57,7 @@ test('new AI policy and upgrade history survive roundtrip and frame partitioning
 });
 test('legacy battle has original cadence and rejects malformed new AI state',()=>{
  const old=createBattle('A01',{id:'old',ruleRevision:'1.8',firstDragCompleted:true});assert.equal(old.ai,undefined);assert.equal(factionOf(old,'E1')!.nextAiAtMs,8000);validateBattle(old);
- for(const bad of [{version:2,difficulty:'beginner'},{version:1,difficulty:'unknown'},null]){const b=battle();(b as any).ai=bad;assert.throws(()=>validateBattle(b));}
+ for(const bad of [{version:3,difficulty:'beginner'},{version:1,difficulty:'unknown'},null]){const b=battle();(b as any).ai=bad;assert.throws(()=>validateBattle(b));}
  const b=battle();b.factions[1]!.aiLastUpgradeAt=1;assert.throws(()=>validateBattle(b));
  assert.throws(()=>createBattle('L01',{id:'bad',ai:{version:1,difficulty:'beginner'}}));
 });

@@ -1,4 +1,6 @@
 import { loadBrowserFont } from './fonts.ts';
+import {browserSharing} from './browser-sharing.ts';
+import {MockAdService,REWARD_CONFIG} from './ads.ts';
 import { GameSession } from '../app/session.ts';
 import type { StoragePort } from '../app/storage.ts';
 import { GameView } from '../render/game.ts';
@@ -20,12 +22,13 @@ const storage:StoragePort={
 const audio=new GameAudio(()=>new AudioContext(),()=>Date.now(),()=>{if(!document.hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
 let view:GameView,lastVibration=0;
 function vibrate(){if(!document.hidden&&session.profile?.settings.vibration&&Date.now()-lastVibration>=500){lastVibration=Date.now();navigator.vibrate?.(15);}}
-const session=new GameSession({storage,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
+const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
   view.events(events);audio.play(events,session.profile?.settings.sound??false,session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
   if(events.some(e=>e.type==='capture'&&e.faction==='P'))vibrate();
 }});
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
+view.sharing=browserSharing();
 function resize():void{
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(window.devicePixelRatio||1,3);
   const style=getComputedStyle(canvas),safeTop=parseFloat(style.getPropertyValue('--safe-area-top'))||0,safeBottom=parseFloat(style.getPropertyValue('--safe-area-bottom'))||0;
@@ -68,4 +71,4 @@ function frame(now:number):void{
   if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
   view.draw(now);accessibleControls();requestAnimationFrame(frame);
 }
-resize();document.querySelector('#boot')?.remove();void session.load();requestAnimationFrame(frame);
+resize();document.querySelector('#boot')?.remove();void session.load().then(()=>{const code=new URLSearchParams(window.location.search).get('campaign');if(code!==null)session.importCampaign(code);});requestAnimationFrame(frame);

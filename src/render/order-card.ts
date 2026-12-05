@@ -36,13 +36,13 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
   const nativeGray=!available&&typeof ctx.filter==='string';
   if(nativeGray)ctx.filter='grayscale(100%)';
   drawOrderMount(ctx,x,top,w,h,!available);
-  ctx.fillStyle=available?'#302319E8':'#303030';ctx.fillRect(x+4,top+4,w-8,h-10);
+  ctx.fillStyle=available?'#59412CE8':'#494949';ctx.fillRect(x+4,top+4,w-8,h-10);
   ctx.strokeStyle=available?'#96734435':'#77777735';ctx.lineWidth=.7;
   for(let row=0;row<6;row++){
     const yy=top+8+row*(h-16)/6;ctx.beginPath();ctx.moveTo(x+6,yy);ctx.bezierCurveTo(x+w*.3,yy+3,x+w*.65,yy-3,x+w-6,yy+1);ctx.stroke();
   }
   if(pressed){ctx.fillStyle='#39291C18';ctx.fillRect(x+4,top+4,w-8,h-10);}
-  ctx.save();ctx.globalAlpha*=available?1:.62;
+  ctx.save();ctx.globalAlpha*=available?1:.82;
   drawStrategyIllustration(ctx,x+6,top+titleHeight,w-12,h-titleHeight-13,id,!available&&!nativeGray);
   ctx.restore();
   // The caller's name remains on an uncluttered silk strip, separate from the picture.
@@ -51,7 +51,7 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
   ctx.restore();
   ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';
   ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
-  rounded(ctx,x+2,top+2,w-4,h-4,3);ctx.strokeStyle=available?'#9B7948':'#777777';ctx.lineWidth=1.2;ctx.stroke();
+  rounded(ctx,x+2,top+2,w-4,h-4,3);ctx.strokeStyle=available?'#D8B879':'#A2A2A2';ctx.lineWidth=1.2;ctx.stroke();
   if(available){
     const pulse=reduced?.45:(Math.sin(clock/600)+1)/2;
     ctx.save();ctx.globalAlpha*=.2+pulse*.4;ctx.strokeStyle='#F0D397';ctx.lineWidth=1;

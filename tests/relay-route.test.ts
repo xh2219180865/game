@@ -74,7 +74,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`relay
   const h=await sessionFixture(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:width!,height:height!,top:16,bottom:12};v.draw(0);
   const point=(id:string)=>(v as unknown as {point(c:unknown):{x:number;y:number}}).point(h.s.match!.battle.camps.find(c=>c.id===id)!);
   const a=point(A),b=point(B),c=point(C);
-  v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(349);assert.equal((v as any).gesture.relayVia,undefined);v.draw(350);assert.equal((v as any).gesture.relayVia,B);
+  v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(219);assert.equal((v as any).gesture.relayVia,undefined);v.draw(220);assert.equal((v as any).gesture.relayVia,B);
   v.move(1,c.x,c.y);v.draw(360);assert.ok(d.texts.some(t=>t.text.includes('中转已选')));v.up(1,c.x,c.y);v.up(1,c.x,c.y);await idle(h.s);
   assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,C);
   v.draw(400);v.down(2,b.x,b.y);v.up(2,b.x,b.y);v.draw(401);const cancel=v.regions.find(r=>r.id==='cancel-relay');assert.ok(cancel);assert.ok(cancel.x>=0&&cancel.y+cancel.h<=height!-12);cancel.run();await idle(h.s);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);

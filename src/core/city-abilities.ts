@@ -1,4 +1,5 @@
-import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier } from './types.ts';
+import { riverCrossings, sampleBezier, seededRandom } from './topology.ts';
+import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
 export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; description: string; color: string }> = {
   tower: { label:'塔', name:'箭塔', description:'持续射击附近敌军，每箭削减 1 兵。', color:'#D4B276' },
@@ -11,11 +12,32 @@ export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; 
 export const CITY_ABILITY_IDS = Object.keys(CITY_ABILITIES) as CityAbility[];
 
 /** Versioned separately from map topology: old saves never acquire new abilities. */
-export function cityAbilityLayout(map: MapDefinition, seed = 0): Map<string, CityAbility> {
+export function cityAbilityLayout(map: MapDefinition, seed = 0, version:TopologySpec['version']=1): Map<string, CityAbility> {
   const result = new Map<string, CityAbility>();
   for (const c of map.camps.filter(c=>c.owner)) result.set(c.id,'grain');
   const neutral=map.camps.filter(c=>!c.owner);
   if(!neutral.length)return result;
+  if(version>=2){
+    const random=seededRandom(seed^0x14587abc),opening=(['grain','wood','drum'] as const)[Math.floor(random()*3)]!;
+    const first=neutral.filter(c=>/^A0[123]-N[1-4]$/.test(c.id));
+    for(const c of first)result.set(c.id,opening);
+    if(map.id==='A01')result.set('A01-N5','tower');
+    if(map.id==='A02'&&map.river){
+      const river=sampleBezier(map.river);
+      for(const [a,b]of map.roads){const from=map.camps.find(c=>c.id===a)!,to=map.camps.find(c=>c.id===b)!;
+        if(riverCrossings(from,to,river).length){result.set(a,opening);result.set(b,opening);}
+      }
+    }
+    if(version>=3){
+      // Version 3 reserves a later conquest outside the four equal opening sites and bridgeheads.
+      const sites=neutral.filter(c=>!result.has(c.id)).sort((a,z)=>a.id.localeCompare(z.id));
+      if(sites.length){const weapons:CityAbility[]=map.id==='A01'?['stone','fire']:['tower','stone','fire'];result.set(sites[Math.floor(random()*sites.length)]!.id,weapons[Math.floor(random()*weapons.length)]!);}
+    }
+    const pool=CITY_ABILITY_IDS.filter(id=>id!==opening&&(map.id!=='A01'||id!=='tower'));
+    for(let i=pool.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[pool[i],pool[j]]=[pool[j]!,pool[i]!];}
+    let index=0;for(const c of neutral)if(!result.has(c.id))result.set(c.id,pool[index++%pool.length]!);
+    return result;
+  }
   // The single bridge keeps one ordinary tower and one modest defensive site.
   // Neither bank receives a fire/stone battery directly at the crossing.
   if(map.id==='A02' && neutral.some(c=>c.id==='A02-N5')){

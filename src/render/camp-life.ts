@@ -4,10 +4,11 @@ import { CAMP_CONFIG } from '../core/config.ts';
 import { factionColor, marchingSoldier } from './art.ts';
 
 /** Scenery uses the camp footprint; it neither blocks roads nor represents extra units. */
-export function drawCampOutworks(c:CanvasRenderingContext2D,p:Point,camp:Camp,scale:number):void{
+export function drawCampOutworks(c:CanvasRenderingContext2D,p:Point,camp:Camp,scale:number,separateAbility=false):void{
   if(![p.x,p.y,scale].every(Number.isFinite)||scale<=0)return;
-  c.save();c.translate(p.x,p.y);c.scale(scale,scale);c.lineJoin='round';
+  c.save();c.translate(p.x,p.y);c.scale(separateAbility?-scale:scale,scale);c.lineJoin='round';
   const face=(color:string,points:number[][])=>{c.fillStyle=color;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x!,y!):c.moveTo(x!,y!));c.closePath();c.fill();};
+  if(!separateAbility){
   // A low supply shed at the right-hand gate gives fire a physical target.
   face('#28211735',[[15,15],[35,12],[40,18],[21,23]]);
   face('#63503C',[[21,2],[33,0],[33,14],[21,17]]);
@@ -20,6 +21,7 @@ export function drawCampOutworks(c:CanvasRenderingContext2D,p:Point,camp:Camp,sc
   }
   c.strokeStyle='#AE9870';c.lineWidth=.5;c.beginPath();c.moveTo(14,0);c.lineTo(21,5);c.lineTo(35,0);c.moveTo(17,5);c.lineTo(20,7);c.moveTo(17,9);c.lineTo(20,11);c.stroke();
   c.fillStyle='#312B24';c.fillRect(25,7,4,7);
+  }
   if(camp.type==='archery'){
     for(const x of [-25]){
       c.strokeStyle='#5A4932';c.lineWidth=1.5;c.beginPath();c.moveTo(x-3,15);c.lineTo(x,2);c.lineTo(x+4,14);c.stroke();

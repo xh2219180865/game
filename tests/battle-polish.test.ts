@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureScale, drawCampGlow, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureStandard } from '../src/render/battle-polish.ts';
+import { captureScale, drawCampGlow, drawStrategyTarget, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureStandard } from '../src/render/battle-polish.ts';
 import { factionColor, campPennant } from '../src/render/art.ts';
 import { drawFieldHeader } from '../src/render/battlefield-ui.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 
 function canvas(){
   const initial={globalAlpha:.7,fillStyle:'#123456',strokeStyle:'#654321',lineWidth:9};let state:Record<string,unknown>={...initial};const stack:typeof state[]=[],calls:{op:string;args:unknown[];state:typeof state}[]=[];
-  const ctx=new Proxy({}, {get(_t,key){if(key in state)return state[String(key)];if(key==='measureText')return (t:string)=>({width:t.length*9});if(key==='createLinearGradient')return ()=>({addColorStop(){}});return (...args:unknown[])=>{
+  const ctx=new Proxy({}, {get(_t,key){if(key in state)return state[String(key)];if(key==='measureText')return (t:string)=>({width:t.length*9});if(key==='createLinearGradient'||key==='createRadialGradient')return ()=>({addColorStop(){}});return (...args:unknown[])=>{
     for(const n of args)if(typeof n==='number')assert.ok(Number.isFinite(n));
     calls.push({op:String(key),args,state:{...state}});if(key==='save')stack.push({...state});if(key==='restore')state=stack.pop()!;
   }},set(_t,key,value){state[String(key)]=value;return true}}) as CanvasRenderingContext2D;
@@ -42,7 +42,7 @@ test('ground rings and routes use deterministic game time, static reduction and 
   }
 });
 test('city grounding is static earth rather than a rotating ownership ring',()=>{
-  const traces=[0,500].map(t=>{const d=canvas();drawCampGlow(d.ctx,{x:50,y:70},3,'P',t,false);d.balanced();return d.calls;});
+  const d=canvas(),traces=[0,500].map(t=>{d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},3,'P',t,false);d.balanced();return [...d.calls];});
   assert.deepEqual(traces[0],traces[1]);assert.ok(!traces[0]!.some(c=>c.op==='rotate'));
 });
 test('capture waves expire exactly, have bounded radii and reject invalid input',()=>{
@@ -53,18 +53,19 @@ test('capture waves expire exactly, have bounded radii and reject invalid input'
   }
   const d=canvas();drawTacticalRoute(d.ctx,{x:0,y:0},{x:0,y:0},'#fff',0,false,true);drawCampGlow(d.ctx,{x:NaN,y:0},1,'P',0,false);assert.equal(d.calls.length,0);
 });
-test('gains coalesce actual committed additions and reset on ownership, expiry and restore',()=>{
-  const gains=new TroopGains();const event=(type:BattleEvent['type'],amount:number,reason?:string)=>({id:1,atMs:100,type,amount,targetId:'camp',reason} as BattleEvent);
-  gains.consume(event('production',1),'P',100);assert.equal(gains.frame('camp','P',100),null,'ordinary production never competes with combat feedback');
-  gains.consume(event('garrison-change',1),'P',100);gains.consume(event('garrison-change',2),'P',200);
-  assert.deepEqual(gains.frame('camp','P',100),{amount:3,rise:0,alpha:1});
-  for(const invalid of [NaN,-2,0,Infinity,.5])gains.consume(event('garrison-change',invalid),'P',250);
-  gains.consume(event('garrison-change',-5),'P',250);assert.equal(gains.frame('camp','P',250)?.amount,3);
-  assert.equal(gains.frame('camp','P',800),null);
-  gains.consume(event('card',6,'supply'),'P',900);assert.equal(gains.frame('camp','P',900)?.amount,6);
-  gains.consume(event('capture',9),'E1',910);assert.equal(gains.frame('camp','E1',910),null);
-  gains.consume(event('garrison-change',1),'P',1000);assert.equal(gains.frame('camp','E1',1000),null);
-  gains.consume(event('garrison-change',1),'P',1100);gains.reset();assert.equal(gains.frame('camp','P',1100),null);
+test('city receipts merge at 399ms, split at 400ms, stay within two slots and expire by game time',()=>{
+  const gains=new TroopGains(),event=(type:BattleEvent['type'],amount:number,reason?:string)=>({id:1,atMs:0,type,amount,targetId:'camp',reason} as BattleEvent);
+  gains.consume(event('production',1),'P',0);assert.equal(gains.frames('camp','P',0).length,0);
+  gains.consume(event('garrison-change',1),'P',0);gains.consume(event('garrison-change',2),'P',399);assert.equal(gains.frames('camp','P',399)[0]!.amount,3);
+  gains.consume(event('garrison-change',4),'P',400);assert.equal(gains.frames('camp','P',400).length,2);
+  gains.consume(event('garrison-loss',2),'P',401);gains.consume(event('garrison-loss',3),'P',402);assert.deepEqual(gains.frames('camp','P',402).map(f=>f.amount),[4,-5]);
+  assert.equal(new Set(gains.frames('camp','P',402).map(f=>f.slot)).size,2);
+  gains.consume(event('upgrade',10),'P',403);assert.deepEqual(gains.frames('camp','P',403).map(f=>f.amount),[-5,-10]);
+  assert.equal(gains.frames('camp','P',1103).length,0);
+  for(const amount of [NaN,Infinity,.5,0,-2])gains.consume(event('garrison-loss',amount),'P',1200);assert.equal(gains.frames('camp','P',1200).length,0);
+  gains.consume(event('card',2,'supply'),'P',1300);assert.equal(gains.frames('camp','P',1300)[0]!.amount,2);assert.equal(gains.frames('camp','E1',1300).length,0);
+  gains.consume(event('garrison-change',-3),'P',1400);assert.equal(gains.frames('camp','P',1400)[0]!.amount,-3);gains.consume(event('capture',1),'P',1400);assert.equal(gains.frames('camp','P',1400).length,0);
+  gains.consume(event('card',6,'supply'),'P',1500);gains.reset();assert.equal(gains.frames('camp','P',1500).length,0);
 });
 
 test('formations keep the true head, grow within the travelled road and stay bounded under pressure',()=>{
@@ -96,7 +97,7 @@ test('power bar uses owned camps, omits neutral and redistributes after a captur
     drawFieldHeader(d.ctx,375,16,'04:00','1城','地图',false,ids.map((faction,i)=>({faction,camps:counts[i]!})));
     d.balanced();const spans=d.calls.filter(c=>c.op==='fillRect'&&c.args[1]===59&&c.args[3]===5);
     assert.equal(spans.length,counts.filter(Boolean).length);
-    for(const span of spans){const id=ids.find(id=>factionColor(id)===span.state.fillStyle)!;assert.equal(span.args[2],120*counts[ids.indexOf(id)]!/counts.reduce((a,b)=>a+b,0));}
+    for(const span of spans){const id=ids.find(id=>factionColor(id)===span.state.fillStyle)!;assert.equal(span.args[2],240*counts[ids.indexOf(id)]!/counts.reduce((a,b)=>a+b,0));}
   }
 });
 
@@ -134,4 +135,34 @@ test('threat rings animate only on a fresh alert, reduce to a static ring and pr
   const {drawThreatRing}=await import('../src/render/battle-polish.ts');
   const draw=(clock:number,reduced:boolean,emphasized=true)=>{const d=canvas();drawThreatRing(d.ctx,{x:60,y:80},clock,reduced,emphasized);d.balanced();return d.calls;};
   assert.notDeepEqual(draw(0,false),draw(300,false));assert.deepEqual(draw(0,true),draw(300,true));assert.deepEqual(draw(0,false,false),draw(300,false,false));
+});
+
+test('ground pigments fade to transparent, cache per context and never colour neutral or invalid camps',()=>{
+  const d=canvas(),stops:{offset:number;color:string}[][]=[];
+  d.ctx.save();d.ctx.createRadialGradient=()=>{const colors:typeof stops[number]=[];stops.push(colors);return {addColorStop(offset:number,color:string){colors.push({offset,color});}} as CanvasGradient;};
+  for(const owner of ['P','E1','E2','E3'] as const){
+    for(const clock of [0,600])for(const tier of [1,2,3])drawCampGlow(d.ctx,{x:50+clock,y:70},tier,owner,clock,false,.8);
+  }
+  assert.equal(stops.length,4,'one gradient per pigment, independent of city position, tier and time');
+  assert.equal(new Set(stops.map(s=>s[0]!.color)).size,4);
+  for(const s of stops){assert.ok(parseInt(s[0]!.color.slice(-2),16)/255>=.25&&parseInt(s[0]!.color.slice(-2),16)/255<=.35);assert.equal(s.at(-1)!.offset,1);assert.equal(s.at(-1)!.color.slice(-2),'00');}
+  d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},1,null,0,false);assert.equal(stops.length,4);assert.ok(!d.calls.some(c=>c.op==='stroke'));
+  d.calls.length=0;for(const scale of [0,-1,NaN,Infinity])drawCampGlow(d.ctx,{x:50,y:70},1,'P',0,false,scale);assert.equal(d.calls.length,0);d.ctx.restore();d.balanced();
+});
+
+test('strategy warmth breathes only with game time and stays static with reduced motion',()=>{
+  const d=canvas(),draw=(time:number,reduced:boolean)=>{d.calls.length=0;drawStrategyTarget(d.ctx,{x:50,y:70},time,reduced);d.balanced();return [...d.calls];};
+  const start=draw(0,false);assert.deepEqual(start,draw(0,false));assert.notDeepEqual(start,draw(600,false));assert.deepEqual(draw(0,true),draw(600,true));
+  d.calls.length=0;drawStrategyTarget(d.ctx,{x:NaN,y:0},0,false);drawStrategyTarget(d.ctx,{x:0,y:0},0,false,0);assert.equal(d.calls.length,0);
+});
+
+test('tier edges replace detached blocks while larger exact troop text keeps a dark outline',()=>{
+  for(const tier of [1,2,3])for(const value of [0,8,99,140]){
+    const d=canvas();campPennant(d.ctx,80,120,value,'P',false,tier);d.balanced();
+    assert.ok(!d.calls.some(c=>c.op==='fillRect'||c.op==='strokeRect'));
+    const text=d.calls.find(c=>c.op==='fillText')!;assert.equal(text.args[0],String(value));assert.match(String(text.state.font),/^900 14px/);
+    assert.ok(d.calls.some(c=>c.op==='strokeText'&&c.state.strokeStyle==='#241B19'));
+    assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle===(tier===1?'#8D795B':tier===2?'#BFA16B':'#AF915B')));
+    assert.equal(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle==='#79613E'),tier===3);
+  }
 });

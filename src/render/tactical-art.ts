@@ -30,7 +30,7 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
   if(b.ruleRevision==='1.5'||!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
-  const palette=snow?['#8C938A25','#93988B3D','#ABB09B70','#343D354C']:sand?['#9D845A2B','#AA8E6245','#B59A707A','#493A264C']:['#8A775A22','#A38B6240','#B09B767A','#352C204B'];
+  const palette=snow?['#59605428','#93988B48','#B7BBA982','#343D354C']:sand?['#69563D2B','#AA8E624D','#C1A98088','#493A264C']:['#594B362A','#A38B624B','#BBA68188','#352C204B'];
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
   for(const [index,[a,z]] of battleMap(b).roads.entries()){
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
@@ -118,21 +118,11 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
 
 /** A short timber assembly surrounds the committed new building; it never substitutes for its tier. */
 export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,scale:number,age:number,reduced:boolean):void {
-  if(reduced||age<0||age>=220||tier<2)return;
-  const t=age/220,settled=1-(1-Math.min(1,age/150))**3;
-  const half=(tier===3?35:29)*scale,top=-6-(tier===3?33:23)*scale;
-  ctx.save();ctx.translate(p.x,p.y);ctx.globalAlpha*=Math.min(1,(1-t)*3);ctx.lineCap='square';
-  const beam=(ax:number,ay:number,bx:number,by:number)=>{
-    ctx.strokeStyle='#9C773C';ctx.lineWidth=3*scale;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
-    ctx.strokeStyle='#E3C18A';ctx.lineWidth=.8*scale;ctx.beginPath();ctx.moveTo(ax,ay-scale);ctx.lineTo(bx,by-scale);ctx.stroke();
-  };
-  for(const side of [-1,1]){
-    beam(side*half,10*scale,side*half,top);
-    const gap=(1-settled)*5*scale;
-    beam(side*half,top-gap,side*(1-settled)*half*.55,top-gap);
-    beam(side*half,top+14*scale,side*(half-8*scale),top+6*scale);
-  }
-  ctx.restore();
+  if(![age,scale,p.x,p.y].every(Number.isFinite)||age<0||age>=500||scale<=0||tier<2)return;
+  ctx.save();ctx.globalAlpha*=reduced?.10:.16*Math.sin(Math.PI*age/500);
+  const radius=(tier===3?34:29)*scale;
+  ctx.fillStyle='#C5A36B';ctx.beginPath();ctx.ellipse(p.x,p.y+10,radius,radius*.42,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#BDA577';ctx.lineWidth=1;ctx.stroke();ctx.restore();
 }
 
 export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {

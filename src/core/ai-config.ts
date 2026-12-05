@@ -1,7 +1,7 @@
 import type { Battle, Camp, FactionId } from './types.ts';
 
 export type AiDifficulty = 'beginner' | 'normal';
-export interface AiPolicy { version: 1; difficulty: AiDifficulty }
+export interface AiPolicy { version: 1 | 2; difficulty: AiDifficulty }
 // Version 1 is part of saved battle behaviour. Future tuning must use a new version.
 export const AI_CONFIG = {
   beginner: { firstAt:12000, stagger:1000, openingUntil:25000, openingInterval:7000, settlingUntil:60000, settlingInterval:5000, interval:3500,
@@ -9,8 +9,11 @@ export const AI_CONFIG = {
   normal: { firstAt:8000, stagger:700, openingUntil:0, openingInterval:3500, settlingUntil:0, settlingInterval:3500, interval:3500,
     mobilizeAt:0, attackMarchAt:0, tier2At:0, tier3At:0, upgradeGap:0, strongNeutralAt:0 },
 } as const;
+// Version 2 brings the first neutral expansion forward; subsequent safety gates are unchanged.
+export const AI_CONFIG_V2={...AI_CONFIG,beginner:{...AI_CONFIG.beginner,firstAt:5000,stagger:500}} as const;
+export function policyConfig(policy:AiPolicy){return (policy.version===2?AI_CONFIG_V2:AI_CONFIG)[policy.difficulty];}
 export const BALANCE_WEIGHTS = { campShare:.4, campLead:2, troopShare:.45, troopRatio:1.5, leaderBonus:60, weakPenalty:40, finishBonus:20, preferredAttackFloor:0 } as const;
-export function aiConfig(b:Battle){return b.ai?AI_CONFIG[b.ai.difficulty]:null;}
+export function aiConfig(b:Battle){return b.ai?policyConfig(b.ai):null;}
 export function aiInterval(b:Battle,at=b.gameMs):number {
   const c=aiConfig(b);return c?(at<c.openingUntil?c.openingInterval:at<c.settlingUntil?c.settlingInterval:c.interval):3500;
 }

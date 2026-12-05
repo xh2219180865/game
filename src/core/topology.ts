@@ -10,7 +10,7 @@ export const MAP_SIZE={width:360,height:540} as const;
 export function validTopology(value:unknown):value is TopologySpec {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const s=value as TopologySpec;
-  return Object.keys(s).length===3&&s.version===1&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
+  return Object.keys(s).length===3&&(s.version===1||s.version===2||s.version===3)&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
 }
 export function seededRandom(seed:number):()=>number {
   let state=seed>>>0;
@@ -101,6 +101,7 @@ const cache=new Map<string,MapDefinition>();
 export function generateTopology(spec:TopologySpec):MapDefinition{
   if(!validTopology(spec))throw new RangeError('Invalid topology specification');
   const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached;
+  if(spec.version>=2)return rememberTopology(key,constrainedTopology(spec));
   const id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed),camps:CampSeed[]=[],roads:[string,string][]=[];
   const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks',tier:CampSeed['tier']=1,garrison=owner?20:8)=>camps.push({id:`${id}-${suffix}`,x,y,owner,type,tier,garrison});
   let river:readonly Point[];
@@ -131,7 +132,96 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
     for(const [a,b]of edges)roads.push([camps[a]!.id,camps[b]!.id]);
   }
   const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'重城驻军 25，占领后产兵 ×2；四路可攻，外环可绕。':spec.template==='pass'?'一桥连两岸，先夺关隘塔营，再向对岸推进。':'疏密错落的营寨，沿近邻道路扩张，争夺过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+  return rememberTopology(key,map);
+}
+
+function rememberTopology(key:string,map:MapDefinition):MapDefinition{
+  const {camps,roads}=map,river=map.river!;
   // Derived definitions never carry mutable battle state; retain only a small replay cache.
   for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
   if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,map);return map;
+}
+
+type RandomGeometry={points:Point[];roads:Edge[];river:Point[];starters:number[];hub:number};
+const mapDistance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
+/** New random maps use version 2. Version 1 above remains byte-for-byte reproducible for saves. */
+function randomGeometry(seed:number,template:TopologyTemplate,reserveWeapon=false):RandomGeometry|null{
+  const random=seededRandom(seed),jitter=(n:number,span:number)=>n+Math.round((random()-.5)*span);
+  const anchors=[{x:jitter(60,24),y:jitter(450,24)},{x:jitter(300,24),y:jitter(112,24)},{x:jitter(60,24),y:jitter(112,24)},{x:jitter(300,24),y:jitter(450,24)}];
+  const mid=jitter(270,44),slope=(random()-.5)*.7,bend=jitter(0,32);
+  const river=[{x:-160,y:mid-slope*340},{x:80,y:mid-slope*100-bend},{x:245,y:mid+slope*65+bend},{x:520,y:mid+slope*340}];
+  const samples=sampleBezier(river);
+  const points=poissonPoints(seed,9+Math.floor(random()*4),anchors,p=>riverDistance(p,samples)>42);
+  if(points.length<9)return null;
+  const candidates=delaunayEdges(points).flatMap(edge=>{
+    const [a,b]=edge,length=mapDistance(points[a]!,points[b]!),crossings=riverCrossings(points[a]!,points[b]!,samples);
+    if(a<4&&b<4||length>235||crossings.length>1||crossings.length&&(a<4||b<4))return [];
+    if(crossings.some(c=>c.sin<.5||Math.min(mapDistance(c,points[a]!),mapDistance(c,points[b]!))<46))return [];
+    if(points.some((p,i)=>i!==a&&i!==b&&segmentDistance(p,points[a]!,points[b]!)<38))return [];
+    return [{edge,length,crossings:crossings.length,weight:length*(.7+random()*.6)}];
+  });
+  // Four distinct, equally defended first conquests, on the same bank as their source.
+  const options=anchors.map((_,a)=>candidates.filter(e=>e.edge.includes(a)&&!e.crossings&&e.length<=175).sort((a,b)=>a.length-b.length));
+  const first:typeof candidates=[];
+  const match=(a:number):boolean=>{
+    if(a===4){const distances=first.map(e=>e.length);return Math.max(...distances)-Math.min(...distances)<=35&&Math.max(...distances)/Math.min(...distances)<=1.35;}
+    for(const e of options[a]!){
+      const target=e.edge.find(n=>n!==a)!;
+      if(first.some((other,i)=>other.edge.find(n=>n!==i)===target))continue;
+      if(anchors.some((p,i)=>i!==a&&mapDistance(p,points[target]!)<e.length*.9))continue;
+      first.push(e);if(match(a+1))return true;first.pop();
+    }
+    return false;
+  };
+  if(!match(0))return null;
+  const starters=first.map((e,i)=>e.edge.find(n=>n!==i)!);
+  const hub=points.map((_,i)=>i).filter(i=>i>=4&&!starters.includes(i)).sort((a,b)=>mapDistance(points[a]!,{x:180,y:280})-mapDistance(points[b]!,{x:180,y:280}))[0]!;
+  if(template==='radial'&&mapDistance(points[hub]!,{x:180,y:280})>100)return null;
+  const parent=points.map((_,i)=>i),root=(i:number):number=>{while(parent[i]!==i)i=parent[i]!;return i;};
+  const chosen=new Set<typeof candidates[number]>(),degree=points.map(()=>0);let bridges=0;
+  const add=(e:typeof candidates[number])=>{chosen.add(e);const [a,b]=e.edge;degree[a]!++;degree[b]!++;parent[root(a)]=root(b);bridges+=e.crossings;};
+  for(const e of first)add(e);
+  const ordered=candidates.filter(e=>template!=='pass'||!e.crossings||starters.includes(e.edge[0])===starters.includes(e.edge[1])).sort((a,b)=>a.crossings-b.crossings||a.weight-b.weight||a.edge[0]-b.edge[0]||a.edge[1]-b.edge[1]);
+  const bridgeLimit=template==='pass'?1:2;
+  for(const e of ordered)if(root(e.edge[0])!==root(e.edge[1])&&bridges+e.crossings<=bridgeLimit&&e.edge.every(n=>degree[n]!<4))add(e);
+  if(chosen.size!==points.length-1||!bridges)return null;
+  for(const e of ordered)if(!chosen.has(e)&&e.length<=195&&chosen.size<points.length+3&&e.edge.every(n=>degree[n]!<4)&&bridges+e.crossings<=bridgeLimit)add(e);
+  const roads=[...chosen].map(e=>e.edge);
+  if(template==='radial'){
+    if(degree[hub]!<3)return null;
+    // No faction is more than one extra hop away from the central contest.
+    const hops=points.map(()=>Infinity);hops[hub]=0;
+    for(let pass=0;pass<points.length;pass++)for(const [a,b]of roads){hops[a]=Math.min(hops[a]!,hops[b]!+1);hops[b]=Math.min(hops[b]!,hops[a]!+1);}
+    if(Math.max(...hops.slice(0,4))>3||Math.max(...hops.slice(0,4))-Math.min(...hops.slice(0,4))>1)return null;
+  }
+  if(reserveWeapon){
+    const bridgeheads=new Set(roads.filter(([a,b])=>riverCrossings(points[a]!,points[b]!,samples).length).flat());
+    if(!points.some((_,i)=>i>=4&&!starters.includes(i)&&(template!=='radial'||i!==hub)&&(template!=='pass'||!bridgeheads.has(i))))return null;
+  }
+  return {points,roads,river,starters,hub};
+}
+
+function constrainedTopology(spec:TopologySpec):MapDefinition{
+  const salt={radial:0x13579bdf,pass:0x2468ace0,poisson:0x31415926}[spec.template];let geometry:RandomGeometry|null=null;
+  for(let attempt=0;attempt<384&&!geometry;attempt++)geometry=randomGeometry((spec.seed+salt+Math.imul(attempt,0x9e3779b9))>>>0,spec.template,spec.version>=3);
+  // Certified layouts prevent an unlucky seed from blocking entry; no spacing or fairness rule is relaxed.
+  if(!geometry){
+    const backups=spec.template==='radial'?(spec.version>=3?[302,444,847,1043]:[62,99,156,302]):[4,8,27,31];
+    geometry=randomGeometry(backups[spec.seed%backups.length]!,spec.template,spec.version>=3);
+  }
+  if(!geometry)throw new Error('Invalid constrained map fallback');
+  const {points,roads,river,starters,hub}=geometry,id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed^0x73845ab1);
+  const spawnSlots=[0,1,2,3];for(let i=3;i>0;i--){const j=Math.floor(random()*(i+1));[spawnSlots[i],spawnSlots[j]]=[spawnSlots[j]!,spawnSlots[i]!];}
+  const owners=['P','E1','E2','E3'] as const,ids=points.map(()=>''),camps:CampSeed[]=[];
+  const add=(slot:number,suffix:string,owner:FactionId|null,type:CampSeed['type']='barracks',tier:CampSeed['tier']=1,garrison=owner?20:8)=>{ids[slot]=`${id}-${suffix}`;camps.push({id:ids[slot]!,...points[slot]!,owner,type,tier,garrison});};
+  const starterType=(['barracks','archery','relay'] as const)[Math.floor(random()*3)]!;
+  for(const [i,slot]of spawnSlots.entries())add(slot,i===0?'P1':owners[i]!,owners[i]!);
+  for(const [i,slot]of spawnSlots.entries())add(starters[slot]!,`N${i+1}`,null,starterType);
+  if(spec.template==='radial')add(hub,'N5',null,'fort',3,25);
+  for(const [slot]of points.entries())if(!ids[slot])add(slot,`N${camps.length-3}`,null,(['barracks','archery','relay','fort'] as const)[Math.floor(random()*4)]!);
+  if(spec.template==='pass'){
+    const samples=sampleBezier(river);
+    for(const [a,b]of roads)if(riverCrossings(points[a]!,points[b]!,samples).length)for(const slot of [a,b])if(!starters.includes(slot))camps.find(c=>c.id===ids[slot])!.type='fort';
+  }
+  return {id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'四方随机落位，先取近城，再争产兵翻倍的中心重城。':spec.template==='pass'?'四方先取同岸近城，争夺连接两岸的唯一桥梁。':'四方随机落位，沿变化的路网扩张，争夺中立据点。',tutorial:false,camps,roads:roads.map(([a,b])=>[ids[a]!,ids[b]!] as const),river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
 }

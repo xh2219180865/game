@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawMarchGuide, marchGuideGeometry } from '../src/render/tactical-art.ts';
-import { drawTacticImpact, tacticImpactDuration } from '../src/render/tactic-impact.ts';
+import { drawTacticImpact, drawTacticWindow, tacticImpactDuration } from '../src/render/tactic-impact.ts';
 import { createBattle } from '../src/core/battle.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 
@@ -35,4 +35,16 @@ for(const reason of ['mobilize','supply','feint'])test(`${reason}: committed fee
   assert.deepEqual(draw(-1,false),[]);assert.deepEqual(draw(tacticImpactDuration(reason),false),[]);assert.ok(draw(400,false).length>0);
   assert.deepEqual(draw(100,true),draw(600,true));assert.equal(JSON.stringify({camp,event}),before);
   if(reason==='supply'){event.amount=0;assert.deepEqual(draw(200,false),[]);event.amount=-1;assert.deepEqual(draw(200,false),[]);}
+});
+
+
+test('rampart uses the existing warm ground arc and its own deadline while recruitment lasts longer',()=>{
+  const camp=createBattle('A01',{id:'window',ruleRevision:'1.8'}).camps[0]!;camp.rampartUntil=6000;camp.mobilizeUntil=12000;
+  const d=drawing();drawTacticWindow(d.ctx,{x:100,y:200},camp,3000,true);d.balanced();
+  const arcs=d.calls as [string,number[],Record<string,unknown>][];
+  const active=arcs.find(([op,,state])=>op==='arc'&&state.strokeStyle==='#BDA577')!;assert.ok(active);assert.equal(active[1][4],Math.PI/2);
+  assert.ok(!arcs.some(([,args])=>args.some(v=>typeof v==='number'&&!Number.isFinite(v))));
+  camp.feintUntil=5000;const suppressed=drawing();drawTacticWindow(suppressed.ctx,{x:100,y:200},camp,3000,true);suppressed.balanced();
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='stroke'&&state.strokeStyle==='#B98C55'));
+  camp.mobilizeUntil=0;camp.feintUntil=0;const expired=drawing();drawTacticWindow(expired.ctx,{x:100,y:200},camp,6000,false);assert.equal(expired.calls.length,0);
 });

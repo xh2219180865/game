@@ -46,7 +46,7 @@ test('arrow rain feedback displays actual capped casualties instead of its nomin
     const {s,v,draw,labels}=await harness(375,812);await s.startFormal();const b=s.match!.battle,target=b.camps.find(c=>c.id==='A01-N4')!;
     target.owner='E1';target.garrison=guard;target.nextShotAtMs=4800;draw();
     const r=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});assert.equal(r.ok,true);v.events(r.events);draw();
-    assert.ok(labels.includes(`箭雨 −${Math.min(6,guard)}`));assert.equal(target.garrison,Math.max(0,guard-6));
+    assert.ok(labels.includes(`-${Math.min(6,guard)}`));assert.equal(target.garrison,Math.max(0,guard-6));
   }
 });
 

@@ -16,7 +16,7 @@ export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Recor
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
-export interface TopologySpec { version: 1; template: TopologyTemplate; seed: number }
+export interface TopologySpec { version: 1 | 2 | 3; template: TopologyTemplate; seed: number }
 
 export interface CampSeed extends Point {
   id: string;
@@ -96,6 +96,8 @@ export interface BattleResult {
   atMs: number;
 }
 
+export interface BattlePace { version:1; durationMs:180000|240000 }
+
 export interface Battle {
   id: string;
   rulesetId: 'tc-v1';
@@ -103,6 +105,7 @@ export interface Battle {
   mapId: MapId;
   topology?: TopologySpec;
   ai?: AiPolicy;
+  pace?: BattlePace;
   gameMs: number;
   deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';

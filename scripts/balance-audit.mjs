@@ -5,11 +5,11 @@ import { PRESET_SEEDS } from '../src/core/topology.ts';
 // Paired current-version probes. No player-study or win-rate claim.
 const cases=[];
 for(const seed of [PRESET_SEEDS.radial,1,123])for(const player of ['idle','ai-every-5s'])for(const difficulty of ['legacy','beginner','normal']){
-  const b=createBattle('A01',{id:`audit:${seed}:${player}`,ruleRevision:'1.8',firstDragCompleted:true,topology:{version:1,template:'radial',seed},
-    ...(difficulty==='legacy'?{}:{ai:{version:1,difficulty}})});
+  const b=createBattle('A01',{id:`audit:${seed}:${player}`,ruleRevision:'1.8',firstDragCompleted:true,pace:{version:1,durationMs:180000},topology:{version:1,template:'radial',seed},
+    ...(difficulty==='legacy'?{}:{ai:{version:2,difficulty}})});
   const captures={E1:0,E2:0,E3:0},tiers=new Map(b.camps.map(c=>[c.id,c.tier]));
   let firstCapture=null,secondCapture=null,firstThirdUpgrade=null,firstOwnedThird=null,firstHundred=null,at60=null,at120=null;
-  for(let at=250;at<=240000&&b.status==='running';at+=250){
+  for(let at=250;at<=b.deadlineMs&&b.status==='running';at+=250){
     const events=advanceSimulation(b,at);
     for(const e of events){
       if(e.type==='upgrade'){const tier=(tiers.get(e.targetId)??1)+1;tiers.set(e.targetId,tier);if(e.faction!=='P'&&tier===3)firstThirdUpgrade??=e.atMs;}
@@ -27,4 +27,4 @@ for(const seed of [PRESET_SEEDS.radial,1,123])for(const player of ['idle','ai-ev
   }
   cases.push({seed,player,difficulty,firstCapture,secondCapture,firstOwnedThird,firstThirdUpgrade,firstHundred,at60,at120,ended:b.gameMs,rank:b.result?.playerRank,winner:b.result?.independentWinner});
 }
-console.log(JSON.stringify({ruleRevision:'1.8',limitations:'Three radial seeds; idle or public AI player every 5s. Same initial state and policy per comparison. Not human win rates, other map balance, or device testing.',cases},null,2));
+console.log(JSON.stringify({ruleRevision:'1.8',pace:{version:1,durationMs:180000},aiVersion:2,limitations:'Three radial seeds; idle or public AI player every 5s. Same initial state and policy per comparison. Not human win rates, other map balance, or device testing.',cases},null,2));

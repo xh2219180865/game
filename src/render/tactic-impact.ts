@@ -59,11 +59,11 @@ export function drawTacticImpact(c:CanvasRenderingContext2D,p:Point,camp:Camp,ev
 
 /** Remaining windows are tied to actual deadlines. Suppression takes precedence over recruitment. */
 export function drawTacticWindow(c:CanvasRenderingContext2D,p:Point,camp:Camp,clock:number,reduced:boolean):void{
-  const burning=camp.feintUntil>clock,until=burning?camp.feintUntil:Math.max(camp.mobilizeUntil,camp.rampartUntil??0);
+  const burning=camp.feintUntil>clock,until=burning?camp.feintUntil:(camp.rampartUntil??0)>clock?camp.rampartUntil!:camp.mobilizeUntil;
   if(until<=clock)return;
   const left=Math.min(1,(until-clock)/6000);c.save();c.translate(p.x,p.y+12);c.scale(1,.48);
   c.strokeStyle='#211B1466';c.lineWidth=5;c.beginPath();c.arc(0,0,35,0,Math.PI*2);c.stroke();
-  c.strokeStyle=burning?'#F09B4D':'#E5C57D';c.lineWidth=3;c.beginPath();c.arc(0,0,35,-Math.PI/2,-Math.PI/2+Math.PI*2*left);c.stroke();
-  if(!reduced){c.globalAlpha*=.25+.15*Math.sin(clock/180);c.lineWidth=7;c.stroke();}
+  c.strokeStyle=burning?'#B98C55':'#BDA577';c.lineWidth=1.5;c.beginPath();c.arc(0,0,35,-Math.PI/2,-Math.PI/2+Math.PI*2*left);c.stroke();
+  if(!reduced){c.globalAlpha*=.12+.06*Math.sin(clock/240);c.lineWidth=3;c.stroke();}
   c.restore();
 }

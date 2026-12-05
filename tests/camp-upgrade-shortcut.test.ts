@@ -13,7 +13,7 @@ async function harness(width=375,height=812){
     if(k in t)return t[String(k)];
     if(k==='measureText')return (s:string)=>({width:s.length*7});
     if(k==='fillText')return (s:string)=>texts.push(s);
-    if(k==='createLinearGradient')return ()=>({addColorStop(){}});
+    if(k==='createLinearGradient'||k==='createRadialGradient')return ()=>({addColorStop(){}});
     return ()=>{};
   },set(t,k,v){t[String(k)]=v;return true;}}) as CanvasRenderingContext2D;
   let view:GameView;
@@ -47,15 +47,16 @@ for(const [width,height]of [[320,568],[375,812],[430,932]])test(`upgrade shortcu
   const h=await harness(width,height),b=h.session.match!.battle,c=h.camp();c.garrison=29;h.draw();assert.equal(h.shortcuts().length,0);
   c.garrison=30;h.draw();assert.equal(h.shortcuts().length,1);assert.ok(!h.texts.some(t=>['I','II','III'].includes(t)));
   const r=h.shortcuts()[0]!,point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(c);
-  assert.equal(r.w,44);assert.equal(r.h,51);
+  assert.equal(r.w,44);assert.equal(r.h,31);
   const plaque=(h.view as unknown as {campBadge(c:typeof c):{x:number;y:number;width:number}}).campBadge(c);
   const visual=(h.view as unknown as {campVisual(c:typeof c):{top:number;roof:number}}).campVisual(c);
-  const gap=visual.roof-plaque.y-14;assert.ok(gap>=4-1e-8&&gap<=8+1e-8,'compact shield stays 4–8 px above the painted ridge');
-  assert.equal(r.x+r.w/2,plaque.x);assert.equal(r.y+35,plaque.y);
+  assert.equal(plaque.y,point.y+18,'badge sits in front of the gate, below the roof');
+  assert.ok(plaque.y-14>visual.roof,'the roof silhouette remains clear');
+  assert.equal(r.x+r.w/2,plaque.x);assert.equal(r.y+15,plaque.y);
   assert.equal((h.view as unknown as {campAt(x:number,y:number):typeof c}).campAt(plaque.x,plaque.y)?.id,c.id,'the floating number remains a camp target');
-  assert.ok(r.y+r.h<point.y,'the camp centre remains a normal query and drag target');assert.ok(r.y>=68);
+  assert.ok(r.y>point.y,'the building centre remains a normal query and drag target');assert.ok(r.y>=68);
   const before=JSON.stringify(h.session.profile),saved=[...h.data];h.view.draw(800);assert.equal(JSON.stringify(h.session.profile),before);assert.deepEqual([...h.data],saved);
-  h.tap(r.id);await idle(h.session);h.draw();assert.equal(h.camp().tier,2);assert.equal(h.camp().garrison,20);assert.equal(h.shortcuts().length,0);assert.ok(h.texts.includes('已升至二级'));
+  h.tap(r.id);await idle(h.session);h.draw();assert.equal(h.camp().tier,2);assert.equal(h.camp().garrison,20);assert.equal(h.shortcuts().length,0);assert.ok(!h.texts.includes('已升至二级'));
   h.camp().garrison=70;h.draw();assert.equal(h.shortcuts().length,1);h.tap(h.shortcuts()[0]!.id);await idle(h.session);h.draw();assert.equal(h.camp().tier,3);assert.equal(h.camp().garrison,45);assert.equal(h.shortcuts().length,0);
 });
 
@@ -63,7 +64,7 @@ for(const finalOnly of [false,true])test(`upgrade eave can dispatch without upgr
   const h=await harness(),c=h.camp();c.garrison=30;h.draw();
   const r=h.shortcuts()[0]!,target=h.session.match!.battle.camps.find(c=>c.id==='A01-N2')!;
   const point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(target);
-  h.view.down(9,r.x+r.w/2,r.y+35);
+  h.view.down(9,r.x+r.w/2,r.y+15);
   if(!finalOnly){h.view.move(9,point.x,point.y);h.draw();assert.equal(h.shortcuts().length,0);}
   h.view.up(9,point.x,point.y);await idle(h.session);h.draw();
   assert.equal(h.camp().tier,1);assert.equal(h.camp().garrison,15);
@@ -82,10 +83,10 @@ for(const move of [false,true])test(`friendly eave accepts dispatch through stal
   const h=await harness(),c=h.camp(),target=h.session.match!.battle.camps.find(c=>c.id==='A01-N2')!;
   c.garrison=30;target.owner='P';target.garrison=30;h.draw();
   const source=h.shortcuts().find(r=>r.id===`upgrade-camp-${c.id}`)!,dest=h.shortcuts().find(r=>r.id===`upgrade-camp-${target.id}`)!;
-  h.view.down(8,source.x+source.w/2,source.y+32);
-  if(move)h.view.move(8,dest.x+dest.w/2,dest.y+32);
+  h.view.down(8,source.x+source.w/2,source.y+15);
+  if(move)h.view.move(8,dest.x+dest.w/2,dest.y+15);
   // No draw between down and up: native input may arrive within the same frame.
-  h.view.up(8,dest.x+dest.w/2,dest.y+32);await idle(h.session);
+  h.view.up(8,dest.x+dest.w/2,dest.y+15);await idle(h.session);
   assert.equal(h.camp().tier,1);assert.equal(h.camp().garrison,15);
   assert.equal(h.session.match!.battle.armies.length,1);assert.equal(h.session.match!.battle.armies[0]!.targetId,target.id);
   const receiver=h.session.match!.battle.camps.find(c=>c.id===target.id)!;assert.equal(receiver.tier,1);assert.equal(receiver.garrison,30);
@@ -116,7 +117,7 @@ test('upgrade shortcut: camp drag, card targeting and first-dispatch gate hide s
 
 test('holding the eave seal does not replace strategies with a dispatch preview before dragging',async()=>{
   const h=await harness();h.camp().garrison=30;h.draw();const r=h.shortcuts()[0]!;
-  h.view.down(1,r.x+r.w/2,r.y+35);h.draw();
+  h.view.down(1,r.x+r.w/2,r.y+15);h.draw();
   assert.ok(!h.texts.some(t=>t.startsWith('派 ')));assert.ok(h.view.regions.some(r=>r.id==='card-supply'));
   h.view.cancel(1);h.draw();assert.equal(h.camp().garrison,30);assert.equal(h.camp().tier,1);
 });

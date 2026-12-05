@@ -6,7 +6,7 @@ import { flag } from './art.ts';
 export function marchFormation(from:Point,head:Point,angle:number,count:number,crowded=false,corridors:readonly {x:number;y:number;radius:number}[]=[]):{point:Point;scale:number}[]{
   if(![from.x,from.y,head.x,head.y,angle,count].every(Number.isFinite)||!Number.isSafeInteger(count)||count<=0)return [];
   const travel=Math.hypot(head.x-from.x,head.y-from.y),ux=Math.cos(angle),uy=Math.sin(angle);
-  const people=crowded?1:Math.min(7,count<5?1:count<10?3:count<25?5:7);
+  const people=crowded?1:Math.min(7,count<5?1:count<15?3:count<45?5:7);
   const result=[{point:{...head},scale:crowded?1:1.35}];
   for(let i=1;i<people;i++){
     const row=people===3?1:Math.floor((i-1)/3)+1;let back=row*22;
@@ -62,13 +62,37 @@ export function captureScale(age:number,reduced=false):number{
   return 1;
 }
 
-export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owner:FactionId|null,clock:number,reduced:boolean):void{
-  if(![p.x,p.y,clock,tier].every(Number.isFinite)||![1,2,3].includes(tier))return;
-  const radius=24+tier*5,color=factionColor(owner);
-  c.save();c.translate(p.x,p.y+12);c.scale(1,.38);c.setLineDash([]);
-  c.fillStyle='#30271E';c.globalAlpha*=.12;c.beginPath();c.ellipse(4,4,radius+3,radius*.8,0,0,Math.PI*2);c.fill();
-  c.strokeStyle=color;c.globalAlpha*=1.6;c.lineWidth=2;
-  c.beginPath();c.arc(0,0,radius,.3,1.2);c.stroke();c.restore();
+const GROUND_PIGMENTS={P:'#954B3F',E:'#44647F',E1:'#44647F',E2:'#39654B',E3:'#73516F',target:'#C1A16A'} as const;
+const groundGradients=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();
+/** Unit-space pigments are reused across positions, tiers and frames; no offscreen canvases. */
+function groundPigment(c:CanvasRenderingContext2D,key:keyof typeof GROUND_PIGMENTS):CanvasGradient{
+  let cache=groundGradients.get(c);if(!cache){cache=new Map();groundGradients.set(c,cache);}
+  let gradient=cache.get(key);if(!gradient){
+    gradient=c.createRadialGradient(0,0,0,0,0,1);
+    const color=GROUND_PIGMENTS[key];gradient.addColorStop(0,color+'59');gradient.addColorStop(.48,color+'45');gradient.addColorStop(1,color+'00');
+    cache.set(key,gradient);
+  }
+  return gradient;
+}
+export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owner:FactionId|null,clock:number,reduced:boolean,scale=1):void{
+  if(![p.x,p.y,clock,tier,scale].every(Number.isFinite)||![1,2,3].includes(tier)||scale<=0)return;
+  c.save();c.translate(p.x,p.y+12);
+  if(owner){
+    const radius=(62+tier*5)*scale;c.scale(radius,radius*.5);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);
+  }else{
+    c.fillStyle='#30271E';c.globalAlpha*=.10;c.beginPath();c.ellipse(0,0,30*scale,12*scale,0,0,Math.PI*2);c.fill();
+  }
+  c.restore();
+}
+
+/** Legal strategy targets breathe in warm gold; pause and reduced motion remain deterministic. */
+export function drawStrategyTarget(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,scale=1):void{
+  if(![p.x,p.y,clock,scale].every(Number.isFinite)||scale<=0)return;
+  const pulse=reduced?.5:(1+Math.sin(clock*Math.PI/1200))/2,radius=(65+pulse*3)*scale;
+  c.save();c.translate(p.x,p.y+12);c.scale(radius,radius*.5);
+  c.globalAlpha*=.7+pulse*.3;c.fillStyle=groundPigment(c,'target');c.fillRect(-1,-1,2,2);
+  c.strokeStyle='#BDA577';c.globalAlpha*=.65;c.lineWidth=1/radius;c.setLineDash([]);
+  c.beginPath();c.arc(0,0,.82,0,Math.PI*2);c.stroke();c.restore();
 }
 
 export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
@@ -103,24 +127,31 @@ export function drawTacticalRoute(c:CanvasRenderingContext2D,from:Point,to:Point
   c.restore();
 }
 
-type Gain={amount:number;at:number;owner:FactionId|null};
+type Receipt={amount:number;at:number;owner:FactionId|null;kind:'gain'|'loss'|'upgrade';slot:number};
+/** Actual committed changes only; two local receipts per city, never routine production. */
 export class TroopGains {
-  private gains=new Map<string,Gain>();
+  private gains=new Map<string,Receipt[]>();
   reset():void{this.gains.clear();}
   consume(event:BattleEvent,owner:FactionId|null,clock:number):void{
     if(!event.targetId||!Number.isFinite(clock))return;
     if(event.type==='capture'){this.gains.delete(event.targetId);return;}
-    // Routine growth is already visible in the authoritative badge. Reserve floating gains for orders/reinforcements.
-    if(event.type!=='garrison-change'&&!(event.type==='card'&&event.reason==='supply'))return;
-    const amount=event.amount??0;if(!Number.isSafeInteger(amount)||amount<=0)return;
-    const old=this.gains.get(event.targetId),merge=old&&old.owner===owner&&clock-old.at>=0&&clock-old.at<350;
-    const total=amount+(merge?old.amount:0);if(!Number.isSafeInteger(total))return;
-    this.gains.set(event.targetId,{amount:total,at:merge?old.at:clock,owner});
+    let amount=event.amount??0,kind:Receipt['kind'];
+    if(!Number.isSafeInteger(amount)||!amount)return;
+    if(event.type==='garrison-change')kind=amount>0?'gain':'loss';
+    else if(event.type==='garrison-loss'||event.type==='upgrade'){if(amount<0)return;amount=-amount;kind=event.type==='upgrade'?'upgrade':'loss';}
+    else if(event.type==='card'&&event.reason==='supply'&&amount>0)kind='gain';
+    else return;
+    const list=this.gains.get(event.targetId)??[];
+    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700)list.splice(i,1);
+    const old=list.find(f=>f.kind===kind&&clock-f.at<400);
+    if(old){if(Number.isSafeInteger(old.amount+amount))old.amount+=amount;}
+    else {if(list.length===2)list.shift();list.push({amount,at:clock,owner,kind,slot:list.some(f=>f.slot===0)?1:0});}
+    this.gains.set(event.targetId,list);
     if(this.gains.size>32)this.gains.delete(this.gains.keys().next().value!);
   }
-  frame(id:string,owner:FactionId|null,clock:number):{amount:number;rise:number;alpha:number}|null{
-    const gain=this.gains.get(id);if(!gain)return null;const age=clock-gain.at;
-    if(gain.owner!==owner||age<0||age>=700){this.gains.delete(id);return null;}
-    return {amount:gain.amount,rise:age/700*18,alpha:1-age/700};
+  frames(id:string,owner:FactionId|null,clock:number):readonly Receipt[]{
+    const list=this.gains.get(id);if(!list)return [];
+    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700)list.splice(i,1);
+    if(!list.length)this.gains.delete(id);return list;
   }
 }

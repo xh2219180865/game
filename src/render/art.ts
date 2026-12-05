@@ -193,8 +193,8 @@ export function cardAccent(ctx:CanvasRenderingContext2D,x:number,y:number,id:Act
   ctx.restore();
 }
 
-/** One enamel-and-metal insignia owns the count, tier crown and ready arrow. */
-export const CAMP_COUNT_FONT='900 12px "Source Han Sans SC", "PingFang SC", sans-serif';
+/** One enamel-and-metal insignia owns the count, engraved tier edge and ready arrow. */
+export const CAMP_COUNT_FONT='900 14px "Source Han Sans SC", "PingFang SC", sans-serif';
 export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number):number{
   ctx.save();ctx.font=CAMP_COUNT_FONT;const width=Math.max(28,Math.ceil(ctx.measureText(String(value)).width)+12);ctx.restore();return width;
 }
@@ -205,6 +205,7 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
   if(![x,y,value,clock].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0)return;
   ctx.save();ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.setLineDash([]);
   const text=String(value),width=campPennantWidth(ctx,value),left=x-width/2,{enamel,metal}=campBadgeMaterial(id);
+  const edge=tier===3?'#AF915B':tier===2?'#BFA16B':'#8D795B';
   const ready=upgradeReady&&id==='P'&&(tier===1||tier===2),pulse=reduced?.5:(Math.sin(clock*.005)+1)/2;
   const shield=()=>{ctx.beginPath();ctx.moveTo(left+4,y-10);ctx.quadraticCurveTo(x,y-14,left+width-4,y-10);ctx.lineTo(left+width,y-7);ctx.lineTo(left+width,y+6);ctx.quadraticCurveTo(left+width,y+10,x,y+14);ctx.quadraticCurveTo(left,y+10,left,y+6);ctx.lineTo(left,y-7);ctx.closePath();};
   ctx.lineJoin='round';
@@ -213,7 +214,8 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
     for(const [lineWidth,alpha]of [[7,.05],[4,.10],[2,.18]]){ctx.lineWidth=lineWidth!;ctx.globalAlpha=opacity*(.6+pulse*.7)*alpha!;shield();ctx.stroke();}
     ctx.restore();
   }
-  shield();ctx.fillStyle=enamel;ctx.fill();ctx.strokeStyle=selected?'#FFF0BF':metal;ctx.lineWidth=1.2;ctx.stroke();
+  shield();ctx.fillStyle=enamel;ctx.fill();ctx.strokeStyle=ready?'#E5BF75':selected?'#DCC79C':edge;ctx.lineWidth=ready?1.6:1.2;ctx.stroke();
+  if(tier===3){ctx.save();ctx.translate(x,y);ctx.scale((width-5)/width,.82);ctx.translate(-x,-y);shield();ctx.strokeStyle='#79613E';ctx.lineWidth=.7;ctx.stroke();ctx.restore();}
   if(full){
     ctx.save();ctx.globalAlpha*=.25+pulse*.25;ctx.shadowColor='#FFD700';ctx.shadowBlur=6;
     ctx.strokeStyle='#FFD700';ctx.lineWidth=1;shield();ctx.stroke();ctx.restore();
@@ -222,12 +224,6 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
   ctx.strokeStyle=metal;ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(left+4,y-7);ctx.quadraticCurveTo(x,y-10,left+width-4,y-7);ctx.stroke();
   ctx.strokeStyle=factionColor(id);ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(left+4,y+7);ctx.lineTo(x,y+11);ctx.lineTo(left+width-4,y+7);ctx.stroke();
   ctx.lineWidth=2.5;ctx.strokeStyle='#241B19';ctx.strokeText(text,x,y+.5);ctx.fillStyle='#FFFFFF';ctx.fillText(text,x,y+.5);
-  if(tier===1||tier===2||tier===3)for(let i=0;i<3;i++){
-    const px=x+(i-1)*8;
-    ctx.fillStyle='#211D19';ctx.fillRect(px-3.5,y-16,7,5);
-    ctx.strokeStyle=i<tier?'#FFE4A3':'#857764';ctx.lineWidth=.8;ctx.strokeRect(px-3.5,y-16,7,5);
-    if(i<tier){ctx.fillStyle='#FFE4A3';ctx.fillRect(px-2.5,y-15,5,3);}
-  }
   if(ready){
     const ay=y-25-(reduced?0:pulse*3);ctx.save();
     ctx.shadowColor='#FFD478';ctx.shadowBlur=reduced?0:3+pulse*5;ctx.globalAlpha*=reduced?1:.8+pulse*.2;

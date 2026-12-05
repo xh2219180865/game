@@ -27,12 +27,13 @@ export function incomingSummary(b:Battle,target:Camp):{faction:Army['faction'];c
 export function resultExplanation(r:BattleResult):string {
   if(r.reason==='eliminated')return '最后一城失守，在途部队随之撤离；出征时也要留意末城来敌。';
   if(r.reason==='last-camp')return '只剩一方持有营地，本局结束。';
+  const duration=r.atMs===180000?'三分钟':'四分钟';
   const player=r.stats.find(s=>s.faction==='P');
   const leader=[...r.stats].filter(s=>s.rank!==null).sort((a,z)=>a.rank!-z.rank!)[0];
   if(player&&leader&&r.playerRank>1)return player.camps<leader.camps
-    ?`四分钟截止：你有 ${player.camps} 城，领先方 ${leader.camps} 城；城数优先于兵力。`
-    :`四分钟截止：城数相同，你有 ${player.troops} 兵，领先方 ${leader.troops} 兵；含有效在途兵力。`;
-  return '四分钟截止：城数优先，同城数比较驻军与有效在途兵力。';
+    ?`${duration}截止：你有 ${player.camps} 城，领先方 ${leader.camps} 城；城数优先于兵力。`
+    :`${duration}截止：城数相同，你有 ${player.troops} 兵，领先方 ${leader.troops} 兵；含有效在途兵力。`;
+  return `${duration}截止：城数优先，同城数比较驻军与有效在途兵力。`;
 }
 
 export interface DispatchPreview {
@@ -115,7 +116,8 @@ export interface Rect {x:number;y:number;w:number;h:number}
 export function battleAccentCost(e:BattleEvent):number{
   if(e.type==='tower-shot'&&e.ability==='stone'||e.type==='card'&&(e.reason==='barrage'||e.reason==='rampart'))return 7;
   if(e.type==='tower-shot'&&e.ability==='fire')return 5;
-  return e.type==='capture'?5:e.type==='dispatch'||e.type==='arrival'&&e.reason==='enemy'?2:['volley','card'].includes(e.type)?3:1;
+  if(e.type==='tower-shot'&&e.ability==='tower')return 3;
+  return e.type==='capture'?11:e.type==='arrival'&&e.reason==='enemy'?8:e.type==='dispatch'?2:['volley','card'].includes(e.type)?3:1;
 }
 /** One transient accent per destination; the limit is decorative, never a rule cap. */
 export function selectBattleAccents(events:BattleEvent[]):Set<number>{

@@ -8,7 +8,7 @@ test('H11 H16: one transient accent per camp favors capture, with a bounded deco
   const events=[{id:1,atMs:0,type:'card' as const,targetId:'camp'},{id:2,atMs:0,type:'upgrade' as const,targetId:'camp'},{id:3,atMs:0,type:'capture' as const,targetId:'camp'},
     ...Array.from({length:100},(_,i)=>({id:i+4,atMs:0,type:'volley' as const,targetId:`target-${i}`}))];
   const before=JSON.stringify(events),selected=selectBattleAccents(events);assert.ok(selected.has(3));assert.ok(!selected.has(1)&&!selected.has(2));
-  const cost=events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+(['volley','card','capture'].includes(e.type)?3:1),0);assert.ok(cost<=80);assert.equal(JSON.stringify(events),before);
+  const cost=events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+(e.type==='capture'?11:['volley','card'].includes(e.type)?3:1),0);assert.ok(cost<=80);assert.equal(JSON.stringify(events),before);
   const cards=Array.from({length:100},(_,i)=>({id:i+1,atMs:0,type:'card' as const,targetId:`card-${i}`,reason:'supply'}));
   assert.equal(selectBattleAccents(cards).size,26,'three decorative figures per supply stay within the 80-particle budget');
 });
@@ -18,14 +18,14 @@ test('F02 H16: two departure dust particles consume the eighty-particle budget a
   const before=structuredClone(events);assert.equal(selectBattleAccents(events).size,40);
   const capture={id:101,atMs:0,type:'capture' as const,targetId:'source-99',faction:'E1' as const};
   const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(capture.id));assert.ok(!selected.has(100));
-  assert.ok([...selected].reduce((cost,id)=>cost+(id===101?3:2),0)<=80);assert.deepEqual(events,before);
+  assert.ok([...selected].reduce((cost,id)=>cost+(id===101?11:2),0)<=80);assert.deepEqual(events,before);
 });
 
-test('F05 H16: enemy arrival dust shares the eighty-particle budget and yields to capture',()=>{
+test('F05 H16: enemy arrival sparks and dust shares the eighty-particle budget and yields to capture',()=>{
   const events=Array.from({length:100},(_,i)=>({id:i+1,atMs:0,type:'arrival' as const,targetId:`camp-${i}`,reason:'enemy'}));
-  assert.equal(selectBattleAccents(events).size,40);
+  assert.equal(selectBattleAccents(events).size,10);
   const capture={id:101,atMs:0,type:'capture' as const,targetId:'camp-99'};
-  const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(101)&&!selected.has(100));assert.ok([...selected].reduce((n,id)=>n+(id===101?3:2),0)<=80);
+  const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(101)&&!selected.has(100));assert.ok([...selected].reduce((n,id)=>n+(id===101?11:8),0)<=80);
 });
 
 test('U11 H15: last-camp alerts track new threats, rate-limit and do not replay restored warnings',()=>{

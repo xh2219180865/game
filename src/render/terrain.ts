@@ -16,7 +16,7 @@ function oval(ctx:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:number
 }
 
 /** Draw beneath battle routes and camps, in the caller's local battlefield rectangle. */
-export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:number,camps:readonly CampCenter[],mapId:string,routes:readonly SceneryRoute[]=[]):boolean{
+export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:number,camps:readonly CampCenter[],mapId:string,routes:readonly SceneryRoute[]=[],subdued=false):boolean{
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return false;
   const centers=camps.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
   let seed=0;for(let i=0;i<mapId.length;i++)seed=(seed*31+mapId.charCodeAt(i))>>>0;
@@ -31,6 +31,7 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
   const painted=drawArt(ctx,artwork,0,0,width,height,'cover');ctx.restore();
   if(painted){
     // Every climate now has its own painted framing; procedural scenery is only a missing-image fallback.
+    if(subdued){ctx.fillStyle='rgba(0,0,0,0.15)';ctx.fillRect(0,0,width,height);}
     ctx.restore();return true;
   }
   // Broad, quiet colour planes leave the battle readable without suggesting impassable terrain.
@@ -57,5 +58,6 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
     oval(ctx,p.x+24*scale,p.y+21*scale,4*scale,1.5*scale,'#A8AA9D');
   }
   drawBattlefieldScenery(ctx,width,height,centers,mapId,routes);
+  if(subdued){ctx.fillStyle='rgba(0,0,0,0.15)';ctx.fillRect(0,0,width,height);}
   ctx.restore();return false;
 }
