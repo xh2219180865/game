@@ -107,6 +107,7 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
   for(let i=0;i<(hastened?2:1);i++){const x=8+i*6;ctx.moveTo(x,-4);ctx.lineTo(x+5,0);ctx.lineTo(x,4);}ctx.stroke();
   ctx.strokeStyle=factionColor(faction);ctx.lineWidth=1.5;ctx.stroke();}
   if(!reduced&&!crowded){
+    if(hastened){ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;for(let i=0;i<3;i++){const t=((clock/430+i/3)%1+1)%1;ctx.globalAlpha*=.65;ctx.beginPath();ctx.moveTo(-10-t*18,(i-1)*5);ctx.lineTo(-29-t*23,(i-1)*5);ctx.stroke();}ctx.restore();}
     ctx.fillStyle='#C6AF84';
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
@@ -185,15 +186,12 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
 }
 
 export function shotAccent(ctx:CanvasRenderingContext2D,from:Point,to:Point,faction:FactionId|null,age:number,volley:boolean,reduced:boolean,crowded:boolean):void {
-  if(age<0||age>=300)return;
-  const t=reduced?.82:Math.min(1,age/240),length=Math.hypot(to.x-from.x,to.y-from.y)||1;
-  const tail=Math.max(0,t-Math.min(24/length,.45)),dx=(to.x-from.x)/length,dy=(to.y-from.y)/length;
-  ctx.save();ctx.globalAlpha*=reduced?1:Math.min(1,(300-age)/60);
-  for(let i=0;i<(volley&&!crowded?3:1);i++){
-    const offset=volley?(i-1)*4:0,arc=reduced?0:Math.sin(t*Math.PI)*(volley?8:4);
-    const start={x:from.x+(to.x-from.x)*tail-dy*offset,y:from.y+(to.y-from.y)*tail+dx*offset-arc};
-    const end={x:from.x+(to.x-from.x)*t-dy*offset,y:from.y+(to.y-from.y)*t+dx*offset-arc};
-    arrow(ctx,start,end,'#FFF1CD',3.5);arrow(ctx,start,end,factionColor(faction),1.7);
-  }
-  ctx.restore();
+  if(![from.x,from.y,to.x,to.y,age].every(Number.isFinite)||age<0||age>=300)return;
+  const t=reduced?.8:Math.min(1,age/240),dx=to.x-from.x,dy=to.y-from.y;
+  ctx.save();ctx.globalAlpha*=reduced?.7:Math.min(1,(300-age)/60);ctx.strokeStyle='#e6c47b';ctx.lineCap='round';
+  for(let i=0;i<(volley&&!crowded?5:1);i++){
+    const offset=volley?(i-2)*3:0,lift=volley?28:5;
+    ctx.save();ctx.globalAlpha*=.2;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.quadraticCurveTo((from.x+to.x)/2,(from.y+to.y)/2-lift*2+offset,to.x+offset,to.y);ctx.stroke();ctx.restore();
+    const tail=Math.max(0,t-Math.min(.12,18/(Math.hypot(dx,dy)+90)));ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(from.x+dx*tail+offset*tail,from.y+dy*tail-lift*Math.sin(tail*Math.PI));ctx.lineTo(from.x+dx*t+offset*t,from.y+dy*t-lift*Math.sin(t*Math.PI));ctx.stroke();
+  }ctx.restore();
 }

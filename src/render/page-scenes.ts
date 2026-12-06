@@ -27,23 +27,12 @@ export function fieldPaper(c:CanvasRenderingContext2D,x:number,y:number,w:number
 
 export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,top:number,bottom:number,kind:'map'|'orders'|'records'):void{
   c.fillStyle='#2D2118';c.fillRect(0,0,w,h);drawArt(c,'war-table',0,0,w,h,'stretch');
-  if(kind==='orders'||kind==='records'){
-    c.fillStyle='#20140DCE';c.fillRect(0,0,w,h);
-    // The orders sit on an uncovered timber desk; no full-page paper panel.
-    c.strokeStyle='#A47C4320';c.lineWidth=1;
-    for(let i=1;i<6;i++){c.beginPath();c.moveTo(w*i/6,0);c.lineTo(w*i/6-8,h);c.stroke();}
-  }else{
-    c.fillStyle='#20140D45';c.fillRect(0,0,w,h);
-    fieldPaper(c,14,top+62,w-28,h-top-bottom-(kind==='map'?146:80));
-
-  }
+  c.fillStyle='rgba(16, 12, 8, 0.55)';c.fillRect(0,0,w,h);
 }
 
 export function drawNoticeScene(c:CanvasRenderingContext2D,w:number,h:number,top:number,bottom:number):void{
   c.fillStyle='#292017';c.fillRect(0,0,w,h);drawArt(c,'order-archive',0,0,w,h,'stretch');
-  c.fillStyle='#18120C6B';c.fillRect(0,0,w,h);
-  fieldPaper(c,15,top+66,w-30,h-top-bottom-88);
-  for(const x of [25,w-25]){c.fillStyle='#58412B';c.beginPath();c.arc(x,top+74,3,0,Math.PI*2);c.fill();}
+  c.fillStyle='rgba(16, 12, 8, 0.55)';c.fillRect(0,0,w,h);
 }
 
 export function meritRuler(c:CanvasRenderingContext2D,x:number,y:number,w:number,progress:number):void{

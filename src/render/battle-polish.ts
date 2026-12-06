@@ -47,14 +47,14 @@ export function drawThreatRing(c:CanvasRenderingContext2D,p:Point,clock:number,r
 export function drawCaptureStandard(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
   if(![p.x,p.y,age].every(Number.isFinite)||age<0||age>=1600)return;
   c.save();c.globalAlpha*=reduced?1:Math.min(1,(1600-age)/350);
-  const lift=reduced?0:Math.max(0,1-age/260)*12;
+  const lift=reduced?0:Math.sin(Math.min(1,age/480)*Math.PI)*16;
   flag(c,p.x+27,p.y+8-lift,owner==='P'?14:10,owner);c.restore();
 }
 
 /** Cosmetic time is always game time: pause freezes it and restore discards transients. */
 export function captureScale(age:number,reduced=false):number{
-  if(reduced||!Number.isFinite(age)||age<0||age>=420)return 1;
-  const keys=[[0,1],[120,1.2],[260,.95],[420,1]] as const;
+  if(reduced||!Number.isFinite(age)||age<0||age>=200)return 1;
+  const keys=[[0,1],[60,1.07],[130,.97],[200,1]] as const;
   for(let i=1;i<keys.length;i++){
     const [end,to]=keys[i]!,[start,from]=keys[i-1]!;
     if(age<=end){const t=(age-start)/(end-start),ease=t*t*(3-2*t);return from+(to-from)*ease;}
@@ -62,7 +62,7 @@ export function captureScale(age:number,reduced=false):number{
   return 1;
 }
 
-const GROUND_PIGMENTS={P:'#954B3F',E:'#44647F',E1:'#44647F',E2:'#39654B',E3:'#73516F',target:'#C1A16A'} as const;
+const GROUND_PIGMENTS={P:'#D93829',E:'#2463D4',E1:'#2463D4',E2:'#36A85B',E3:'#E9B936',target:'#C1A16A'} as const;
 const groundGradients=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();
 /** Unit-space pigments are reused across positions, tiers and frames; no offscreen canvases. */
 function groundPigment(c:CanvasRenderingContext2D,key:keyof typeof GROUND_PIGMENTS):CanvasGradient{
@@ -78,7 +78,12 @@ export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owne
   if(![p.x,p.y,clock,tier,scale].every(Number.isFinite)||![1,2,3].includes(tier)||scale<=0)return;
   c.save();c.translate(p.x,p.y+12);
   if(owner){
-    const radius=(62+tier*5)*scale;c.scale(radius,radius*.5);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);
+    const radius=(62+tier*5)*scale;
+    c.save();c.scale(radius,radius*.5);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
+    // Static double rim reads against both light roads and dark terrain, without animation cost.
+    c.setLineDash([]);c.beginPath();c.ellipse(0,0,(33+tier*2)*scale,(13+tier)*scale,0,0,Math.PI*2);
+    c.strokeStyle='#171C24';c.lineWidth=4;c.stroke();
+    c.strokeStyle=factionColor(owner);c.lineWidth=2;c.stroke();
   }else{
     c.fillStyle='#30271E';c.globalAlpha*=.10;c.beginPath();c.ellipse(0,0,30*scale,12*scale,0,0,Math.PI*2);c.fill();
   }

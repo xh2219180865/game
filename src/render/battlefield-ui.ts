@@ -5,7 +5,7 @@ import { drawMobileIcon } from './mobile-icons.ts';
 
 /** Keep the board and its input anchors fixed; tall screens lend unused lower ground to the orders. */
 export function fieldOrderLift(height:number,top:number,bottom:number):number{
-  return Math.max(0,Math.min(38,(height-top-bottom-540)*.2));
+  return Math.max(0,Math.min(12,(height-top-bottom-540)*.2));
 }
 
 /** Ink, timber and cloth replace boxed dashboard controls. All text is live battle data. */
@@ -31,7 +31,7 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
     c.fillStyle=factionColor(id);c.fillRect(offset,top+43,span,5);offset+=span;
   }
   // Fixed legend slots keep eliminated factions readable even when their bar vanishes.
-  const slot=(w-24)/4,labels=['我','蓝','绿','紫'];
+  const slot=(w-24)/4,labels=['我','蓝','绿','黄'];
   for(const [i,id]of (['P','E1','E2','E3'] as const).entries()){
     const count=stats.filter(s=>s.faction===id||(id==='E1'&&s.faction==='E')).reduce((n,s)=>n+s.camps,0);
     const x=w/2+(i-1.5)*slot;
@@ -46,7 +46,7 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
   if(ending){
     const sorted=[...stats].sort((a,b)=>b.camps-a.camps||(b.troops??0)-(a.troops??0)),first=sorted[0];
     const tied=first?sorted.filter(s=>s.camps===first.camps&&(s.troops??0)===(first.troops??0)):[];
-    const names:Record<string,string>={P:'我方',E:'蓝方',E1:'蓝方',E2:'绿方',E3:'紫方'};
+    const names:Record<string,string>={P:'我方',E:'蓝方',E1:'蓝方',E2:'绿方',E3:'黄方'};
     c.fillStyle='#302416E8';c.fillRect(55,top+4,w-110,12);c.fillStyle='#FFE09A';c.font='600 10px sans-serif';c.textAlign='center';
     c.fillText(tied.length>1?'当前并列领先':first?`当前领先：${names[first.faction]}`:'城多者胜',w/2,top+10);
   }

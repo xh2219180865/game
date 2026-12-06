@@ -20,3 +20,11 @@ test('wechat input cancel, failure and unsupported versions are safe',async()=>{
 test('untrusted launch shapes are ignored and clipboard text includes the full code',()=>{
   for(const q of [null,undefined,[],3,'campaign=x',{}, {campaign:{bad:true}}])assert.equal(launchCampaign(q),null);assert.equal(launchCampaign({campaign:'code'}),'code');assert.equal(shareText({title:'a'}),'a');
 });
+
+test('menu forwarding evaluates current campaign at invocation, optional malformed capabilities are safe',async()=>{
+ let listener:(()=>{title:string;query:string})|undefined,title='战前',code='one';const menus:unknown[]=[];
+ const p=wechatSharing({onShareAppMessage:cb=>{listener=cb;},showShareMenu:o=>menus.push(o)},()=>({title,code}));
+ assert.deepEqual(listener!(),{title:'战前',query:'campaign=one'});title='战报';code='two&x';assert.deepEqual(listener!(),{title:'战报',query:'campaign=two%26x'});assert.equal(menus.length,1);
+ await assert.rejects(()=>p.share({title:'missing'}));
+ assert.doesNotThrow(()=>wechatSharing({onShareAppMessage:3,showShareMenu:3} as unknown as WechatSharingApi,()=>({title:'x'})));
+});

@@ -1,10 +1,11 @@
-import type { Battle, Camp, CityAbility, CampType, Point } from '../core/types.ts';
+import { PLAQUE, PLAQUE_CAP, PLAQUE_ABILITY_WIDTH } from './plaque-material.ts';
+import type { Battle, Camp, CityAbility, Point } from '../core/types.ts';
 import { weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { armyPosition, distance } from '../core/geometry.ts';
-import { building } from './art.ts';
+import { building, campPennant } from './art.ts';
 
 /** Glyphs use silhouettes rather than colour alone. Coordinates fit a 16px square. */
-export function drawIdentityGlyph(c:CanvasRenderingContext2D,kind:CityAbility|CampType):void{
+export function drawIdentityGlyph(c:CanvasRenderingContext2D,kind:CityAbility):void{
   c.save();c.lineWidth=1.6;c.lineCap='round';c.lineJoin='round';
   const line=(points:number[][])=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x!,y!):c.moveTo(x!,y!));c.stroke();};
   if(kind==='tower'){
@@ -19,56 +20,8 @@ export function drawIdentityGlyph(c:CanvasRenderingContext2D,kind:CityAbility|Ca
     c.strokeRect(-6,-3,12,9);c.beginPath();c.ellipse(0,-3,6,3,0,0,Math.PI*2);c.stroke();line([[-7,-7],[-1,-4]]);line([[7,-7],[2,-4]]);line([[-3,0],[-3,4],[0,1],[3,4],[3,0]]);
   }else if(kind==='grain'){
     line([[0,7],[0,-7]]);for(const y of [-4,0,4]){c.beginPath();c.ellipse(-3,y,3,1.5,.6,0,Math.PI*2);c.ellipse(3,y-2,3,1.5,-.6,0,Math.PI*2);c.fill();}
-  }else drawTroopRelief(c,kind);
-  c.restore();
-}
-/** Small cast reliefs: tapered metal silhouettes, with a recessed lower edge. */
-function drawTroopRelief(c:CanvasRenderingContext2D,type:CampType):void{
-  const polygon=(points:number[][])=>{c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x!,y!):c.moveTo(x!,y!));c.closePath();c.fill();};
-  const silhouette=()=>{
-    if(type==='barracks'){
-      for(const angle of [-.64,.64]){c.save();c.rotate(angle);
-        polygon([[-.55,-3],[.5,-3],[.35,6],[-.4,6]]);
-        polygon([[0,-8],[-1.7,-4.5],[0,-2.5],[1.6,-4.5]]);
-        polygon([[-.85,5],[.8,5],[.55,7],[-.55,7]]);c.restore();}
-    }else if(type==='archery'){
-      // Recurved limbs taper into turned tips, with a separate bowstring and fletched arrow.
-      c.beginPath();c.moveTo(-3.5,-7);c.bezierCurveTo(-6,-6,-2,-4,-1.5,-1);c.bezierCurveTo(-.8,1,-2,4,-4,5.5);c.quadraticCurveTo(-5,7,-3,7.5);c.quadraticCurveTo(-3.5,6,-2,5);c.bezierCurveTo(1,2,1,-1,-.8,-4);c.quadraticCurveTo(-3.5,-6,-3.5,-7);c.closePath();c.fill();
-      polygon([[-3.4,-6.6],[-2.9,-6.6],[-2.8,6.6],[-3.3,6.6]]);
-      polygon([[-6,-.4],[4,-.6],[4,.4],[-6,.6]]);
-      polygon([[7.5,-.1],[3,-2.1],[3,1.7]]);
-      polygon([[-7,-2.5],[-4,-1],[-3.5,0],[-6,-.5]]);polygon([[-7,2.5],[-4,1],[-3.5,0],[-6,.5]]);
-    }else if(type==='relay'){
-      polygon([[-5.8,7],[-5.2,1],[-6,-.5],[-4.5,-.2],[-5,-2.2],[-3.5,-1.7],[-3,-4],[-.8,-5.4],[-.5,-8],[1,-6.8],[2,-7.5],[2.5,-5],[4.2,-3.5],[6.7,-1],[6.2,1.2],[4.8,2.2],[2,1],[1.2,2.7],[3,7]]);
-    }else{
-      c.beginPath();c.moveTo(-5.8,-5.8);c.quadraticCurveTo(0,-8,5.8,-5.8);c.lineTo(4.8,2.5);c.quadraticCurveTo(2.7,5.8,0,7.5);c.quadraticCurveTo(-3,6,-4.8,2.5);c.closePath();c.fill();
-    }
-  };
-  c.save();c.translate(0,1);c.fillStyle='#352418';silhouette();c.restore();
-  const ivory=c.createLinearGradient(-3,-7,3,7);ivory.addColorStop(0,'#EEDAB2');ivory.addColorStop(.45,'#DCC393');ivory.addColorStop(1,'#C9A96E');c.fillStyle=ivory;silhouette();
-  c.fillStyle='#705333';
-  if(type==='relay'){
-    polygon([[2,-3.6],[3.1,-3.2],[2.8,-2.2],[1.8,-2.5]]);
-    polygon([[-2,-3.5],[-3.2,1],[-1.7,5.4],[-2.4,1]]);
-    polygon([[1.5,-.2],[5.8,1],[5.3,1.6],[1.3,.4]]);
-  }else if(type==='fort'){
-    polygon([[-.45,-5.8],[.45,-5.8],[.7,3.8],[0,6],[-.7,3.8]]);
-    for(const x of [-3.5,3.5]){c.beginPath();c.arc(x,-3.7,.65,0,Math.PI*2);c.fill();}
   }
-}
-export function drawTroopBadge(c:CanvasRenderingContext2D,p:Point,type:CampType):void{
-  if(![p.x,p.y].every(Number.isFinite)||!['barracks','archery','relay','fort'].includes(type))return;
-  c.save();c.translate(p.x,p.y);
-  // The 18px visible seal is about 69% of the count shield's 26px silhouette.
-  const bronze=c.createRadialGradient(-2,-3,1,0,0,8.7);bronze.addColorStop(0,'#3A2C20');bronze.addColorStop(.65,'#302318');bronze.addColorStop(1,'#211811');
-  c.shadowColor='#24180D70';c.shadowBlur=1.5;c.shadowOffsetY=1;
-  c.fillStyle=bronze;c.strokeStyle='#B69358';c.lineWidth=.6;c.beginPath();c.arc(0,0,8.7,0,Math.PI*2);c.fill();c.stroke();
-  c.shadowBlur=0;c.shadowOffsetY=0;
-  c.strokeStyle='#C5A76D70';c.lineWidth=.45;c.beginPath();c.arc(0,0,7.7,Math.PI*1.06,Math.PI*1.7);c.stroke();
-  c.strokeStyle='#5B422995';c.beginPath();c.arc(0,0,7.6,.15,1.3);c.stroke();
-  // Tiny irregular patina marks stay at the rim, away from the troop silhouette.
-  c.fillStyle='#8F704330';for(const [x,y]of [[-6,-3],[5,-5],[6,3],[-4,6]])c.fillRect(x!,y!,.8,.5);
-  c.scale(.8,.8);drawTroopRelief(c,type);c.restore();
+  c.restore();
 }
 /** Selection is neutral information, distinct from faction and danger colours. */
 export function drawCitySelection(c:CanvasRenderingContext2D,p:Point):void{
@@ -97,5 +50,17 @@ export function drawStrategicBase(c:CanvasRenderingContext2D,p:Point,scale:numbe
   for(let i=0;i<3;i++)c.fillRect(-10+i*2,11-i*3,20-i*4,1.5);c.restore();
 }
 
-/** Fixed to the count plaque; independent of buildings, abilities and upgrade tier. */
-export function troopBadgePoint(badge:Point&{width:number}):Point{return{x:badge.x+badge.width/2+9.5,y:badge.y-3};}
+/** Query target follows the small ability letter, not a separate troop emblem. */
+export function plaqueAbilityPoint(badge:Point&{width:number}):Point{return{x:badge.x+badge.width/2-PLAQUE_CAP-PLAQUE_ABILITY_WIDTH/2,y:badge.y};}
+
+const ABILITY_SEALS={tower:'塔',stone:'石',fire:'火',wood:'木',drum:'鼓',grain:'粮'} as const;
+/** Two fields only; troop identity is disclosed by the interaction hint. */
+export function drawCityPlaque(c:CanvasRenderingContext2D,p:Point&{width:number},camp:Camp,capacity:number,clock:number,reduced:boolean,selected:boolean,ready:boolean):void{
+  if(![p.x,p.y,p.width,clock].every(Number.isFinite)||p.width<=0)return;
+  const side=camp.ability?PLAQUE_ABILITY_WIDTH:0;
+  campPennant(c,p.x,p.y,camp.garrison,camp.owner,selected,camp.tier,camp.garrison>=capacity,clock,reduced,ready,capacity,{width:p.width,side});
+  if(!camp.ability)return;
+  c.save();c.translate(p.x,p.y);const x=p.width/2-PLAQUE_CAP-side;
+  c.strokeStyle=PLAQUE.iron;c.lineWidth=1;c.beginPath();c.moveTo(x,-5);c.lineTo(x,5);c.stroke();
+  c.globalAlpha*=camp.feintUntil>clock?.45:1;c.fillStyle=PLAQUE.paper;c.font=`500 10px ${PLAQUE.serif}`;c.textAlign='center';c.textBaseline='middle';c.strokeStyle=PLAQUE.ink;c.lineWidth=1;c.strokeText(ABILITY_SEALS[camp.ability],x+side/2,0);c.fillText(ABILITY_SEALS[camp.ability],x+side/2,0);c.restore();
+}

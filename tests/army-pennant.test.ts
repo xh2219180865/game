@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {plaquePigment} from '../src/render/plaque-material.ts';
 import { drawArmyPennant } from '../src/render/army-pennant.ts';
 import type { FactionId, Point } from '../src/core/types.ts';
 
@@ -81,4 +82,9 @@ test('count updates use the same right edge and baseline without replacing real 
   const samples=[100,99,10,9,1].map(n=>draw(n).texts[0]!);
   assert.deepEqual(samples.map(t=>t.value),['100','99','10','9','1']);
   assert.equal(new Set(samples.map(t=>t.x)).size,1);assert.equal(new Set(samples.map(t=>t.y)).size,1);
+});
+
+ test('army count banners use separate faction backgrounds while keeping hit feedback',()=>{
+  const bodies=['P','E1','E2','E3'].map(faction=>{const {paints}=draw(23,0,{x:1000,y:1000},{x:100,y:100,w:49,h:24},faction as FactionId);const body=paints.find(p=>p.kind==='fill')!;assert.equal(body.color,plaquePigment(faction as FactionId)[0]);return body.color;});
+  assert.equal(new Set(bodies).size,4);
 });

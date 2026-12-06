@@ -2,9 +2,11 @@
 declare const require:(path:string)=>unknown;
 declare const wx:{createCanvas():HTMLCanvasElement;getSystemInfoSync():{windowWidth:number;windowHeight:number;pixelRatio:number}};
 
-if(typeof BigInt==='function'){
+// game-core owns cold launch query and onShow handling after profile recovery.
+if(typeof wx!=='undefined'&&wx){
+if(typeof BigInt==='function'&&typeof require==='function'){
   require('./game-core.js');
-}else{
+}else if(typeof wx.createCanvas==='function'&&typeof wx.getSystemInfoSync==='function'){
   const canvas=wx.createCanvas(),ctx=canvas.getContext('2d'),info=wx.getSystemInfoSync(),ratio=Math.min(info.pixelRatio||1,3);
   canvas.width=Math.round(info.windowWidth*ratio);canvas.height=Math.round(info.windowHeight*ratio);
   if(ctx){
@@ -14,4 +16,6 @@ if(typeof BigInt==='function'){
     ctx.font='14px sans-serif';ctx.fillText('请更新微信后重试',info.windowWidth/2,info.windowHeight*.53);
     ctx.fillText('本地记录保持不变',info.windowWidth/2,info.windowHeight*.59);
   }
+}
+
 }

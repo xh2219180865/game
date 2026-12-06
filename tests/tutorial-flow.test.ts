@@ -50,11 +50,12 @@ test('teaching defeat retries the same lesson without unlocking the next',async(
 });
 for(const [width,height] of [[320,568],[375,812],[430,932]])test(`prepare rules and map selection ${width}`,async()=>{
  const t=await harness(width,height);t.s.page='prepare';t.draw();const before=JSON.stringify(t.s.profile);
- assert.equal(t.find('map-mode').label,'固定阵型 · 切换');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'random');
- const seed=t.s.nextTopology.seed;t.tap('map-reroll');t.draw();assert.notEqual(t.s.nextTopology.seed,seed);t.tap('map-pass');t.draw();assert.equal(t.s.selectedTemplate,'pass');
- t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'preset');
  const seek=(id:string)=>{t.v.wheel(-10000);t.draw();for(let i=0;i<150;i++){if(t.v.regions.some(r=>r.id===id))return;t.v.wheel(12);t.draw();}assert.fail(`missing ${id}`);};
- seek('prepare-rules');t.tap('prepare-rules');t.draw();assert.equal(t.find('prepare-rules').label,'战场军规 · 收起');
+ seek('prepare-options');t.tap('prepare-options');t.draw();seek('map-mode');
+ assert.equal(t.find('map-mode').label,'固定阵型 · 切换');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'random');
+ const seed=t.s.nextTopology.seed;seek('map-reroll');t.tap('map-reroll');t.draw();assert.notEqual(t.s.nextTopology.seed,seed);seek('map-pass');t.tap('map-pass');t.draw();assert.equal(t.s.selectedTemplate,'pass');
+ seek('map-mode');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'preset');
+ seek('prepare-options');t.tap('prepare-options');t.draw();seek('prepare-rules');t.tap('prepare-rules');t.draw();seek('prepare-rules');assert.equal(t.find('prepare-rules').label,'兵法与军规 · 收起 ▴');
  const seen=new Set<string>();for(let i=0;i<150;i++){t.draw();for(const l of t.c.texts)if(l.visible)seen.add(l.text);t.v.wheel(12);}
- assert.match([...seen].join(''),/城池能力随占领转移/);assert.match([...seen].join(''),/不消耗库存/);assert.equal(JSON.stringify(t.s.profile),before);
+ assert.match([...seen].join(''),/城防能力随占领转移/);assert.match([...seen].join(''),/不消耗库存/);assert.equal(JSON.stringify(t.s.profile),before);
 });

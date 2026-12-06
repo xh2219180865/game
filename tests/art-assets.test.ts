@@ -19,7 +19,7 @@ function fail(image:ArtImage){image.onerror?.call(image as HTMLImageElement,new 
 test('art: current source manifest adds the polished atlas without reviving retired atlases',async()=>{
   const art=await fresh(),images:ArtImage[]=[];await art.loadArt(imageFactory(images,'success'));
   assert.deepEqual(images.map(image=>image.src),[
-    'assets/art/warfront-home.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/drill-yard.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png',
+    'assets/art/warfront-home.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/drill-yard.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
   ]);
   let draws=0;const ctx={drawImage(){draws++;}} as unknown as CanvasRenderingContext2D;
   for(const id of ['buildings','troops','building-barracks-1','building-archery-2','building-relay-3','building-fort-3','troop-infantry-0','troop-archer-1','troop-cavalry-0','troop-guard-1']){
@@ -126,4 +126,44 @@ test('art: invalid troop types or frame numbers cannot draw any neighboring spri
   const ctx={drawImage(){draws++;}} as unknown as CanvasRenderingContext2D;
   for(const id of ['troop-infantry--1','troop-infantry-2','troop-infantry-01','troop-archer-1.5','troop-cavalry-','troop-guard-10','troop-fort-0','troop-infantry-0-extra'])assert.equal(art.drawArt(ctx,id as never,0,0,40,40),false,id);
   assert.equal(draws,0);
+});
+
+test('plaque: metadata matches fixed caps, seamless slices, invalid input and recoverable image failure',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {PLAQUE_FRAME:f}=await import('../src/render/plaque-material.ts');
+  const meta=JSON.parse(await readFile(new URL('../assets/art/plaque-frame.json',import.meta.url),'utf8'));
+  assert.deepEqual([f.width,f.height,f.left,f.right,f.top,f.bottom],[meta.width,meta.height,meta.slices.left,meta.slices.right,meta.insets.top,meta.insets.bottom]);
+  const art=await fresh(),draws:unknown[][]=[];
+  const ctx={drawImage(...args:unknown[]){draws.push(args);}} as unknown as CanvasRenderingContext2D;
+  assert.equal(art.drawPlaqueFrame(ctx,10,20,40,22),false);
+  await art.loadArt(imageFactory([],'failure'));assert.equal(art.drawPlaqueFrame(ctx,10,20,40,22),false);
+  await art.loadArt(imageFactory([],'success'));
+  for(const width of [39,46,53]){
+    draws.length=0;assert.ok(art.drawPlaqueFrame(ctx,10,20,width,22));assert.equal(draws.length,3);
+    assert.deepEqual(draws.map(d=>d.slice(1)),[
+      [0,0,15,44,10,20,7.5,22],
+      [15,0,85,44,17.5,20,width-15,22],
+      [100,0,15,44,10+width-7.5,20,7.5,22],
+    ]);
+    assert.ok(draws.every(d=>(d[0] as ArtImage).src===ART_SOURCES['plaque-frame']));
+  }
+  draws.length=0;
+  for(const args of [[NaN,0,40,22],[0,Infinity,40,22],[0,0,15,22],[0,0,40,0],[0,0,Infinity,22]])assert.equal(art.drawPlaqueFrame(ctx,...args as [number,number,number,number]),false);
+  assert.equal(draws.length,0);
+  ctx.drawImage=()=>{throw Error('texture lost');};assert.equal(art.drawPlaqueFrame(ctx,10,20,40,22),false);assert.equal(art.getArtStatus().failed,1);
+  await art.retryArt();assert.equal(art.getArtStatus().failed,0);
+});
+
+test('panel nine-slice covers its destination without stretching corner aspect ratios and recovers from failure',async()=>{
+  const art=await fresh(),draws:number[][]=[];const ctx={drawImage(_image:unknown,...coords:number[]){draws.push(coords);}} as unknown as CanvasRenderingContext2D;
+  assert.equal(art.drawPanelFrame(ctx,10,20,296,340),false);await art.loadArt(imageFactory([],'success'));
+  for(const [w,h] of [[296,340],[248,460],[30,20]]){
+    draws.length=0;assert.ok(art.drawPanelFrame(ctx,10,20,w!,h!));
+    let area=0;for(const [sx,sy,sw,sh,dx,dy,dw,dh] of draws){assert.ok(sx!>=0&&sy!>=0&&sx!+sw!<=400&&sy!+sh!<=176);assert.ok(dx!>=10&&dy!>=20&&dx!+dw!<=10+w!&&dy!+dh!<=20+h!);area+=dw!*dh!;}
+    assert.ok(Math.abs(area-w!*h!)<1e-8);const first=draws[0]!;assert.equal(first[6],first[7]);if(w!>60)assert.equal(draws.length,9);
+  }
+  draws.length=0;assert.equal(art.drawPanelFrame(ctx,0,0,NaN,30),false);assert.equal(art.drawPanelFrame(ctx,0,0,30,0),false);assert.equal(draws.length,0);
+  ctx.drawImage=()=>{throw Error('lost texture');};assert.equal(art.drawPanelFrame(ctx,0,0,296,340),false);await art.retryArt();assert.equal(art.getArtStatus().failed,0);
+  const {readFile}=await import('node:fs/promises');const m=JSON.parse(await readFile(new URL('../assets/art/panel-frame.json',import.meta.url),'utf8'));
+  assert.deepEqual(art.PANEL_FRAME,{width:m.width,height:m.height,...m.slices});
 });

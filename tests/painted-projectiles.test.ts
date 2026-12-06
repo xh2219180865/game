@@ -14,7 +14,7 @@ function drawing(){
     if(key in object)return object[String(key)];
     if(key==='beginPath')return ()=>{path=[];};
     if(key==='moveTo'||key==='lineTo')return (x:number,y:number)=>{assert.ok(Number.isFinite(x)&&Number.isFinite(y));path.push({x,y});};
-    if(key==='stroke')return ()=>{if(state.lineWidth===1.7&&path.length===2)shafts.push(structuredClone(path));};
+    if(key==='stroke')return ()=>{if(state.lineWidth===1.6&&path.length===2)shafts.push(structuredClone(path));};
     if(key==='fill')return ()=>{if(state.lineWidth===1.7&&path.length===3)heads.push(structuredClone(path));};
     if(key==='save')return ()=>stack.push({...state});
     if(key==='restore')return ()=>{assert.ok(stack.length);const saved=stack.pop()!;for(const key of Object.keys(state))delete state[key];Object.assign(state,saved);};
@@ -49,25 +49,22 @@ for(const kind of ['tower-shot','volley'] as const)for(const [width,height]of [[
     advanceBattle(battle,firedAt+age);const before=JSON.stringify(profile);d.clear();
     renderer.drawCombatAccents(renderer.activeAccents());
     assert.equal(JSON.stringify(profile),before,'painting cannot change damage, ownership, armies, inventory or timers');assert.equal(writes,0);
-    const expectedCount=age===300?0:kind==='volley'?3:1;
-    assert.equal(d.shafts.length,expectedCount);assert.equal(d.heads.length,expectedCount);
-    const tips=d.heads.map(path=>path[0]!);snapshots.push(tips);
+    const expectedCount=age===300?0:kind==='volley'?5:1;
+    assert.equal(d.shafts.length,expectedCount);assert.equal(d.heads.length,0);
+    const tips=d.shafts.map(path=>path[1]!);snapshots.push(tips);
     for(let i=0;i<expectedCount;i++){
       const shaft=d.shafts[i]!,tip=tips[i]!;assert.deepEqual(shaft[1],tip,'shaft meets the visible arrowhead');
       const length=Math.hypot(tip.x-shaft[0]!.x,tip.y-shaft[0]!.y);assert.ok(length<=24+1e-8,'short arrow never becomes a full-route beam');
       if(age>0)assert.ok(length>0,'in-flight arrows have a shaft');
-      if(i>0){const length=Math.hypot(dx,dy);close(tip.x-tips[i-1]!.x,-dy/length*4);close(tip.y-tips[i-1]!.y,dx/length*4);}
+      if(i>0){close(tip.x-tips[i-1]!.x,3*(reduced?.8:Math.min(1,age/240)));close(tip.y-tips[i-1]!.y,0);}
     }
     assert.equal(d.depth(),0);
   }
   if(!reduced){
-    const length=Math.hypot(dx,dy),laneOffset=kind==='volley'?-4:0;
     for(let i=0;i<snapshots[0]!.length;i++){
-      const offset=kind==='volley'?laneOffset+i*4:0,start=snapshots[0]![i]!,middle=snapshots[1]![i]!,end=snapshots[2]![i]!;
-      close(start.x,p.x-dy/length*offset);close(start.y,p.y+dx/length*offset);
-      close(end.x,q.x-dy/length*offset);close(end.y,q.y+dx/length*offset);
-      close(middle.x-start.x,dx/3);close(middle.y-start.y,dy/3-Math.sin(Math.PI/3)*(kind==='volley'?8:4));
-      assert.ok(Math.hypot(middle.x-start.x,middle.y-start.y)>0);
+      const offset=kind==='volley'?(i-2)*3:0,start=snapshots[0]![i]!,middle=snapshots[1]![i]!,end=snapshots[2]![i]!;
+      close(start.x,p.x);close(start.y,p.y);close(end.x,q.x+offset);close(end.y,q.y);
+      close(middle.x-start.x,(dx+offset)/3);close(middle.y-start.y,dy/3-Math.sin(Math.PI/3)*(kind==='volley'?28:5));
       assert.deepEqual(snapshots[3],snapshots[2],'impact position remains legible while fading');
     }
   }else for(const frame of snapshots.slice(1,4))assert.deepEqual(frame,snapshots[0],'reduced motion keeps a static direction marker');

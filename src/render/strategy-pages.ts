@@ -11,8 +11,8 @@ import type {CardId,ActiveCardId} from '../core/types.ts';
 
 export const STRATEGY_CAPTIONS:Record<CardId,string>={barrage:'箭落敌阵，截断援势',rampart:'立木固守，护住城中兵',mobilize:'鸣鼓聚兵，短时加速增募',march:'疾行赴战，抢先抵达',supply:'召集乡勇，立即补充驻军',feint:'焚其粮秣，断其援势',farming:'积谷备战，持续增产',logistics:'兵行贵速，疾赴战场',fortification:'增筑营垒，扩充驻军'};
 export const STRATEGY_DETAILS:Record<CardId,{target:string;stats:string[];note:string;sceneLabel:string}>={
- barrage:{target:'军令 · 须有邻城接应',stats:['守军伤害','最多 6','附近敌军','三队各 2'],note:'木垒可减伤，仍须派兵夺城',sceneLabel:'邻城齐射'},
- rampart:{target:'军令 · 己城',stats:['驻军减伤','40%','持续','6 秒'],note:'与木垒取较强减伤，受火袭压制',sceneLabel:'列木固守'},
+ barrage:{target:'军令 · 须有邻城接应',stats:['守军伤害','最多 6','附近敌军','三队各 2'],note:'守备／木垒可减伤，仍须夺城',sceneLabel:'邻城齐射'},
+ rampart:{target:'军令 · 己城',stats:['驻军减伤','40%','持续','6 秒'],note:'与守备／木垒取强者，木障受火袭压制',sceneLabel:'列木固守'},
  mobilize:{target:'军令 · 己城',stats:['持续增募','6 秒','额外额度','最多 18'],note:'每秒增募 3 兵',sceneLabel:'鸣鼓聚兵'},
  march:{target:'军令 · 下次出征',stats:['本队速度','最高×1.6','作用范围','本次出征'],note:'移速上限 48，不增伤害',sceneLabel:'倍道兼行'},
  supply:{target:'军令 · 己城',stats:['立即补兵','最多 12 兵','容量示例','48 → 50'],note:'满营不可施策',sceneLabel:'乡勇入营 · 此例补 2 兵'},
@@ -33,9 +33,8 @@ function line(x:number,y:number,x2:number,y2:number,col='#B18C5055') {c.strokeSt
 function glow(x:number,y:number,r:number,color='#C48D3638') {const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'#AC772000');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);}
 function background(width:number,height:number,art:'order-archive'|'home'|'field-tent'='order-archive'){
  const W=width,H=height;
- c.fillStyle='#191611';c.fillRect(0,0,W,H);drawArt(c,art,0,0,W,H,'cover');c.fillStyle=art==='home'?'#11100DC8':'#100E0BD6';c.fillRect(0,0,W,H);
- const shade=c.createLinearGradient(0,0,0,H);shade.addColorStop(0,'#19150E20');shade.addColorStop(1,'#100E0CF5');c.fillStyle=shade;c.fillRect(0,0,W,H);glow(W/2,265,270);
- 
+ c.fillStyle='#191611';c.fillRect(0,0,W,H);drawArt(c,art,0,0,W,H,'cover');c.fillStyle='rgba(16, 12, 8, 0.55)';c.fillRect(0,0,W,H);
+
 }
 function ornament(y:number,label:string){line(36,y,128,y);line(247,y,339,y);text(label,187.5,y,13,gold);}
 function seal(label:string,x:number,y:number){c.save();c.translate(x,y);c.rotate(-.06);c.fillStyle='#873324';c.fillRect(-15,-15,30,30);c.strokeStyle='#CC9973';c.lineWidth=.7;c.strokeRect(-12,-12,24,24);text(label,0,0,18,'#EDD1AA');c.restore();}

@@ -1,3 +1,4 @@
+import {ENGAGEMENT_V1} from './config.ts';
 import { riverCrossings, sampleBezier, seededRandom } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
@@ -65,10 +66,21 @@ export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
   return kind==='tower'?({1:2000,2:1700,3:1500} as const)[tier]:kind==='stone'?4800-(tier-1)*300:3200-(tier-1)*200;
 }
 export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?120:kind==='stone'?105:82; }
-/** Damage is accumulated in fifths. Five separate one-point hits equal one five-point hit. */
-export function defendedDamage(b:Pick<Battle,'ruleRevision'|'gameMs'>, c:Camp, raw:number):number {
+/** Innate guard armour is separate from (and not silenced with) city abilities. */
+export function guardReduction(b:Pick<Battle,'engagementVersion'|'ruleRevision'>,c:Pick<Camp,'type'|'owner'>):number{
+  return b.engagementVersion===1&&b.ruleRevision==='1.8'&&c.owner&&c.type==='fort'?ENGAGEMENT_V1.guardReductionPercent:0;
+}
+/** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
+export function defendedDamage(b:Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'>, c:Camp, raw:number, defenders=c.garrison):number {
   if(raw<=0)return 0;
-  if(b.ruleRevision!=='1.8'||!c.owner||c.feintUntil>b.gameMs)return raw;
+  if(b.ruleRevision!=='1.8'||!c.owner)return raw;
+  if(b.engagementVersion===1){
+    if(defenders<=0)return raw;
+    const ability=c.feintUntil>b.gameMs?0:(c.rampartUntil??0)>b.gameMs?40:abilityOf(b,c)==='wood'?20:0;
+    const reduction=Math.max(guardReduction(b,c),ability);if(!reduction)return raw;
+    const scaled=raw*(100-reduction)+(c.defenseCredit??0);c.defenseCredit=scaled%100;return Math.floor(scaled/100);
+  }
+  if(c.feintUntil>b.gameMs)return raw;
   const factor=(c.rampartUntil??0)>b.gameMs?3:abilityOf(b,c)==='wood'?4:5;
   if(factor===5)return raw;
   const scaled=raw*factor+(c.defenseCredit??0);

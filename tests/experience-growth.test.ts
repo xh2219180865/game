@@ -31,7 +31,7 @@ test('weekly memorial commits once, retains only known results, and never create
   const {s,setTime,make}=await ready();s.profile!.qualifiedArenaWins=5;s.profile!.activeInventory.supply=3;s.profile!.passiveLevels.farming=8;
   await s.setting('vibration');setTime(Date.parse('2026-11-09T00:00:00+08:00'));await s.load();
   assert.deepEqual(s.profile!.weeklyRecord,{archivedWeeks:1,totalWins:5,bestWins:5,lastWeekId:'2026-11-02',lastWeekWins:5});
-  assert.equal(s.profile!.rankPoints,60);assert.equal(s.profile!.activeInventory.supply,0);assert.equal(s.profile!.passiveLevels.farming,0);
+  assert.equal(s.profile!.rankPoints,91);assert.equal(s.profile!.weeklyHonors!.appliedMerit,31);assert.equal(s.profile!.activeInventory.supply,0);assert.equal(s.profile!.passiveLevels.farming,0);
   const expected=structuredClone(s.profile),restored=make();await restored.load();assert.deepEqual(restored.profile,expected);
   // Skipped weeks are not invented as completed weeks. An observed zero-win week is valid.
   setTime(Date.parse('2026-11-30T00:00:00+08:00'));await restored.load();assert.equal(restored.profile!.weeklyRecord!.archivedWeeks,2);

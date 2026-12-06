@@ -45,13 +45,13 @@ test('selection remains geometric, pressing shifts the whole face, and unavailab
   await loaded();const base=canvas(),selected=canvas(),pressed=canvas(),unavailable=canvas();
   drawOrderCard(base.ctx,10,20,70,54,'supply',false,false,true);
   drawOrderCard(selected.ctx,10,20,70,54,'supply',true,false,true);
-  drawOrderCard(pressed.ctx,10,20,70,54,'supply',false,true,true);
+  drawOrderCard(pressed.ctx,10,20,70,54,'supply',false,true,true,0,false);
   drawOrderCard(unavailable.ctx,10,20,70,54,'supply',false,false,false);
   for(const d of [base,selected,pressed,unavailable])d.balanced();
   assert.ok(selected.calls.filter(c=>c.op==='lineTo').length>base.calls.filter(c=>c.op==='lineTo').length,'selection adds a check seal, not only a color difference');
   const image=(d:ReturnType<typeof canvas>)=>d.calls.find(c=>c.op==='drawImage'&&(c.args[0] as ArtImage).src==='assets/art/strategy-props.png')!;
   const origin=(d:ReturnType<typeof canvas>)=>d.calls.find(c=>c.op==='translate')!.args;
-  assert.equal(Number(origin(pressed)[1]),Number(origin(base)[1])+2);
+  assert.deepEqual(origin(pressed),[45,47]);assert.ok(pressed.calls.some(c=>c.op==='scale'&&c.args[0]===.975&&c.args[1]===.975));
   assert.ok(!unavailable.calls.some(c=>c.op==='drawImage'),'native Canvas without filter uses the gray vector fallback');
   assert.ok(unavailable.calls.some(c=>c.op==='fill'));assert.equal(image(base).alpha,.7);
   for(const [key,value] of unavailable.styles as [string,unknown][]){if(key==='fillStyle'||key==='strokeStyle'){const color=String(value);if(/^#[0-9A-F]{6,8}$/i.test(color))assert.equal(color.slice(1,3).toLowerCase(),color.slice(3,5).toLowerCase());}}

@@ -59,7 +59,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
       assert.ok(r.y>=view.viewport.top&&r.y+r.h<=height-12);
       if(r.id.startsWith('prepare-card-'))reached.add(r.id);
     }
-    const start=find('start-arena');assert.equal(start.h,50);assert.ok(start.y+start.h<=height-12);
+    const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
     view.wheel(10);view.draw(i+3);
   }
   assert.equal(reached.size,9,'filtering clipped strips cannot make a strategy permanently unreachable');

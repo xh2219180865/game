@@ -1,3 +1,4 @@
+import {FinaleReview} from './finale-review.ts';
 import { DEFAULT_MATCH_DURATION, type MatchDuration } from '../core/pace.ts';
 import {encodeCampaign,parseCampaign,type Campaign} from '../core/campaign.ts';
 import {newBattleReview,observeReview} from '../core/battle-review.ts';
@@ -22,6 +23,7 @@ export type SessionPresentation={kind:'passive-start';matchId:string}|{kind:'pas
 export interface SessionOptions {storage:StoragePort;now:()=>number;random:()=>number;notify:(message:string)=>void;events:(events:BattleEvent[])=>void;present?:(event:SessionPresentation)=>void;ads?:AdService;rewardsEnabled?:boolean}
 class ActionRejected extends Error {}
 export class GameSession {
+  readonly finale=new FinaleReview();
   profile:Profile|null=null;
   page:Page='loading';
   mapMode:'preset'|'random'='preset';
@@ -29,6 +31,22 @@ export class GameSession {
   matchDuration:MatchDuration=DEFAULT_MATCH_DURATION;
   challenge:Campaign|null=null;
   deferredChallenge:string|null=null;
+  challengeInvitation:string|null=null;
+  private lastInvitation:string|null=null;
+  receiveChallenge(input:unknown):boolean{
+    const campaign=parseCampaign(input);if(!campaign){this.options.notify('好友战役令无效，请好友重新分享');return false;}
+    const code=encodeCampaign(campaign);if(code===this.lastInvitation)return false;
+    this.lastInvitation=code;this.challengeInvitation=code;this.deferredChallenge=code;return true;
+  }
+  get challengeBlocked():boolean{return !this.profile||!!this.error||!!this.match||this.busy>0||this.profile.choice?.state==='pending'||!!(this.profile.latestResult&&!this.profile.latestResult.resultAcknowledged);}
+  async acceptChallenge(code:string):Promise<boolean>{
+    if(this.challengeInvitation!==code)return false;
+    this.challengeInvitation=null;
+    if(this.challengeBlocked){this.options.notify('挑战帖已保留，请先处理当前对局或战赏');return false;}
+    if(!this.importCampaign(code))return false;
+    if(!this.profile!.tutorialFirstWins.includes('L01')){this.deferredChallenge=code;this.options.notify('请先完成首关练兵，再载入挑战帖');return false;}
+    const ok=await this.startFormal();if(!ok)this.deferredChallenge=code;return ok;
+  }
   rewardBusy=false;
   get rewardsEnabled():boolean{return this.options.rewardsEnabled===true&&!!this.options.ads;}
   get rewardDemo():boolean{return this.options.ads?.mode==='mock';}
@@ -71,7 +89,7 @@ export class GameSession {
   }
   preparationCode():string|null{
     if(!this.profile||this.match)return null;
-    return encodeCampaign({...this.challenge,topology:this.nextTopology,durationMs:this.matchDuration,difficulty:this.aiDifficulty,aiVersion:this.challenge?.aiVersion??2,passives:{...this.profile.passiveLevels},score:undefined});
+    return encodeCampaign({...this.challenge,...(!this.challenge?{engagementVersion:1 as const}:{}),topology:this.nextTopology,durationMs:this.matchDuration,difficulty:this.aiDifficulty,aiVersion:this.challenge?.aiVersion??2,passives:{...this.profile.passiveLevels},score:undefined});
   }
   selectDuration(value:MatchDuration):void{if((value===180000||value===240000)&&!this.busy&&!this.match){this.challenge=null;this.matchDuration=value;}}
   selectDifficulty(value:AiDifficulty):void{if(Object.hasOwn(AI_CONFIG,value)&&!this.busy&&!this.match){this.challenge=null;this.aiDifficulty=value;}}
@@ -125,6 +143,7 @@ export class GameSession {
     return ()=>{this.maintenance.delete(pending);done();};
   }
   async load():Promise<void>{
+    this.finale.reset();
     if(this.resetting)return;
     this.presentationVersion++;
     const version=this.practiceVersion,done=this.trackMaintenance();
@@ -135,7 +154,7 @@ export class GameSession {
       if(loaded.kind==='empty'){
         const p=freshProfile(this.options.now(),this.generation());const e=await this.store.save(p,this.options.now());this.profile=e.data;this.savedAt=e.writtenAt;
       }else{this.profile=loaded.envelope.data;this.savedAt=loaded.envelope.writtenAt;}
-      const p=this.profile!,migrated=syncCosmetics(p),changed=observeTime(p,this.options.now());
+      const p=JSON.parse(JSON.stringify(this.profile!)) as Profile,migrated=syncCosmetics(p),changed=observeTime(p,this.options.now());
       if(changed==='backward')throw new Error('设备时间早于已记录周，请校准时间后重试。原记录已保留。');
       if(p.activeMatch){
         if(p.activeMatch.battle.ai)this.aiDifficulty=p.activeMatch.battle.ai.difficulty;
@@ -144,7 +163,7 @@ export class GameSession {
         if(version===this.practiceVersion&&!this.temporary){this.checkpoint=p.activeMatch.battle.gameMs;this.inputSequence=factionOf(p.activeMatch.battle,'P')!.lastActionSequence;}
       }
       if(changed==='changed')this.weekNotice=true;
-      if(migrated||changed==='changed'){const e=await this.store.save(p,this.options.now());this.profile=e.data;this.savedAt=e.writtenAt;}
+      if(migrated||changed==='changed'){const e=await this.store.save(p,this.options.now());this.profile=e.data;this.savedAt=e.writtenAt;}else this.profile=p;
       if(version===this.practiceVersion&&!this.temporary)this.page=p.latestResult&&!p.latestResult.resultAcknowledged?'result':p.activeMatch?'pause':'home';
       if(p.activeMatch?.battle.result)await this.finish([],p.activeMatch);
       if(version===this.practiceVersion&&!this.temporary)this.restorationVersion++;
@@ -206,7 +225,7 @@ export class GameSession {
     const ok=await this.transaction(d=>{
       if(d.activeMatch)throw new ActionRejected('已有对局，请先继续或放弃');
       const id=`${d.generation}:${d.nextMatchSequence++}`,now=d.maxObservedTime;
-      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,...(openStrategies?{ruleRevision:'1.8' as const,ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},pace:{version:1 as const,durationMs:this.matchDuration}}:loadout?{ruleRevision:'1.7' as const,loadout}:{})}),
+      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,...(openStrategies?{ruleRevision:'1.8' as const,...(!campaign||campaign.engagementVersion?{engagementVersion:1 as const}:{}),ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},pace:{version:1 as const,durationMs:this.matchDuration}}:loadout?{ruleRevision:'1.7' as const,loadout}:{})}),
         modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,meritPolicy:'tiered-v1',realStartedAt:now,startWeekId:d.weekId};
       if(openStrategies)d.activeMatch.review=newBattleReview(d.activeMatch.battle);
       if(challengeCode)d.activeMatch.challengeCode=challengeCode;
@@ -236,9 +255,10 @@ export class GameSession {
     }
     const b=this.match.battle;if(b.status!=='running')return;
     try{
+      this.finale.observe(b);
       const before=b.gameMs;
       const owners=new Map(b.camps.map(c=>[c.id,c.owner]));
-      const events=advanceSimulation(b,b.gameMs+Math.max(0,Math.min(250,Math.floor(deltaMs))));observeReview(this.match.review,owners,events);this.options.events(events.filter(e=>e.type!=='result'));
+      const events=advanceSimulation(b,b.gameMs+Math.max(0,Math.min(250,Math.floor(deltaMs))));observeReview(this.match.review,owners,events);this.finale.observe(b);this.options.events(events.filter(e=>e.type!=='result'));
       if(b.deadlineMs!==null&&before<b.deadlineMs-30000&&b.gameMs>=b.deadlineMs-30000)this.options.notify('还剩 30 秒：到时城多者胜，同城数比兵力');
       if(b.result){void this.finish(events.filter(e=>e.type==='result'));return;}
       if(!this.temporary&&b.gameMs-this.checkpoint>=5000){this.checkpoint=b.gameMs;void this.transaction(()=>{});}
@@ -302,6 +322,11 @@ export class GameSession {
   async recover():Promise<void>{
     if(this.resetting||!this.backup)return;const done=this.trackMaintenance();this.busy++;
     try{await this.store.recoverBackup(this.backup,this.options.now());this.backup=null;this.error='';await this.load();}catch(e){this.fail(e);}finally{done();this.busy--;}
+  }
+  async acknowledgeWeeklyHonors(weekId:string):Promise<boolean>{
+    if(this.busy||this.error||!this.profile?.weeklyHonors||this.profile.weeklyHonors.weekId!==weekId)return false;
+    if(this.profile.weeklyHonors.acknowledged)return true;
+    return this.transaction(p=>{if(p.weeklyHonors?.weekId===weekId)p.weeklyHonors.acknowledged=true;});
   }
   async reset():Promise<void>{
     if(this.resetting)return;this.resetting=true;this.busy++;await Promise.all(this.maintenance);await this.queue;this.temporary=null;

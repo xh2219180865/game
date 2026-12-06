@@ -91,7 +91,7 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
   for(const id of ['settings','rank-card','primary','lessons','library','leaderboard'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
   if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('旧锦囊、兵法、待选已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
-  if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('层数 3 → 4'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('一级容量 54 → 55'));}
+  if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 55'));}
   unchanged(h,before);
   find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
 });
@@ -148,7 +148,7 @@ for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum
   p.choice={choiceId:'max-painted-reward',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'claimed',selected:'fortification'};
   h.v.present({kind:'passive-claim',choiceId:'max-painted-reward',cardId:'fortification',before:maximum-1,after:maximum});h.s.weekNotice=true;
   h.draw();const before=baseline(h),seen=scan(h);
-  assert.ok(seen.text.includes(String(maximum-1)));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
+  assert.ok(seen.text.includes(`当前生效 ${maximum} 层`));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
   for(const id of ['primary','library','rank-card','dismiss-week'])assert.ok(seen.ids.has(id));
   h.v.wheel(-100000);h.draw();
   for(let i=0;i<30;i++){

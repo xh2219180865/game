@@ -4,6 +4,7 @@ import { flag } from './art.ts';
 
 /** Labels describe committed outcomes; never estimate damage or consume randomness. */
 export function combatCaption(e:BattleEvent,b:Battle,events:readonly BattleEvent[]):string|null{
+  if(e.type==='capture'&&e.cooldownRefundMs)return `破城赏赐 · 冷却 −${(e.cooldownRefundMs/1000).toFixed(1)} 秒`;
   if(e.type==='dispatch'&&e.ability==='drum')return '战鼓加成';
   if(e.type==='card'&&e.reason==='feint')return '火袭压制';
   if(e.type==='card'&&e.reason==='rampart')return '坚壁护城';

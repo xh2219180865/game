@@ -72,7 +72,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const h=await harness(width,height);await h.session.start('L02');
     const b=h.session.match!.battle;advanceSimulation(b,15000);
     const c=b.camps.find(c=>c.id==='L02-P1')!;c.garrison=29;h.draw();
-    const hasCue=()=>h.labels.some(label=>label.includes('轻点升级'));
+    const hasCue=()=>h.labels.some(label=>label.includes('双击城池升级'));
     assert.equal(hasCue(),false);
     c.garrison=30;const saved=h.snapshot();h.draw();assert.equal(hasCue(),true);assert.deepEqual(h.snapshot(),saved);
     c.owner='E';h.draw();assert.equal(hasCue(),false);c.owner='P';h.draw();
@@ -84,7 +84,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     for(const map of ['A01','L03'] as const){
       const other=await harness(width,height);await other.session.start(map);other.session.match!.battle.gameMs=15000;
       const own=other.session.match!.battle.camps.find(camp=>camp.owner==='P')!;own.tier=1;own.garrison=30;other.draw();
-      assert.ok(!other.labels.some(label=>label.includes('轻点升级')),'the lesson-specific cue stays out of other maps');
+      assert.ok(!other.labels.some(label=>label.includes('双击城池升级')),'the lesson-specific cue stays out of other maps');
     }
   });
   test(`mobile about ${width}: section alignment is bounded before a single-move swipe and every section remains reachable`,async()=>{
@@ -116,9 +116,12 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const h=await harness(width,height);await h.session.start('A01');h.draw();
     const before=h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison;
     const drag=(id:string,target:{x:number;y:number},cancel=false)=>{const r=h.find(id);h.view.down(2,r.x+r.w/2,r.y+r.h/2);h.view.move(2,target.x,target.y);h.draw();if(cancel)h.view.cancel(2);h.view.up(2,target.x,target.y);};
-    for(const [target,cancel]of [[h.camp('A01-E1'),false],[{x:2,y:100},false],[h.camp('A01-P1'),true],[h.camp('A01-P1'),false]] as const){const snap=h.snapshot();drag('card-supply',target,cancel);await idle(h.session);h.draw();assert.deepEqual(h.snapshot(),snap);assert.equal(h.view.card,null);assert.equal(h.view.selected,null);}
+    for(const [target,cancel]of [[h.camp('A01-E1'),false],[{x:2,y:100},false],[h.camp('A01-P1'),true]] as const){const snap=h.snapshot();drag('card-supply',target,cancel);await idle(h.session);h.draw();assert.deepEqual(h.snapshot(),snap);assert.equal(h.view.card,null);assert.equal(h.view.selected,null);}
+    // Drag-to-cast: a valid release commits the dragged supply exactly once.
+    const snap=h.snapshot();drag('card-supply',h.camp('A01-P1'),false);await idle(h.session);h.draw();
+    assert.equal(h.session.profile!.activeInventory.supply,2);assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+6);assert.ok(h.snapshot().writes>snap.writes);assert.equal(h.view.card,null);
     h.tap('card-supply');h.draw();assert.equal(h.view.card,'supply');const target=h.camp('A01-P1');h.view.down(2,target.x,target.y);h.view.up(2,target.x,target.y);h.view.up(2,target.x,target.y);await idle(h.session);h.draw();
-    assert.equal(h.session.profile!.activeInventory.supply,2);assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+6);assert.equal(h.view.card,null);
+    assert.equal(h.session.profile!.activeInventory.supply,1);assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+12);assert.equal(h.view.card,null);
   });
   test(`mobile upgrade ${width}: popup stays on battlefield and does not cover the selected source`,async()=>{
     const h=await harness(width,height);await h.session.start('A01');h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison=30;h.draw();const p=h.camp('A01-P1');
@@ -127,9 +130,9 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const close=h.find('close-camp'),upgrade=h.find('upgrade-camp-A01-P1');
     assert.ok(!h.view.regions.some(r=>['open-camp-details','upgrade'].includes(r.id)));
     assert.equal(close.h,44);assert.equal(close.w,44);assert.ok(close.x>=panel.x&&close.x+close.w<=panel.x+panel.w);
-    assert.equal(upgrade.h,51);assert.equal(upgrade.w,44);
+    assert.equal(upgrade.h,31);assert.ok(upgrade.w>=44);
     assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');
-    assert.ok(h.labels.includes('产兵 0.90 兵/秒'));assert.ok(h.labels.includes('容量 50 兵'));
+    assert.ok(h.labels.includes('产兵 0.90 兵/秒'));assert.ok(h.labels.some(t=>t.includes('容量 50')));
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);
     assert.equal(h.session.page,'battle');
   });

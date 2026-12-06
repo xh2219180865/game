@@ -6,10 +6,10 @@ import type { Fraction } from './fraction.ts';
 import { CAMP_CONFIG, campCapacity, emptyInventory, emptyPassives, productionRate, movementSpeed, UPGRADE } from './config.ts';
 import { armyPosition, distance, travelTime, volleyOffset } from './geometry.ts';
 import { battleMap, connected } from './maps.ts';
-import { consumeOrder, DEFAULT_LOADOUT, orderReady, validLoadout } from './tactics.ts';
+import { consumeOrder, rewardCapture, DEFAULT_LOADOUT, orderReady, validLoadout } from './tactics.ts';
 import type { ActionResult, ActiveCardId, ActiveInventory, Army, Battle, BattleAction, BattleEvent, Camp, Faction, FactionId, MapId, PassiveLevels } from './types.ts';
 
-export function createBattle(mapId: MapId, options: { id: string; ai?: AiPolicy; pace?: Battle['pace']; firstDragCompleted?: boolean; passives?: PassiveLevels; inventory?: ActiveInventory; ruleRevision?: Battle['ruleRevision']; topology?: Battle['topology']; loadout?: [ActiveCardId,ActiveCardId] }): Battle {
+export function createBattle(mapId: MapId, options: { id: string; engagementVersion?:Battle['engagementVersion']; ai?: AiPolicy; pace?: Battle['pace']; firstDragCompleted?: boolean; passives?: PassiveLevels; inventory?: ActiveInventory; ruleRevision?: Battle['ruleRevision']; topology?: Battle['topology']; loadout?: [ActiveCardId,ActiveCardId] }): Battle {
   const map = battleMap({mapId,topology:options.topology});
   if(map.id!==mapId||(options.topology&&options.ruleRevision==='1.5'))throw new RangeError('Incompatible topology');
   const ids = [...new Set(map.camps.flatMap(c => c.owner ? [c.owner] : []))];
@@ -17,10 +17,11 @@ export function createBattle(mapId: MapId, options: { id: string; ai?: AiPolicy;
   if((ruleRevision==='1.7'||ruleRevision==='1.8')&&(map.tutorial||!validLoadout(options.loadout??DEFAULT_LOADOUT)))throw new RangeError('Invalid tactical loadout');
   if(options.ai!==undefined&&(!options.ai||![1,2].includes(options.ai.version)||!Object.hasOwn(AI_CONFIG,options.ai.difficulty)||map.tutorial||ruleRevision!=='1.8'))throw new RangeError('Invalid AI policy');
   if(options.pace!==undefined&&(!validPace(options.pace)||map.tutorial||ruleRevision!=='1.8'))throw new RangeError('Invalid match pace');
+  if(options.engagementVersion!==undefined&&(options.engagementVersion!==1||ruleRevision!=='1.8'||map.tutorial))throw new RangeError('Invalid engagement rules');
   const policy=options.ai?policyConfig(options.ai):null;
   const abilities=ruleRevision==='1.8'?cityAbilityLayout(map,options.topology?.seed,options.topology?.version):null;
   const aiIds: FactionId[]=ids.filter(id=>id!=='P');
-  return { id: options.id, mapId, ...(options.pace?{pace:{...options.pace}}:{}), ...(options.ai?{ai:{...options.ai}}:{}), ...(options.topology?{topology:{...options.topology}}:{}), rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : options.pace?.durationMs??240000,
+  return { id: options.id, mapId, ...(options.engagementVersion?{engagementVersion:options.engagementVersion}:{}), ...(options.pace?{pace:{...options.pace}}:{}), ...(options.ai?{ai:{...options.ai}}:{}), ...(options.topology?{topology:{...options.topology}}:{}), rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : options.pace?.durationMs??240000,
     status: 'running', awaitingFirstDispatch: mapId === 'L01' && !options.firstDragCompleted, hasPlayerDispatch: false,
     camps: map.camps.map(c => ({ ...c, credit: ZERO, mobilizeUntil: 0, bonusBudget: ZERO, feintUntil: 0, ...(abilities?{ability:abilities.get(c.id)!,defenseCredit:0,rampartUntil:0}:{}), nextShotAtMs: (()=>{const kind=weaponOf({ruleRevision},{...c,...(abilities?{ability:abilities.get(c.id)!}:{})} as Camp);return c.owner&&kind?weaponInterval(kind,c.tier):null;})() })),
     factions: ids.map(id => ({ id, eliminated: false, rank: null, passives: !map.tutorial && id === 'P' ? { ...options.passives ?? emptyPassives() } : emptyPassives(),
@@ -164,7 +165,7 @@ function produce(b: Battle, toMs: number, events: BattleEvent[],properties:(c:Ca
   b.gameMs = toMs;
   for (const c of b.camps) {
     if (c.mobilizeUntil && c.mobilizeUntil <= toMs) { c.mobilizeUntil = 0; c.bonusBudget = ZERO; }
-    if(c.rampartUntil&&c.rampartUntil<=toMs){c.rampartUntil=0;if(c.ability!=='wood')c.defenseCredit=0;}
+    if(c.rampartUntil&&c.rampartUntil<=toMs){c.rampartUntil=0;if(c.ability!=='wood'&&!(b.engagementVersion===1&&c.type==='fort'))c.defenseCredit=0;}
     if (c.feintUntil <= toMs) c.feintUntil = 0;
   }
 }
@@ -187,7 +188,7 @@ function arrivals(b: Battle, events: BattleEvent[]): Army[] {
     const majority = [...attackers].find(([, n]) => n > total - n);
     const strength = majority ? 2 * majority[1] - total : 0;
     const inspiredSurvivors=majority?Math.floor((inspired.get(majority[0])??0)*strength/majority[1]):0;
-    const damage=defendedDamage(b,c,strength+Math.floor(inspiredSurvivors/4));
+    const damage=defendedDamage(b,c,strength+Math.floor(inspiredSurvivors/4),defenders);
     const impact=incoming.find(a=>a.faction!==oldOwner);
     for(const a of incoming)emit(b,events,{type:'arrival',sourceId:a.sourceId,targetId:c.id,faction:a.faction,amount:a.remainingCount,reason:a.faction===oldOwner?'friendly':'enemy',...(a===impact?{defenderLoss:Math.min(defenders,damage),...(strength>0&&woodActive(b,c)?{ability:'wood' as const}:{})}:{})});
     if (majority && damage > defenders) {
@@ -198,7 +199,8 @@ function arrivals(b: Battle, events: BattleEvent[]): Army[] {
       const weapon=weaponOf(b,c);c.nextShotAtMs=weapon?b.gameMs+weaponInterval(weapon,c.tier):null;
       if(b.ruleRevision==='1.8'){c.defenseCredit=0;c.rampartUntil=0;}
       for(const a of [...b.armies,...due])if(a.relayTargetId&&(a.sourceId===c.id||a.targetId===c.id))delete a.relayTargetId;
-      emit(b, events, { type: 'capture', targetId: c.id, faction: c.owner, amount: c.garrison });
+      const winner=factionOf(b,c.owner),refund=winner?rewardCapture(b,winner):0;
+      emit(b, events, { type: 'capture', targetId: c.id, faction: c.owner, amount: c.garrison, ...(refund?{cooldownRefundMs:refund}:{}) });
     } else c.garrison = defenders - damage;
     const beforeCap=c.garrison;cap(b, c);
     if(beforeCap>c.garrison)emit(b,events,{type:'overflow',targetId:c.id,amount:beforeCap-c.garrison});

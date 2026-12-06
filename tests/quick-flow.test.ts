@@ -120,7 +120,7 @@ for(const [width,height]of SIZES){
 test('expired pause: the top exit returns home and preserves the saved battle instead of offering continue',async()=>{
   const {session,view,find}=await harness(375,812);
   await session.start('L01');await session.pause();session.match!.realStartedAt=NOW-86400001;view.draw(1000);
-  assert.equal(session.expired,true);const before=JSON.stringify(session.match!.battle),exit=find('back');assert.equal(exit.label,'回首页');
+  assert.equal(session.expired,true);assert.ok(!view.regions.some(r=>r.id==='resume'),'expired status must have no button hit target');const before=JSON.stringify(session.match!.battle),exit=find('back');assert.equal(exit.label,'回首页');
   exit.run();for(let i=0;i<60&&session.busy;i++)await new Promise(resolve=>setImmediate(resolve));view.draw(1200);
   assert.equal(session.page,'home');assert.equal(JSON.stringify(session.match!.battle),before);assert.equal(session.match!.battle.status,'paused');
 });

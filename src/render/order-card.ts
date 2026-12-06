@@ -30,7 +30,9 @@ export function drawOrderMount(ctx:CanvasRenderingContext2D,x:number,y:number,w:
  */
 export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,clock=0,reduced=true):void{
   if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint','barrage','rampart'].includes(id))return;
-  const top=y+(pressed?2:0),titleHeight=22;
+  const top=y+(pressed&&!reduced?2:0),titleHeight=22;
+  ctx.save();
+  if(pressed&&!reduced){ctx.translate(x+w/2,y+h/2);ctx.scale(.975,.975);ctx.translate(-x-w/2,-y-h/2);}
   ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';
   ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
   const nativeGray=!available&&typeof ctx.filter==='string';
@@ -58,11 +60,13 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
     rounded(ctx,x+4,top+4,w-8,h-8,2);ctx.stroke();ctx.restore();
   }
   if(selected&&available){
+    ctx.strokeStyle='#F3CD80';ctx.lineWidth=3;rounded(ctx,x+1,top+1,w-2,h-2,3);ctx.stroke();
     rounded(ctx,x+2,top+2,w-4,h-4,1);ctx.strokeStyle='#964734';ctx.lineWidth=1.5;ctx.stroke();
     // A small cinnabar check seal reads in greyscale too and leaves the inventory corner free.
     ctx.fillStyle='#964734';ctx.fillRect(x+5,top+5,10,10);
     ctx.strokeStyle='#F3E7C9';ctx.lineWidth=1.1;ctx.lineCap='round';ctx.beginPath();
     ctx.moveTo(x+7,top+10);ctx.lineTo(x+9,top+12);ctx.lineTo(x+13,top+8);ctx.stroke();
   }
+  ctx.restore();
   ctx.restore();
 }

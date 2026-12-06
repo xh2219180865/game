@@ -1,3 +1,5 @@
+import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
+import {CARD_IDS} from '../src/core/progress.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +22,7 @@ type AudioMode='available'|'missing'|'create-failure'|'start-failure'|'suspend-r
 type WindowProbe={width:number;height:number;safeTop:number;safeBottom:number;menu:'missing'|(()=>unknown)};
 async function idle(s:GameSession){for(let i=0;i<100;i++){await new Promise(resolve=>setImmediate(resolve));if(!s.busy)return;}assert.equal(s.busy,0);}
 
-async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'pending'='success',windowOptions:Partial<WindowProbe>={}){
+async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'pending'='success',windowOptions:Partial<WindowProbe>={},launchQuery?:unknown){
   const geometry:WindowProbe={width:375,height:812,safeTop:44,safeBottom:778,menu:()=>({bottom:60}),...windowOptions};
   let now=Date.parse('2026-09-12T12:00:00+08:00'),writes=0,failWrites=false,creates=0,resumes=0,suspends=0,holdWrite=false,vibrations=0,pendingWrite:(()=>void)|null=null;
   const frames:(()=>void)[]=[],listeners:Record<string,(e?:unknown)=>void>={},data=new Map<string,string>(),texts:string[]=[],oscillators:{disconnected:boolean;started:boolean;onended:(()=>void)|null}[]=[];
@@ -35,7 +37,8 @@ async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'p
       start(){if(mode==='start-failure')throw new Error('native start failed');osc.started=true;},stop(){},connect(){},disconnect(){osc.disconnected=true;}};oscillators.push(osc);return osc;},
   };
   const imagePaths:string[]=[],pendingImages:{onload:(()=>void)|null;onerror:(()=>void)|null}[]=[];
-  const wx={createCanvas:()=>canvas,createImage(){
+  const shares:{title:string;query:string}[]= [];let shareMenu:(()=>{title:string;query:string})|undefined;
+  const wx={getLaunchOptionsSync:()=>({query:launchQuery}),shareAppMessage:(o:{title:string;query:string})=>shares.push(o),onShareAppMessage:(fn:()=>{title:string;query:string})=>{shareMenu=fn;},showShareMenu:()=>{},createCanvas:()=>canvas,createImage(){
     const image={width:800,height:600,onload:null as (()=>void)|null,onerror:null as (()=>void)|null,
       set src(path:string){imagePaths.push(path);if(artMode==='pending')pendingImages.push(image);else if(artMode==='failure')image.onerror?.();else image.onload?.();},
     };return image;
@@ -59,7 +62,7 @@ async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'p
     assert.ok(to,'tutorial has a neutral destination');const x=board.x+from.x*board.k,y=board.y+from.y*board.k,tx=board.x+to.x*board.k,ty=board.y+to.y*board.k;
     touch('start',x,y);if(move)touch('move',tx,ty);touch('end',tx,ty);await idle(s);assert.equal(s.match!.battle.armies.length,1,'native touch dispatch reaches real rules');
   };
-  return {s,v,audio,vm,data,canvas,texts,sound,oscillators,listeners,frame,tap,touch,start,dispatch,imagePaths,
+  return {s,v,audio,vm,data,shares,shareMenu:()=>shareMenu?.(),canvas,texts,sound,oscillators,listeners,frame,tap,touch,start,dispatch,imagePaths,
     setWindow:(next:Partial<WindowProbe>)=>{Object.assign(geometry,next);wx.getMenuButtonBoundingClientRect=geometry.menu==='missing'?undefined:()=>geometry.menu==='missing'?undefined:geometry.menu();},
     artStatus:()=>vm.WechatEntryProbe.getArtStatus() as {ready:number;loading:number;failed:number;total:number},
     finishImages:()=>{artMode='success';pendingImages.forEach(image=>image.onload?.());},
@@ -216,4 +219,47 @@ test('WeChat haptics: only player captures vibrate, hidden or disabled feedback 
   emit([capture('P',10003)]);assert.equal(h.stats().vibrations,1,'rate limited');
   h.listeners.hide!();await idle(h.s);emit([capture('P',10004)]);assert.equal(h.stats().vibrations,1);
   h.listeners.show!();await h.s.setting('vibration');emit([capture('P',10005)]);assert.equal(h.stats().vibrations,1);
+});
+
+const invitationCode=()=>encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}});
+test('WeChat entry is inert with missing wx or an incomplete runtime',()=>{
+ for(const globals of [{},{wx:{}},{wx:{createCanvas:3}}])assert.doesNotThrow(()=>runInContext(bundle,createContext(globals)));
+});
+test('cold launch challenge displays friend target without bypassing first lesson',async()=>{
+ const h=await harness('available','success',{}, {campaign:invitationCode()});h.frame();
+ assert.equal(h.v.modal?.title,'好友挑战帖');assert.match(h.v.modal!.body,/7 城／123 兵/);assert.match(h.v.modal!.body,/首关/);
+ await h.tap('modal-confirm');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
+});
+test('hot challenge confirms one-click same-map start, no duplicate popup or overwrite',async()=>{
+ const h=await harness();h.s.profile!.tutorialFirstWins=['L01','L02','L03'];h.s.profile!.firstDragCompleted=true;h.s.profile!.unlockedCardIds=[...CARD_IDS];
+ const before=JSON.stringify(h.s.profile);h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.equal(h.v.modal?.title,'好友挑战帖');assert.equal(JSON.stringify(h.s.profile),before);
+ await h.tap('modal-confirm');assert.equal(h.s.page,'battle');const b=h.s.match!.battle;assert.equal(b.topology!.seed,998);assert.equal(b.ai!.difficulty,'normal');assert.equal(b.deadlineMs,180000);assert.equal(parseCampaign(h.s.match!.challengeCode)?.score?.troops,123);
+ h.listeners.hide!();await idle(h.s);h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.notEqual(h.v.modal?.title,'好友挑战帖');assert.equal(h.s.match!.battle.id,b.id);
+});
+test('ongoing battle keeps its save and buffers a different incoming challenge',async()=>{
+ const h=await harness();await h.start();const id=h.s.match!.battle.id;
+ h.listeners.show!({query:{campaign:invitationCode()}});await idle(h.s);h.frame();assert.equal(h.v.modal?.title,'好友挑战帖');assert.equal(h.v.modal?.label,'保留挑战');
+ await h.tap('modal-confirm');assert.equal(h.s.match!.battle.id,id);assert.equal(h.s.deferredChallenge,invitationCode());assert.equal(h.s.page,'pause');
+});
+test('preparation share and menu share contain identical valid encoded campaign',async()=>{
+ const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.page='prepare';h.frame();
+ await h.tap('prepare-options');for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-copy');i++){h.v.wheel(20);h.frame();}await h.tap('campaign-copy');assert.equal(h.shares.length,1);const card=h.shares[0]!,menu=h.shareMenu()!;
+ assert.equal(menu.query,card.query);const code=decodeURIComponent(card.query.slice('campaign='.length));assert.ok(parseCampaign(code));assert.equal(h.s.match,null);
+});
+
+test('invalid shared query and failed challenge save cannot replace player progress',async()=>{
+ const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['mobilize','supply','farming'];
+ const before=JSON.stringify(h.s.profile);h.listeners.show!({query:{campaign:'MD1.broken'}});h.frame();assert.equal(h.s.challengeInvitation,null);assert.equal(JSON.stringify(h.s.profile),before);
+ h.listeners.show!({query:{campaign:invitationCode()}});h.frame();h.failWrites();await h.tap('modal-confirm');assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
+});
+test('wechat bootstrap is safe to evaluate outside WeChat',()=>{
+ const boot=buildSync({entryPoints:[fileURLToPath(new URL('../src/platform/wechat-boot.ts',import.meta.url))],bundle:false,format:'iife',target:'es2017',write:false}).outputFiles[0]!.text;
+ for(const globals of [{},{wx:{}},{wx:{createCanvas:3,getSystemInfoSync:4}}])assert.doesNotThrow(()=>runInContext(boot,createContext(globals)));
+});
+
+test('pending reward keeps its exact contents when an incoming challenge is acknowledged',async()=>{
+ const h=await harness(),p=h.s.profile!;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['mobilize','supply','farming'];
+ p.choice={choiceId:'pending-reward',matchId:'finished',kind:'mixed',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...p.unlockedCardIds],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+ const before=JSON.stringify(p),bytes=[...h.data];h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.equal(h.v.modal?.label,'保留挑战');await h.tap('modal-confirm');
+ assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);assert.equal(h.s.deferredChallenge,invitationCode());
 });

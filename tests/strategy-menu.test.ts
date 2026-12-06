@@ -85,11 +85,11 @@ for(const [width,height]of SIZES)test(`strategy pending reward ${width}: catalog
 for(const [width,height]of SIZES)for(const maximum of [false,true])test(`preparation strategy details ${width}, maximum ${maximum}: real nine-card entries preserve exact holdings and bonuses separately from the catalogue`,async()=>{
   const h=await harness(width,height),p=h.s.profile!;
   if(maximum){for(const id of Object.keys(p.activeInventory))p.activeInventory[id as keyof typeof p.activeInventory]=Number.MAX_SAFE_INTEGER;for(const id of Object.keys(p.passiveLevels))p.passiveLevels[id as keyof typeof p.passiveLevels]=Number.MAX_SAFE_INTEGER;}
-  h.s.page='prepare';h.draw();const before=h.snapshot();
+  h.s.page='prepare';h.draw();h.seek('prepare-rules');h.tap('prepare-rules');h.draw();const before=h.snapshot();
   for(const id of DISPLAY_IDS){
     const entry=h.seek(`prepare-card-${id}`),offset=h.state.scroll,kind=CARDS[id].kind;
     const value=kind==='active'?p.activeInventory[id as keyof typeof p.activeInventory]:p.passiveLevels[id as keyof typeof p.passiveLevels];
-    assert.ok(entry.w>=44&&entry.h>=44);assert.ok(entry.y>=60&&entry.y+entry.h<h.find('start-arena').y);assert.equal(entry.label,id==='barrage'||id==='rampart'?`${CARDS[id].short} · ${TACTICS[id].role}`:kind==='active'?`查看${CARDS[id].name}，${TACTICS[id as keyof typeof TACTICS].cooldown/1000} 秒冷却`:`查看${CARDS[id].name}，${value}层`);
+    assert.ok(entry.w>=44&&entry.h>=44);assert.ok(entry.y>=60&&entry.y+entry.h<h.find('start-arena').y);assert.equal(entry.label,kind==='active'?`${CARDS[id].short} · ${TACTICS[id as keyof typeof TACTICS].cooldown/1000} 秒`:`${CARDS[id].name} · ${value>999?'999+':value} 层`);
     h.tap(`prepare-card-${id}`);h.draw();assert.equal(h.s.page,'prepare');assert.ok(!h.v.regions.some(r=>r.id==='start-arena'));
     h.seek('card-rules');h.tap('card-rules');h.draw();h.v.wheel(-10000);h.draw();const texts=new Set<string>(),fixed=[h.find('card-sheet-close'),h.find('card-sheet-done')].map(rect);
     for(let i=0;i<120;i++){

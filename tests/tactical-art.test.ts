@@ -65,7 +65,7 @@ test('marching keeps a direction chevron in reduced and crowded modes while remo
 test('projectiles remain short, legible and bounded on both axes, with static reduced-motion direction',()=>{
   for(const volley of [false,true])for(const reduced of [false,true])for(const crowded of [false,true])for(const to of [{x:30,y:260},{x:230,y:40},{x:30,y:40}]){
     const draw=(age:number)=>{const d=drawing();shotAccent(d.ctx,{x:30,y:40},to,'P',age,volley,reduced,crowded);d.balanced();return d.calls;};
-    const calls=draw(160),shaftCount=volley&&!crowded?3:1;
+    const calls=draw(160),shaftCount=volley&&!crowded?5:1;
     assert.equal(calls.filter(c=>c.op==='stroke').length,shaftCount*2);
     assert.deepEqual(draw(300),[]);
     if(reduced)assert.deepEqual(draw(80),draw(160));
@@ -111,7 +111,8 @@ test('hastened marches retain two direction marks with no animated dust in reduc
     const draw=(hastened:boolean)=>{const d=drawing();marchTrail(d.ctx,{x:180,y:300},1.7,'E2',1300,reduced,crowded,hastened);d.balanced();return d.calls;};
     const ordinary=draw(false),hastened=draw(true);
     assert.equal(ordinary.filter(c=>c.op==='moveTo').length,1);
-    assert.equal(hastened.filter(c=>c.op==='moveTo').length,2);
+    assert.equal(hastened.filter(c=>c.op==='moveTo').length,reduced||crowded?2:5);
+    assert.equal(hastened.filter(c=>c.op==='stroke'&&c.style.strokeStyle==='#FFE5A1').length,reduced||crowded?0:3);
     assert.equal(hastened.filter(c=>c.op==='ellipse').length,reduced||crowded?0:3);
     assert.deepEqual(hastened.filter(c=>['translate','rotate','fillText'].includes(c.op)),ordinary.filter(c=>['translate','rotate','fillText'].includes(c.op)),'speed marker cannot move the army anchor or invent a count');
   }

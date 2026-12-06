@@ -1,3 +1,4 @@
+import {weeklyMerit} from '../core/weekly-honors.ts';
 import { validPace } from '../core/pace.ts';
 import {parseCampaign,sameCampaign,scoreOf} from '../core/campaign.ts';
 import {validReview} from '../core/battle-review.ts';
@@ -28,6 +29,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
   if(b.topology!==undefined)requireValue(validTopology(b.topology)&&b.ruleRevision!=='1.5'&&TEMPLATE_MAPS[b.topology.template]===b.mapId,'地图生成版本或种子异常');
   if(b.ai!==undefined)requireValue(record(b.ai)&&Object.keys(b.ai).length===2&&[1,2].includes(b.ai.version)&&Object.hasOwn(AI_CONFIG,b.ai.difficulty)&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'电脑难度配置异常');
   if(b.pace!==undefined)requireValue(validPace(b.pace)&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'对战节奏配置异常');
+  if(b.engagementVersion!==undefined)requireValue(b.engagementVersion===1&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'破城与守备规则不兼容');
   const map=battleMap(b);
   requireValue(integer(b.gameMs)&&integer(b.nextEntityId)&&b.nextEntityId>0&&integer(b.nextEventId)&&b.nextEventId>0,'战场时钟或序号异常');
   requireValue(['running','paused','finished'].includes(b.status)&&typeof b.awaitingFirstDispatch==='boolean'&&typeof b.hasPlayerDispatch==='boolean','战场状态异常');
@@ -62,7 +64,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
     requireValue(c.mobilizeUntil>0||compare(c.bonusBudget,ZERO)===0,'无鼓令却存在预算');
     requireValue(c.garrison<campCapacity(c,owner)||compare(c.credit,ZERO)===0,'满营不应保留生产额度');
     requireValue(c.owner!==null||(compare(c.credit,ZERO)===0&&c.mobilizeUntil===0&&c.feintUntil===0),'中立营地不能生产或携带效果');
-    if(abilities)requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<5&&(c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.defenseCredit===0),'城池能力或减伤余量异常');
+    if(abilities)requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<(b.engagementVersion===1?100:5)&&(b.engagementVersion===1&&c.type==='fort'||c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.defenseCredit===0),'城池能力或减伤余量异常');
     else requireValue(c.ability===undefined&&c.defenseCredit===undefined&&c.rampartUntil===undefined,'旧战场不能携带城池能力');
     if(abilities)requireValue(integer(c.rampartUntil)&&(c.rampartUntil===0||c.owner!==null&&c.rampartUntil>b.gameMs&&c.rampartUntil<=b.gameMs+6000),'坚壁期限异常');
     const weapon=weaponOf(b,c);
@@ -97,6 +99,10 @@ export function validateBattle(value:unknown):asserts value is Battle {
   if(b.result)requireValue(integer(b.result.playerRank)&&b.result.playerRank>=1&&b.result.playerRank<=ids.length&&b.result.atMs===b.gameMs&&['last-camp','deadline','eliminated'].includes(b.result.reason),'终局记录异常');
 }
 
+function validWeekBest(v:unknown):boolean{
+  if(!record(v))return false;
+  return integer(v.rank)&&v.rank>=1&&v.rank<=4&&typeof v.won==='boolean'&&(!v.won||v.rank===1)&&integer(v.camps)&&v.camps<=12&&integer(v.troops)&&integer(v.atMs)&&v.atMs<=240000;
+}
 export function validateProfile(value:unknown):asserts value is Profile {
   requireValue(record(value),'存档数据格式异常');const p=value as unknown as Profile;
   requireValue(text(p.generation)&&integer(p.nextMatchSequence)&&p.nextMatchSequence>0,'本地会话编号异常');
@@ -115,6 +121,12 @@ export function validateProfile(value:unknown):asserts value is Profile {
     const r=p.weeklyRecord;
     requireValue(record(r)&&integer(r.archivedWeeks)&&r.archivedWeeks>0&&integer(r.totalWins)&&integer(r.bestWins)&&integer(r.lastWeekWins)
       &&r.totalWins>=r.bestWins&&r.bestWins>=r.lastWeekWins&&week(r.lastWeekId)&&r.lastWeekId<p.weekId,'永久周战绩异常');
+  }
+  if(p.weekBest!==undefined)requireValue(validWeekBest(p.weekBest),'本周最佳战绩异常');
+  if(p.weeklyHonors!==undefined){
+    const r=p.weeklyHonors;
+    requireValue(record(r)&&r.version===1&&week(r.weekId)&&r.weekId<p.weekId&&r.weekId===p.weeklyRecord?.lastWeekId&&integer(r.champions)&&r.champions===p.weeklyRecord.lastWeekWins&&counts(r.passiveLevels,PASSIVE_IDS)&&(r.best===null||validWeekBest(r.best))&&typeof r.acknowledged==='boolean','周封赏记录异常');
+    requireValue([r.requestedMerit,r.appliedMerit,r.meritBefore,r.meritAfter].every(integer)&&r.requestedMerit===weeklyMerit(r.champions,r.passiveLevels)&&r.appliedMerit===Math.min(r.requestedMerit,Number.MAX_SAFE_INTEGER-r.meritBefore)&&r.meritAfter===r.meritBefore+r.appliedMerit&&p.highestRankPoints>=r.meritAfter,'周封赏军功异常');
   }
   for(const id of ACTIVE_IDS)requireValue(p.activeInventory[id]===0||unlocked.includes(id),'未解锁主动存在库存');
   for(const id of PASSIVE_IDS)requireValue(p.passiveLevels[id]===0||unlocked.includes(id),'未解锁被动存在层数');
@@ -135,7 +147,7 @@ export function validateProfile(value:unknown):asserts value is Profile {
     if(r.bonusMerit!==undefined)requireValue(integer(r.bonusMerit)&&r.bonusMerit>0&&r.bonusMerit===r.rankDeltaApplied&&r.modeId==='arena-four'&&r.settlementKind==='natural','激励军功记录异常');
     if(r.review!==undefined)requireValue(validReview(r.review),'战报过程记录异常');
     if(r.campaignCode!==undefined){const code=parseCampaign(r.campaignCode);requireValue(code&&r.result&&TEMPLATE_MAPS[code.topology.template]===r.mapId&&JSON.stringify(code.score)===JSON.stringify(scoreOf(r.result)),'战役令与结算不一致');}
-    if(r.challengeCode!==undefined){const code=parseCampaign(r.challengeCode),own=parseCampaign(r.campaignCode);requireValue(code&&own&&JSON.stringify(code.topology)===JSON.stringify(own.topology)&&code.durationMs===own.durationMs&&code.aiVersion===own.aiVersion&&code.difficulty===own.difficulty,'挑战战报配置异常');}
+    if(r.challengeCode!==undefined){const code=parseCampaign(r.challengeCode),own=parseCampaign(r.campaignCode);requireValue(code&&own&&JSON.stringify(code.topology)===JSON.stringify(own.topology)&&code.durationMs===own.durationMs&&code.aiVersion===own.aiVersion&&code.difficulty===own.difficulty&&code.engagementVersion===own.engagementVersion,'挑战战报配置异常');}
     requireValue(r.meritPolicy===undefined||r.meritPolicy==='growth-v1'||r.meritPolicy==='tiered-v1','结果军功规则不兼容');
     requireValue(text(r.matchId)&&Object.hasOwn(MAPS,r.mapId)&&integer(r.settledAt)&&week(r.settlementWeek)&&typeof r.resultAcknowledged==='boolean'&&typeof r.qualified==='boolean','结果基础字段异常');
     requireValue(['natural','forfeit','technical_void'].includes(r.settlementKind)&&['arena-four','tutorial'].includes(r.modeId),'结果分类异常');

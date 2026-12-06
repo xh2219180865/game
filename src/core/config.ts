@@ -3,6 +3,10 @@ import { add, asNumber, fraction, multiply, ONE } from './fraction.ts';
 import type { Fraction } from './fraction.ts';
 import type { Battle, Camp, CampType, Faction, PassiveLevels, ActiveInventory, Tier, TroopType } from './types.ts';
 
+/** Version 1 applies only to explicitly opted-in new battles. Keep shipped versions stable. */
+export const ENGAGEMENT_V1 = { captureCooldownMs:4000, guardReductionPercent:10 } as const;
+export const WEEKLY_HONORS_V1 = { meritPerWin:3, meritPerLayer:2, maximumMerit:120 } as const;
+
 export const CAMP_CONFIG: Record<CampType, { name: string; troop: TroopType; troopName: string; rate: Fraction; speed: number }> = {
   barracks: { name: '步兵营', troop: 'infantry', troopName: '步兵', rate: fraction(6, 5), speed: 1 },
   archery: { name: '弓营', troop: 'archer', troopName: '弓兵', rate: fraction(4, 5), speed: 1 },

@@ -50,7 +50,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]])test(`upgrade shortcu
   assert.equal(r.w,44);assert.equal(r.h,31);
   const plaque=(h.view as unknown as {campBadge(c:typeof c):{x:number;y:number;width:number}}).campBadge(c);
   const visual=(h.view as unknown as {campVisual(c:typeof c):{top:number;roof:number}}).campVisual(c);
-  assert.equal(plaque.y,point.y+18,'badge sits in front of the gate, below the roof');
+  assert.equal(plaque.y,point.y+27,'badge sits in front of the gate, below the roof');
   assert.ok(plaque.y-14>visual.roof,'the roof silhouette remains clear');
   assert.equal(r.x+r.w/2,plaque.x);assert.equal(r.y+15,plaque.y);
   assert.equal((h.view as unknown as {campAt(x:number,y:number):typeof c}).campAt(plaque.x,plaque.y)?.id,c.id,'the floating number remains a camp target');

@@ -1,3 +1,4 @@
+import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadWechatFont } from './fonts.ts';
 import {wechatSharing,type WechatSharingApi} from './wechat-sharing.ts';
 import {launchCampaign} from './sharing.ts';
@@ -30,9 +31,12 @@ interface WechatPort extends WechatSharingApi {
   onHide(callback:()=>void):void;
   onShow(callback:(options?:{query?:unknown})=>void):void;
   onWindowResize?(callback:()=>void):void;
-  vibrateShort?(options:{type:'light'}):void;
+  vibrateShort?(options:{type:'light'|'medium';fail?:()=>void}):void;
 }
 declare const wx:WechatPort;
+let session:GameSession,view:GameView,audio:GameAudio;
+// Also safe when this entry is accidentally imported by a browser or a partial host.
+if(typeof wx!=='undefined'&&wx&&['createCanvas','createImage','getStorageSync','setStorage','removeStorage','onTouchStart','onTouchMove','onTouchEnd','onTouchCancel','onHide','onShow'].every(key=>typeof (wx as unknown as Record<string,unknown>)[key]==='function')&&(typeof wx.getWindowInfo==='function'||typeof wx.getSystemInfoSync==='function')){
 loadWechatFont(wx);
 function reportArt(){if(getArtStatus().failed)console.warn('部分画面资源未载入，暂用简化画面，可重新载入。');}
 void loadArt(()=>wx.createImage()).then(reportArt);
@@ -43,23 +47,31 @@ const storage:StoragePort={
   write(key,data){return new Promise((resolve,reject)=>wx.setStorage({key,data,success:resolve,fail:reject}));},
   remove(key){return new Promise((resolve,reject)=>wx.removeStorage({key,success:resolve,fail:reject}));},
 };
-const audio=new GameAudio(()=>{if(!wx.createWebAudioContext)throw new Error('WebAudio unavailable');return wx.createWebAudioContext();},()=>Date.now(),()=>{if(!hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
-let view:GameView,lastVibration=0;
-function vibrate(){if(!hidden&&session.profile?.settings.vibration&&Date.now()-lastVibration>=500){lastVibration=Date.now();wx.vibrateShort?.({type:'light'});}}
-const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
+audio=new GameAudio(()=>{if(typeof wx.createWebAudioContext!=='function')throw new Error('WebAudio unavailable');return wx.createWebAudioContext();},()=>Date.now(),()=>{if(!hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
+
+const feedback=feedbackPort({enabled:()=>!hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
+  if(typeof wx!=='undefined'&&typeof wx.vibrateShort==='function')wx.vibrateShort({type,fail:()=>{}});
+}});
+const battleFeedback=new BattleFeedback(feedback);
+function vibrate(){feedback.playFeedback('tactic');}
+session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
   view.events(events);audio.play(events,!hidden&&(session.profile?.settings.sound??false),session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
-  if(events.some(e=>e.type==='capture'&&e.faction==='P'))vibrate();
+  battleFeedback.consume(events,session.match?.battle.id??session.profile?.latestResult?.matchId??'',session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
-view.sharing=wechatSharing(wx);
+view.sharing=wechatSharing(wx,()=>{
+  const record=session.profile?.latestResult;
+  if(session.page==='result'&&record?.campaignCode){const own=record.result?.stats.find(s=>s.faction==='P');return {title:own?`谋定山河 · 挑战 ${own.camps} 城／${own.troops} 兵`:'谋定山河 · 同图挑战',code:record.campaignCode};}
+  return {title:'谋定山河 · 邀友同图一战',code:session.page==='prepare'?session.preparationCode()??undefined:undefined};
+});
 let loaded=false,incoming:string|null=null,lastIncoming:string|null=null;
-try{incoming=launchCampaign(wx.getLaunchOptionsSync?.().query);}catch{/* Launch metadata is optional on old runtimes. */}
-function receiveCampaign(code:string|null):void{if(code===null)return;if(!loaded){incoming=code;return;}if(code===lastIncoming)return;lastIncoming=code;session.importCampaign(code);}
+try{incoming=launchCampaign(typeof wx.getLaunchOptionsSync==='function'?wx.getLaunchOptionsSync().query:undefined);}catch{/* Launch metadata is optional on old runtimes. */}
+function receiveCampaign(code:string|null):void{if(code===null)return;if(!loaded){incoming=code;return;}if(code===lastIncoming)return;lastIncoming=code;if(session.receiveChallenge(code)&&session.page==='battle')void session.suspend();}
 function resize():void{
-  const info=wx.getWindowInfo?.()??wx.getSystemInfoSync(),ratio=Math.min(info.pixelRatio,3),safeTop=info.safeArea?.top??16;
+  const info=(typeof wx.getWindowInfo==='function'?wx.getWindowInfo():wx.getSystemInfoSync()),ratio=Math.min(info.pixelRatio,3),safeTop=info.safeArea?.top??16;
   let menuBottom:number|undefined;
-  try{menuBottom=wx.getMenuButtonBoundingClientRect?.()?.bottom;}catch{/* Some runtimes cannot report menu geometry. */}
+  try{menuBottom=(typeof wx.getMenuButtonBoundingClientRect==='function'?wx.getMenuButtonBoundingClientRect():undefined)?.bottom;}catch{/* Some runtimes cannot report menu geometry. */}
   const top=typeof menuBottom==='number'&&Number.isFinite(menuBottom)&&menuBottom>safeTop&&menuBottom<=info.windowHeight?menuBottom+6:safeTop+44;
   canvas.width=Math.round(info.windowWidth*ratio);canvas.height=Math.round(info.windowHeight*ratio);ctx!.setTransform(ratio,0,0,ratio,0,0);
   view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom:Math.max(12,info.windowHeight-(info.safeArea?.bottom??info.windowHeight))};
@@ -71,7 +83,7 @@ wx.onTouchEnd(e=>{for(const t of e.changedTouches)view.up(t.identifier,t.clientX
 wx.onTouchCancel(e=>{for(const t of e.changedTouches)view.cancel(t.identifier);});
 let hidden=false,last=Date.now(),previousPage=session.page;
 wx.onHide(()=>{hidden=true;view.cancel();audio.suspend();void session.suspend();});
-wx.onShow(options=>{hidden=false;last=Date.now();resize();void retryArt().then(reportArt);receiveCampaign(launchCampaign(options?.query));});wx.onWindowResize?.(resize);
+wx.onShow(options=>{hidden=false;last=Date.now();resize();void retryArt().then(reportArt);receiveCampaign(launchCampaign(options?.query));});if(typeof wx.onWindowResize==='function')wx.onWindowResize(resize);
 function frame():void{
   const now=Date.now();if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!hidden)session.tick(Math.min(250,Math.max(0,now-last)));last=now;
   if(!session.profile?.settings.sound)audio.stop();
@@ -79,3 +91,5 @@ function frame():void{
   view.draw(now);requestAnimationFrame(frame);
 }
 resize();void session.load().then(()=>{loaded=true;receiveCampaign(incoming);});requestAnimationFrame(frame);
+
+}

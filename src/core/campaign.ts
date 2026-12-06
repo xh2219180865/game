@@ -3,13 +3,14 @@ import type {AiDifficulty} from './ai-config.ts';
 import {validTopology} from './topology.ts';
 
 export interface ChallengeScore {atMs:number;camps:number;troops:number;rank:number;won:boolean}
-export interface Campaign {topology:TopologySpec;durationMs:180000|240000;difficulty:AiDifficulty;aiVersion:1|2;passives:PassiveLevels;score?:ChallengeScore}
+export interface Campaign {engagementVersion?:1;topology:TopologySpec;durationMs:180000|240000;difficulty:AiDifficulty;aiVersion:1|2;passives:PassiveLevels;score?:ChallengeScore}
 const templates=['radial','pass','poisson'] as const;
 const uint=(n:unknown,max=Number.MAX_SAFE_INTEGER):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export function validCampaign(value:unknown):value is Campaign{
   if(!object(value)||!validTopology(value.topology)||![180000,240000].includes(value.durationMs as number)||!['beginner','normal'].includes(value.difficulty as string)||![1,2].includes(value.aiVersion as number)||!object(value.passives))return false;
   if(!['farming','logistics','fortification'].every(k=>uint((value.passives as Record<string,unknown>)[k])))return false;
+  if(value.engagementVersion!==undefined&&value.engagementVersion!==1)return false;
   const s=value.score;
   return s===undefined||object(s)&&uint(s.atMs,value.durationMs as number)&&uint(s.camps,12)&&uint(s.troops,10000000)&&uint(s.rank,4)&&s.rank>=1&&typeof s.won==='boolean'&&(!s.won||s.rank===1&&s.camps>0);
 }
@@ -17,7 +18,7 @@ function checksum(text:string):string{let h=2166136261;for(let i=0;i<text.length
 /** ASCII-only, bounded, versioned, portable to the minigame runtime. Checksum is typo detection, not authentication. */
 export function encodeCampaign(c:Campaign):string{
   if(!validCampaign(c))throw new RangeError('Invalid campaign');
-  const fields=['MD1',c.topology.version,templates.indexOf(c.topology.template),c.topology.seed,c.durationMs/1000,c.aiVersion,c.difficulty==='beginner'?0:1,c.passives.farming,c.passives.logistics,c.passives.fortification,...(c.score?[c.score.atMs,c.score.camps,c.score.troops,c.score.rank,c.score.won?1:0]:[])];
+  const fields=[...(c.engagementVersion===1?['MD2',1]:['MD1']),c.topology.version,templates.indexOf(c.topology.template),c.topology.seed,c.durationMs/1000,c.aiVersion,c.difficulty==='beginner'?0:1,c.passives.farming,c.passives.logistics,c.passives.fortification,...(c.score?[c.score.atMs,c.score.camps,c.score.troops,c.score.rank,c.score.won?1:0]:[])];
   const body=fields.map(v=>typeof v==='number'?v.toString(36):v).join('.');return `${body}.${checksum(body)}`;
 }
 export function parseCampaign(input:unknown):Campaign|null{
@@ -25,21 +26,22 @@ export function parseCampaign(input:unknown):Campaign|null{
   const lines=input.trim().split(/\r?\n/),codes=lines.filter(s=>/^战役令[：:]/.test(s.trim()));
   if(codes.length>1)return null;
   const raw=(codes.length?codes[0]!:input).trim().replace(/^战役令[：:]\s*/,''),parts=raw.split('.');
-  if(![11,16].includes(parts.length)||parts[0]!=='MD1'||!parts.slice(1).every(p=>/^[0-9a-z]{1,11}$/.test(p)))return null;
+  if(!(parts[0]==='MD1'&&[11,16].includes(parts.length)||parts[0]==='MD2'&&[12,17].includes(parts.length))||!parts.slice(1).every(p=>/^[0-9a-z]{1,11}$/.test(p)))return null;
   const body=parts.slice(0,-1).join('.');if(checksum(body)!==parts.at(-1))return null;
   const n=parts.slice(1,-1).map(p=>parseInt(p,36));if(n.some((v,i)=>!uint(v)||v.toString(36)!==parts[i+1]))return null;
+  const engagementVersion=parts[0]==='MD2'?n.shift():undefined;if(parts[0]==='MD2'&&engagementVersion!==1)return null;
   const [version,template,seed,seconds,aiVersion,difficulty,farming,logistics,fortification]=n;
   if(![0,1,2].includes(template!)||![0,1].includes(difficulty!))return null;
-  const c={topology:{version,template:templates[template!],seed},durationMs:seconds!*1000,difficulty:difficulty===0?'beginner':'normal',aiVersion,passives:{farming,logistics,fortification},...(n.length===14?{score:{atMs:n[9],camps:n[10],troops:n[11],rank:n[12],won:n[13]===1}}:{})};
+  const c={...(engagementVersion?{engagementVersion}:{}),topology:{version,template:templates[template!],seed},durationMs:seconds!*1000,difficulty:difficulty===0?'beginner':'normal',aiVersion,passives:{farming,logistics,fortification},...(n.length===14?{score:{atMs:n[9],camps:n[10],troops:n[11],rank:n[12],won:n[13]===1}}:{})};
   if(n.length===14&&![0,1].includes(n[13]!))return null;
   return validCampaign(c)?c:null;
 }
 export function campaignFromBattle(b:Battle):Campaign|null{
   if(b.ruleRevision!=='1.8'||!b.topology||!b.pace||!b.ai)return null;
   const score=b.result?scoreOf(b.result):undefined;if(b.result&&!score)return null;
-  return {topology:{...b.topology},durationMs:b.pace.durationMs,difficulty:b.ai.difficulty,aiVersion:b.ai.version,passives:{...b.factions.find(f=>f.id==='P')!.passives},...(score?{score}:{})};
+  return {...(b.engagementVersion?{engagementVersion:b.engagementVersion}:{}),topology:{...b.topology},durationMs:b.pace.durationMs,difficulty:b.ai.difficulty,aiVersion:b.ai.version,passives:{...b.factions.find(f=>f.id==='P')!.passives},...(score?{score}:{})};
 }
 export function scoreOf(r:BattleResult):ChallengeScore|null{const p=r.stats.find(s=>s.faction==='P');return p?{atMs:r.atMs,camps:p.camps,troops:p.troops,rank:r.playerRank,won:r.independentWinner==='P'}:null;}
 export function sameCampaign(c:Campaign,b:Battle):boolean{
-  return JSON.stringify(c.topology)===JSON.stringify(b.topology)&&c.durationMs===b.pace?.durationMs&&c.difficulty===b.ai?.difficulty&&c.aiVersion===b.ai?.version&&b.ruleRevision==='1.8';
+  return JSON.stringify(c.topology)===JSON.stringify(b.topology)&&c.durationMs===b.pace?.durationMs&&c.difficulty===b.ai?.difficulty&&c.aiVersion===b.ai?.version&&b.ruleRevision==='1.8'&&c.engagementVersion===b.engagementVersion;
 }

@@ -107,8 +107,8 @@ test('L01 cues follow actual first dispatch, expansion, defence and upgrade with
   b.armies=[];b.camps[0]!.garrison=30;assert.match(hint().id,/upgrade/);
   for(const id of ['L02','L03','A01'] as const)assert.equal(firstLessonCue(createBattle(id,{id:'other'})),null);
 });
-test('L01 lightweight tips expire without pausing or adding strategy controls',async()=>{
+test('L01 keeps teaching guidance without pausing or adding strategy controls',async()=>{
   const h=await harness(280,508);await h.s.start('L01');h.s.match!.battle.awaitingFirstDispatch=false;h.s.match!.battle.camps[1]!.owner='P';h.draw(0);
   assert.ok(h.d.texts.some(t=>t.text.includes('夺城成功')));assert.ok(!h.v.regions.some(r=>r.id.startsWith('card-')));
-  h.s.match!.battle.gameMs=6001;h.draw(6001);assert.ok(!h.d.texts.some(t=>t.text.includes('夺城成功')));assert.equal(h.s.match!.battle.status,'running');
+  h.s.match!.battle.gameMs=6001;h.draw(6001);assert.ok(h.d.texts.some(t=>t.text.includes('夺城成功')));assert.equal(h.s.match!.battle.status,'running');
 });

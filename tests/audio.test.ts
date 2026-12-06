@@ -1,3 +1,4 @@
+import {BattleFeedback,feedbackPort,silentFeedback} from '../src/platform/feedback.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,11 +34,11 @@ test('U16: four-voice ceiling preempts a less important voice and releases audio
   audio.suspend();assert.equal(oscillators.filter(o=>!o.disconnected).length,0);
 });
 for(const platform of ['browser','wechat'])test(`U16: ${platform} vibration requests share the 500 ms boundary and disabled requests are never queued`,()=>{
-  const source=readFileSync(new URL(`../src/platform/${platform}.ts`,import.meta.url),'utf8'),start=source.indexOf('function vibrate('),end=source.indexOf('\nconst session=',start);assert.ok(start>=0&&end>start);
+  const source=readFileSync(new URL(`../src/platform/${platform}.ts`,import.meta.url),'utf8'),start=source.indexOf('const feedback='),end=source.indexOf(platform==='browser'?'\nconst session=':'\nsession=',start);assert.ok(start>=0&&end>start);
   const code=transformSync(source.slice(start,end),{loader:'ts',target:'es2022'}).code;
   let now=1000;const calls:{at:number;payload:unknown}[]=[],session={profile:{settings:{vibration:true}}};
   const send=(payload:unknown)=>calls.push({at:now,payload});
-  const vibrate=new Function('session','Date','navigator','wx','document','hidden',`let lastVibration=0;${code};return vibrate;`)(session,{now:()=>now},{vibrate:send},{vibrateShort:send},{hidden:false},false) as ()=>void;
+  const vibrate=new Function('session','Date','navigator','wx','document','hidden','feedbackPort','BattleFeedback',`${code};return vibrate;`)(session,{now:()=>now},{vibrate:send},{vibrateShort:send},{hidden:false},false,feedbackPort,BattleFeedback) as ()=>void;
   vibrate();vibrate();now=1499;vibrate();assert.equal(calls.length,1);
   now=1500;vibrate();assert.equal(calls.length,2);session.profile.settings.vibration=false;now=2500;vibrate();now=3000;vibrate();assert.equal(calls.length,2);
   session.profile.settings.vibration=true;assert.equal(calls.length,2);vibrate();now=3499;vibrate();assert.equal(calls.length,3);now=3500;vibrate();
@@ -52,7 +53,7 @@ for(const platform of ['browser','wechat'])test(`H15: ${platform} event routing 
   const {audio,oscillators,event,time}=harness(),source=readFileSync(new URL(`../src/platform/${platform}.ts`,import.meta.url),'utf8');
   const start=source.indexOf('events:events=>{')+'events:events=>{'.length,end=source.indexOf('\n}});',start);assert.ok(start>0&&end>start);
   const session={restorationVersion:1,profile:{settings:{sound:true}},match:{battle:{id:'same-match'}}};
-  const route=new Function('view','audio','session','vibrate',`const hidden=false;return events=>{${source.slice(start,end)}};`)({events(){}},audio,session,()=>{}) as (events:BattleEvent[])=>void;
+  const route=new Function('view','audio','session','battleFeedback','document',`const hidden=false;return events=>{${source.slice(start,end)}};`)({events(){}},audio,session,new BattleFeedback(silentFeedback),{hidden:false}) as (events:BattleEvent[])=>void;
   route([event(9,'card','supply')]);assert.equal(oscillators.length,1);audio.suspend();audio.unlock();time(2000);route([event(9,'card','supply')]);assert.equal(oscillators.length,1);
   session.restorationVersion++;route([]);assert.equal(oscillators.length,1,'restoration itself emits no sound');
   route([event(2,'card','supply')]);assert.equal(oscillators.length,2);route([event(2,'card','supply')]);assert.equal(oscillators.length,2);

@@ -29,11 +29,11 @@ test('30-second notice follows actual deadline, emits once and excludes tutorial
   const lesson=await setup();assert.ok(await lesson.s.start('L01'));assert.equal(lesson.s.match!.battle.pace,undefined);assert.equal(lesson.s.match!.battle.ai,undefined);assert.equal(lesson.s.match!.battle.deadlineMs,null);assert.equal(lesson.messages.length,0);
 });
 for(const width of [280,375,430])test(`UI ${width}: duration selector and phase banner are truthful, unclipped and read-only`,async()=>{
-  const h=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width,height:width===280?508:width===375?812:932,top:44,bottom:28};h.s.page='prepare';v.draw(0);
+  const h=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width,height:width===280?508:width===375?812:932,top:44,bottom:28};h.s.page='prepare';v.draw(0);v.regions.find(r=>r.id==='prepare-options')!.run();v.draw(1);
   // Scroll the existing settings panel until the duration control is visible.
   for(let i=0;i<8&&!v.regions.some(r=>r.id==='prepare-duration');i++){v.wheel(120);v.draw(i+1);}
   const r=v.regions.find(r=>r.id==='prepare-duration');assert.ok(r);r.run();v.draw(10);assert.equal(h.s.matchDuration,240000);
-  h.s.selectDuration(180000);await h.s.startFormal();const b=h.s.match!.battle;b.gameMs=135000;for(const f of b.factions)f.nextAiAtMs=180001;
+  h.s.selectDuration(180000);await h.s.startFormal();const b=h.s.match!.battle;b.gameMs=134999;v.draw(19);b.gameMs=135000;for(const f of b.factions)f.nextAiAtMs=180001;
   const before=JSON.stringify(b);d.texts.length=0;v.draw(20);const text=d.texts.find(t=>t.text.includes('决战时刻'));assert.ok(text);assert.ok(text.left>=12&&text.right<=width-12);assert.equal(JSON.stringify(b),before);assert.ok(d.texts.some(t=>t.text==='00:45'));
   b.gameMs=180000;b.status='finished';b.result={reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1},stats:[],atMs:180000};assert.ok(resultExplanation(b.result).startsWith('三分钟截止'));
 });

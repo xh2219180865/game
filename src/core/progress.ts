@@ -1,3 +1,4 @@
+import {makeWeeklyHonors,recordWeekBest,type WeeklyHonors,type WeekBest} from './weekly-honors.ts';
 import { emptyInventory, emptyPassives } from './config.ts';
 import {campaignFromBattle,encodeCampaign} from './campaign.ts';
 import type {BattleReview} from './battle-review.ts';
@@ -51,6 +52,8 @@ export interface Profile {
   settings:{sound:boolean;vibration:boolean;reducedMotion:boolean};
   tacticLoadout?: [ActiveCardId,ActiveCardId];
   weeklyRecord?:WeeklyRecord;
+  weekBest?:WeekBest;
+  weeklyHonors?:WeeklyHonors;
   leaderboard:{optedIn:boolean;pendingWins:number|null;syncStatus:'off'|'pending'|'synced'|'error';lastSuccessAt:number|null};
 }
 export function weekIdAt(now:number):string {
@@ -71,14 +74,16 @@ export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {
   if(week<p.maxObservedWeek)return 'backward';
   p.maxObservedTime=Math.max(p.maxObservedTime,now);p.maxObservedWeek=week;
   if(week===p.weekId)return 'same';
-  const previous=p.weeklyRecord;
+  const previous=p.weeklyRecord,honors=makeWeeklyHonors(p);
   syncCosmetics(p);
   p.weeklyRecord={archivedWeeks:increment(previous?.archivedWeeks??0),totalWins:increment(previous?.totalWins??0,p.qualifiedArenaWins),
     bestWins:Math.max(previous?.bestWins??0,p.qualifiedArenaWins),lastWeekId:p.weekId,lastWeekWins:p.qualifiedArenaWins};
+  p.weeklyHonors=honors;p.rankPoints=honors.meritAfter;p.highestRankPoints=Math.max(p.highestRankPoints,p.rankPoints);delete p.weekBest;
   p.weekId=week;p.activeInventory=emptyInventory();p.passiveLevels=emptyPassives();p.qualifiedArenaWins=0;
   if(p.choice?.state==='pending')p.choice.state='expired';
   if(p.activeMatch)for(const f of p.activeMatch.battle.factions)f.inventory=emptyInventory();
   p.leaderboard.pendingWins=p.leaderboard.optedIn?0:null;p.leaderboard.syncStatus=p.leaderboard.optedIn?'pending':'off';
+  syncCosmetics(p);
   return 'changed';
 }
 export function lessonOpen(p:Profile,id:MapId):boolean {
@@ -138,6 +143,7 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
   if(qualified)p.choice={choiceId:`${matchId}:choice`,matchId,kind:'mixed',grantQuantity:1,candidateIds:candidates,unlockSnapshot:[...p.unlockedCardIds],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
   p.rankPoints=points;p.highestRankPoints=result.highestRankPointsAfter;p.formalCompleted=completion;p.qualifiedArenaWins=wins;
   if(qualified&&p.leaderboard.optedIn){p.leaderboard.pendingWins=wins;p.leaderboard.syncStatus='pending';}
+  if(formal&&kind==='natural'&&b.hasPlayerDispatch&&b.result)recordWeekBest(p,b.result);
   p.latestResult=result;p.activeMatch=null;
   syncCosmetics(p);
   return result;

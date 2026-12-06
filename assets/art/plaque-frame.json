@@ -1,0 +1,28 @@
+{
+  "source": {
+    "width": 1024,
+    "height": 1024
+  },
+  "crop": {
+    "x": 29,
+    "y": 327,
+    "width": 967,
+    "height": 369
+  },
+  "width": 115,
+  "height": 44,
+  "bytes": 11856,
+  "coreAlpha": 0.32,
+  "slices": {
+    "left": 15,
+    "right": 15,
+    "center": 85
+  },
+  "insets": {
+    "left": 15,
+    "right": 15,
+    "top": 10,
+    "bottom": 10
+  },
+  "excludedComponents": 130
+}

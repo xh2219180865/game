@@ -1,3 +1,4 @@
+import {encodeCampaign} from '../src/core/campaign.ts';
 import { PRESET_SEEDS, TEMPLATE_MAPS } from '../src/core/topology.ts';
 import {loadBrowserFont} from '../src/platform/fonts.ts';
 import { GameSession } from '../src/app/session.ts';
@@ -5,7 +6,7 @@ import type { Page } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
 import { createBattle, applyBattleAction, advanceBattle, factionOf } from '../src/core/battle.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
-import { freshProfile, CARD_IDS } from '../src/core/progress.ts';
+import { freshProfile, CARD_IDS,observeTime,nextWeekAt } from '../src/core/progress.ts';
 import { fraction } from '../src/core/fraction.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 import { COLORS, building, campPennant, marchingSoldier, soldier } from '../src/render/art.ts';
@@ -18,13 +19,15 @@ await loadBrowserFont();
 
 const canvas=document.querySelector<HTMLCanvasElement>('canvas')!,ctx=canvas.getContext('2d')!,now=Date.now(),params=new URLSearchParams(location.search),scene=params.get('scene');
 if(params.get('grayscale')==='true')canvas.style.filter='grayscale(1)';
-// Only the settings preview accepts writes. They live for this tab's current load.
+// Interactive previews write only to memory for this tab's current load.
 const settingsPreview=params.get('screen')==='settings'?new Map<string,string>():null;
+const previewStorage=settingsPreview??(scene==='weekly-honors'?new Map<string,string>():null);
+let sessionNow=now;
 const session=new GameSession({storage:{
-  async read(key){return settingsPreview?.get(key)??null;},
-  async write(key,value){settingsPreview?.set(key,value);},
-  async remove(key){settingsPreview?.delete(key);},
-},now:()=>now,random:()=>.2,notify:()=>{},events:()=>{}});
+  async read(key){return previewStorage?.get(key)??null;},
+  async write(key,value){previewStorage?.set(key,value);},
+  async remove(key){previewStorage?.delete(key);},
+},now:()=>sessionNow,random:()=>.2,notify:()=>{},events:()=>{}});
 const p=freshProfile(now,'visual-only');p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.rankPoints=480;p.highestRankPoints=480;
 p.activeInventory={mobilize:3,march:2,supply:1,feint:4};p.passiveLevels={farming:3,logistics:1,fortification:10};p.qualifiedArenaWins=8;
 p.settings.reducedMotion=params.get('motion')==='reduced';
@@ -101,6 +104,30 @@ if(['reinforce','capture','supply','mobilize','feint','dispatch','march'].includ
   }
   p.activeInventory={...factionOf(b,'P')!.inventory};
 }
+if(scene==='readability'||scene==='readability-live'){
+  b=createBattle('A01',{id:'readability',ruleRevision:'1.8',firstDragCompleted:true});
+  if(scene==='readability'){
+  const types=['barracks','archery','relay','fort'] as const;
+  b.camps.forEach((c,i)=>{c.type=types[i%4]!;c.tier=(i%3+1) as 1|2|3;c.garrison=[43,76,140][i%3]!;});
+  factionOf(b,'P')!.orders!.readyAt.supply=12000;
+  }
+}
+// Isolated art fixture: synthetic committed-event samples, never persisted or ranked.
+if(scene==='fx-showcase'||scene==='fx-weapons'){
+ b=createBattle('A01',{id:'fx-showcase',ruleRevision:'1.8',pace:{version:1,durationMs:180000}});b.gameMs=135000;
+ const [a,z,t,u]=b.camps; a!.rampartUntil=141000;z!.feintUntil=141000;
+ if(scene==='fx-weapons')feedback.push(
+ {id:100,atMs:135000,type:'tower-shot',sourceId:a!.id,targetId:t!.id,position:{x:t!.x,y:t!.y},faction:'P',ability:'stone',amount:5},
+ {id:101,atMs:135000,type:'garrison-loss',targetId:t!.id,amount:3,reason:'tower-shot'},
+ {id:102,atMs:135000,type:'tower-shot',sourceId:t!.id,targetId:u!.id,position:{x:u!.x,y:u!.y},faction:'P',ability:'fire',amount:2},
+ {id:103,atMs:135000,type:'tower-shot',sourceId:a!.id,targetId:z!.id,position:{x:z!.x,y:z!.y},faction:'P',ability:'tower',amount:1});
+ else feedback.push({id:100,atMs:135000,type:'capture',targetId:t!.id,faction:t!.owner??'P'},
+ {id:101,atMs:135000,type:'volley',targetId:z!.id,position:{x:z!.x-65,y:z!.y+20},faction:'P',amount:6},
+ {id:102,atMs:135000,type:'garrison-loss',targetId:z!.id,amount:3,reason:'volley'},
+ {id:103,atMs:135000,type:'tower-shot',sourceId:a!.id,targetId:t!.id,position:{x:t!.x,y:t!.y},faction:'P',ability:'stone',amount:3},
+ {id:104,atMs:135000,type:'tower-shot',sourceId:t!.id,targetId:u!.id,position:{x:u!.x,y:u!.y},faction:'P',ability:'fire',amount:2},
+ {id:105,atMs:135000,type:'card',reason:'barrage',sourceId:t!.id,targetId:u!.id,faction:'P'});
+}
 p.activeMatch={battle:b,modeId:b.mapId.startsWith('A')?'arena-four':'tutorial',rankedCommitment:b.mapId.startsWith('A'),realStartedAt:now,startWeekId:p.weekId};
 p.choice={choiceId:'visual-choice',matchId:'visual-result',kind:'mixed',grantQuantity:1,candidateIds:['mobilize','supply','farming'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
 p.latestResult={matchId:'visual-result',mapId:'A01',modeId:'arena-four',settledAt:now,settlementWeek:p.weekId,settlementKind:'natural',qualified:true,rankDeltaRequested:30,rankDeltaApplied:30,rankPointsBefore:450,rankPointsAfter:480,highestRankPointsAfter:480,winsBefore:7,winsAfter:8,formalCompletedBefore:7,formalCompletedAfter:8,fixedChoices:p.choice.candidateIds,resultAcknowledged:false,
@@ -117,8 +144,26 @@ if(settingsPreview){
 }
 if(session.page==='recovery')session.error='存档校验失败。原记录已保留，可以重新读取、恢复完整副本或进入临时无奖励练兵。';
 if(session.page==='pause'){b.status='paused';p.activeMatch!.realStartedAt=now-86400001;}
+if(scene==='friend-invite'){
+ p.activeMatch=null;p.choice=null;p.latestResult=null;session.page='home';
+ session.receiveChallenge(encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}}));
+}
+if(scene==='first-session'){p.rankPoints=0;p.highestRankPoints=0;p.activeMatch=null;p.choice=null;p.latestResult=null;p.firstDragCompleted=false;p.tutorialFirstWins=[];session.page='home';}
+if(scene==='result-tie'){
+ p.activeMatch=null;p.choice=null;const r=p.latestResult!;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;
+ r.campaignCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});session.page='result';
+}
+if(scene==='weekly-honors'){
+ p.activeMatch=null;p.choice=null;p.latestResult=null;p.rankPoints=90;p.highestRankPoints=120;p.qualifiedArenaWins=4;p.passiveLevels={farming:3,logistics:2,fortification:1};p.weekBest={rank:1,won:true,camps:5,troops:137,atMs:180000};sessionNow=nextWeekAt(p.weekId);observeTime(p,sessionNow);session.page='home';
+}
+if(scene==='guard-rule'){
+ b=createBattle('A02',{id:'guard-preview',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,topology:{version:1,template:'pass',seed:101}});
+ const c=b.camps.find(c=>c.type==='fort'&&c.ability==='wood')!;c.owner='P';c.garrison=35;
+ p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};p.choice=null;p.latestResult=null;session.page='battle';
+}
 const view=new GameView(ctx,session);
-function resize(){const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;canvas.width=r.width*dpr;canvas.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);view.viewport={width:r.width,height:r.height,top:16,bottom:18};view.cancel();view.draw(0);
+if(scene==='claimed-home'){p.choice!.state='claimed';p.choice!.selected='farming';p.passiveLevels.farming=1;}
+function resize(){const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;canvas.width=r.width*dpr;canvas.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);view.viewport={width:r.width,height:r.height,top:Number(params.get('safeTop')??16),bottom:Number(params.get('safeBottom')??18)};view.cancel();if(scene==='claimed-home')view.present({kind:'passive-claim',choiceId:p.choice!.choiceId,cardId:'farming',before:0,after:1});view.draw(0);
   if(session.page==='battle'&&(scene==='archer-drag'||scene==='tower-drag')){
     const boardTop=78,boardHeight=r.height-18-148-boardTop,k=Math.min((r.width-16)/360,boardHeight/540),x=(r.width-360*k)/2,y=boardTop+(boardHeight-540*k)/2;
     const source=b.camps.find(c=>c.id===(scene==='tower-drag'?'L03-N2':'L03-P2'))!,target=scene==='tower-drag'?b.camps.find(c=>c.type==='fort')!:b.camps.find(c=>c.id==='L03-N2')!;
@@ -133,6 +178,7 @@ canvas.addEventListener('pointercancel',e=>view.cancel(e.pointerId));
 canvas.addEventListener('wheel',e=>{e.preventDefault();view.wheel(e.deltaY);},{passive:false});
 window.addEventListener('resize',resize);resize();
 if(scene==='retreat'){view.events(advanceBattle(b,retreatAt));const at=Number(params.get('at'));view.events(advanceBattle(b,retreatAt+(params.has('at')&&[0,80,159,160].includes(at)?at:80)));}
+if(scene==='fx-showcase'||scene==='fx-weapons'){b.gameMs=134999;view.draw(0);b.gameMs=135000;}
 if(feedback.length){view.events(feedback);const at=Number(params.get('at'));view.events(advanceBattle(b,b.gameMs+(params.has('at')&&[0,80,120,159,160,180,219,220,279,280,300,400,449,450,549,550,799,800].includes(at)?at:scene==='march'?400:80)));}
 function identitySheet(){
   const {width:w,height:h}=view.viewport;
@@ -181,5 +227,5 @@ function troopSheet(t:number){
     for(let slot=0;slot<3;slot++)marchingSoldier(ctx,w/2+(slot-1)*33,y+88,type,'P',1,0,0,-1,infantryDistanceFrame(distance,slot,moving));
   }
 }
-function frame(t:number){if(scene==='identity')identitySheet();else if(scene==='sample-art')sampleSheet(t);else if(scene==='troop-motion')troopSheet(t);else view.draw(t);ctx.font='10px sans-serif';ctx.fillStyle='#6D746C';ctx.textAlign='center';ctx.fillText(`布局测试 · ${b.ruleRevision==='1.5'?'旧版 1.5 直达':'1.6 道路'} · 不保存、不计奖`,view.viewport.width/2,view.viewport.height-5);requestAnimationFrame(frame);}
+function frame(t:number){if(scene==='identity')identitySheet();else if(scene==='sample-art')sampleSheet(t);else if(scene==='troop-motion')troopSheet(t);else {if(scene==='guard-rule'){const c=b.camps.find(c=>c.type==='fort'&&c.ability==='wood')!;(view as unknown as {showCityHint:(id:string)=>void}).showCityHint(c.id);}view.draw(t);}ctx.font='10px sans-serif';ctx.fillStyle='#6D746C';ctx.textAlign='center';ctx.fillText(`布局测试 · ${b.ruleRevision==='1.5'?'旧版 1.5 直达':'1.6 道路'} · 不保存、不计奖`,view.viewport.width/2,view.viewport.height-5);requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

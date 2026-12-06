@@ -1,3 +1,4 @@
+import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadBrowserFont } from './fonts.ts';
 import {browserSharing} from './browser-sharing.ts';
 import {MockAdService,REWARD_CONFIG} from './ads.ts';
@@ -20,11 +21,15 @@ const storage:StoragePort={
   async remove(key){localStorage.removeItem(key);},
 };
 const audio=new GameAudio(()=>new AudioContext(),()=>Date.now(),()=>{if(!document.hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
-let view:GameView,lastVibration=0;
-function vibrate(){if(!document.hidden&&session.profile?.settings.vibration&&Date.now()-lastVibration>=500){lastVibration=Date.now();navigator.vibrate?.(15);}}
+let view:GameView;
+const feedback=feedbackPort({enabled:()=>!document.hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
+  if(typeof navigator.vibrate==='function')navigator.vibrate(type==='medium'?25:15);
+}});
+const battleFeedback=new BattleFeedback(feedback);
+function vibrate(){feedback.playFeedback('tactic');}
 const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
   view.events(events);audio.play(events,session.profile?.settings.sound??false,session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
-  if(events.some(e=>e.type==='capture'&&e.faction==='P'))vibrate();
+  battleFeedback.consume(events,session.match?.battle.id??session.profile?.latestResult?.matchId??'',session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();

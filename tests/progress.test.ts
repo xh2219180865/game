@@ -66,7 +66,7 @@ test('Beijing Monday expires weekly assets and pending choice, preserving perman
   const p=unlocked();settleMatch(p,ended(p,'A01'),NOW,'natural',()=>0);p.activeInventory.supply=2;p.passiveLevels.farming=3;
   ended(p,'A01');p.activeMatch!.battle.result=null;p.activeMatch!.battle.status='paused';p.activeMatch!.battle.factions[0]!.passives.farming=3;
   const monday=Date.parse('2026-09-14T00:00:00+08:00');assert.equal(weekIdAt(monday-1),'2026-09-07');assert.equal(weekIdAt(monday),'2026-09-14');
-  assert.equal(observeTime(p,monday),'changed');assert.equal(p.choice!.state,'expired');assert.equal(p.rankPoints,30);assert.equal(p.qualifiedArenaWins,0);assert.equal(p.activeInventory.supply,0);assert.equal(p.passiveLevels.farming,0);
+  assert.equal(observeTime(p,monday),'changed');assert.equal(p.choice!.state,'expired');assert.equal(p.rankPoints,39);assert.equal(p.weeklyHonors!.appliedMerit,9);assert.equal(p.qualifiedArenaWins,0);assert.equal(p.activeInventory.supply,0);assert.equal(p.passiveLevels.farming,0);
   assert.equal(p.activeMatch!.battle.factions[0]!.passives.farming,3);assert.equal(p.activeMatch!.battle.factions[1]!.inventory.supply,0);
   assert.equal(observeTime(p,NOW),'backward');assert.equal(p.weekId,'2026-09-14');assert.equal(p.maxObservedTime,monday);
 });

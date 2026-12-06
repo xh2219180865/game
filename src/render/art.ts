@@ -1,12 +1,13 @@
+import { PLAQUE, PLAQUE_CAP, PLAQUE_HEIGHT, PLAQUE_ABILITY_WIDTH, plaquePigment, plaqueMetal, plaqueGradient, chamfer } from './plaque-material.ts';
 import type { ActiveCardId, CampType, FactionId, CardId, TroopType, PassiveCardId, Point } from '../core/types.ts';
 import { drawCampArchitecture } from './camp-architecture.ts';
-import { drawArt } from './assets.ts';
+import { drawArt, drawPlaqueFrame } from './assets.ts';
 import { displayFont } from './typography.ts';
 import { FACTION_COLORS, factionColor } from './faction-palette.ts';
 export { factionColor } from './faction-palette.ts';
 
 export const COLORS={paper:'#E9E3D5',ink:'#303832',...FACTION_COLORS,surface:'#F4EFE3',muted:'#5F6055'};
-export function factionName(id:FactionId|null):string{return id==='P'?'赤旗军 · 你':id==='E2'?'绿旗军 · 电脑乙':id==='E3'?'紫旗军 · 电脑丙':id?'蓝旗军 · 电脑甲':'中立营地';}
+export function factionName(id:FactionId|null):string{return id==='P'?'赤旗军 · 你':id==='E2'?'绿旗军 · 电脑乙':id==='E3'?'黄旗军 · 电脑丙':id?'蓝旗军 · 电脑甲':'中立营地';}
 export function rounded(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r=12):void{
   const k=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+k,y);ctx.lineTo(x+w-k,y);ctx.quadraticCurveTo(x+w,y,x+w,y+k);ctx.lineTo(x+w,y+h-k);ctx.quadraticCurveTo(x+w,y+h,x+w-k,y+h);ctx.lineTo(x+k,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-k);ctx.lineTo(x,y+k);ctx.quadraticCurveTo(x,y,x+k,y);ctx.closePath();
 }
@@ -17,7 +18,7 @@ export function flag(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,
   // The same woven standard for every army; the border and simple stitched devices survive greyscale.
   ctx.beginPath();ctx.moveTo(-.82,-.85);ctx.quadraticCurveTo(-.15,-1.02,.96,-.66);
   ctx.lineTo(.7,-.04);ctx.lineTo(.96,.53);ctx.quadraticCurveTo(.08,.27,-.82,.44);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.strokeStyle=id?'#F4E5B9':'#958F7B';ctx.lineWidth=.14;
+  ctx.strokeStyle=id==='E3'?'#3B2D10':id?'#F4E5B9':'#CED2D9';ctx.lineWidth=.14;
   ctx.beginPath();ctx.moveTo(-.62,-.64);ctx.quadraticCurveTo(.06,-.72,.69,-.53);
   ctx.moveTo(-.62,.22);ctx.quadraticCurveTo(.03,.11,.66,.3);ctx.stroke();
   ctx.lineWidth=.19;ctx.beginPath();
@@ -193,48 +194,31 @@ export function cardAccent(ctx:CanvasRenderingContext2D,x:number,y:number,id:Act
   ctx.restore();
 }
 
-/** One enamel-and-metal insignia owns the count, engraved tier edge and ready arrow. */
-export const CAMP_COUNT_FONT='900 14px "Source Han Sans SC", "PingFang SC", sans-serif';
-export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number):number{
-  ctx.save();ctx.font=CAMP_COUNT_FONT;const width=Math.max(28,Math.ceil(ctx.measureText(String(value)).width)+12);ctx.restore();return width;
+/** Compact count tablet: capacity changes the ink, level changes only the rim. */
+export const CAMP_COUNT_FONT=`700 14px ${PLAQUE.serif}`;
+export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number,ability=false):number{
+  ctx.save();ctx.font=CAMP_COUNT_FONT;const width=Math.ceil(ctx.measureText(String(value)).width)+4+PLAQUE_CAP*2+(ability?PLAQUE_ABILITY_WIDTH:0);ctx.restore();return width;
 }
-export function campBadgeMaterial(id:FactionId|null):{enamel:string;metal:string}{
-  return id==='P'?{enamel:'#862A24',metal:'#DEBB72'}:id==='E2'?{enamel:'#21513D',metal:'#CFDCD2'}:id==='E3'?{enamel:'#542766',metal:'#D9B873'}:id?{enamel:'#234E78',metal:'#BECFDF'}:{enamel:'#535650',metal:'#BEBBAA'};
-}
-export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value:number,id:FactionId|null,selected=false,tier?:number,full=false,clock=0,reduced=true,upgradeReady=false):void{
-  if(![x,y,value,clock].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0)return;
-  ctx.save();ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.setLineDash([]);
-  const text=String(value),width=campPennantWidth(ctx,value),left=x-width/2,{enamel,metal}=campBadgeMaterial(id);
-  const edge=tier===3?'#AF915B':tier===2?'#BFA16B':'#8D795B';
-  const ready=upgradeReady&&id==='P'&&(tier===1||tier===2),pulse=reduced?.5:(Math.sin(clock*.005)+1)/2;
-  const shield=()=>{ctx.beginPath();ctx.moveTo(left+4,y-10);ctx.quadraticCurveTo(x,y-14,left+width-4,y-10);ctx.lineTo(left+width,y-7);ctx.lineTo(left+width,y+6);ctx.quadraticCurveTo(left+width,y+10,x,y+14);ctx.quadraticCurveTo(left,y+10,left,y+6);ctx.lineTo(left,y-7);ctx.closePath();};
-  ctx.lineJoin='round';
-  if(ready||full){
-    ctx.save();ctx.strokeStyle='#F2CC78';const opacity=ctx.globalAlpha;
-    for(const [lineWidth,alpha]of [[7,.05],[4,.10],[2,.18]]){ctx.lineWidth=lineWidth!;ctx.globalAlpha=opacity*(.6+pulse*.7)*alpha!;shield();ctx.stroke();}
-    ctx.restore();
+export function campBadgeMaterial(id:FactionId|null):{enamel:string;metal:string}{return {enamel:plaquePigment(id)[0],metal:PLAQUE.iron};}
+export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value:number,id:FactionId|null,selected=false,tier?:number,full=false,clock=0,reduced=true,upgradeReady=false,capacity?:number,layout?:{width:number;side:number}):void{
+  if(![x,y,value,clock].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0||layout&&(!Number.isFinite(layout.width)||layout.width<=0))return;
+  const width=layout?.width??campPennantWidth(ctx,value),side=layout?.side??0,left=-width/2,metal=plaqueMetal(tier);
+  const near=capacity!==undefined&&Number.isFinite(capacity)&&capacity>0?value/capacity>=.85:full;
+  ctx.save();ctx.translate(x,y);ctx.setLineDash([]);ctx.lineJoin='miter';ctx.shadowBlur=0;
+  ctx.fillStyle=plaqueGradient(ctx,id);ctx.fillRect(left+PLAQUE_CAP,-6,width-PLAQUE_CAP*2,12);
+  if(!drawPlaqueFrame(ctx,left,-PLAQUE_HEIGHT/2,width,PLAQUE_HEIGHT)){
+    // Loading/decoding failures keep the same layout and the simple carved fallback.
+    chamfer(ctx,left,-9,width,18,2);ctx.fillStyle=PLAQUE.wood;ctx.fill();
+    ctx.save();chamfer(ctx,left+.5,-8.5,width-1,17,1.5);ctx.clip();ctx.fillStyle=plaqueGradient(ctx,id);ctx.fillRect(left+.5,-8.5,width-1,17);ctx.restore();
+    ctx.strokeStyle=selected?PLAQUE.relief:metal;ctx.lineWidth=1;chamfer(ctx,left,-9,width,18,2);ctx.stroke();
   }
-  shield();ctx.fillStyle=enamel;ctx.fill();ctx.strokeStyle=ready?'#E5BF75':selected?'#DCC79C':edge;ctx.lineWidth=ready?1.6:1.2;ctx.stroke();
-  if(tier===3){ctx.save();ctx.translate(x,y);ctx.scale((width-5)/width,.82);ctx.translate(-x,-y);shield();ctx.strokeStyle='#79613E';ctx.lineWidth=.7;ctx.stroke();ctx.restore();}
-  if(full){
-    ctx.save();ctx.globalAlpha*=.25+pulse*.25;ctx.shadowColor='#FFD700';ctx.shadowBlur=6;
-    ctx.strokeStyle='#FFD700';ctx.lineWidth=1;shield();ctx.stroke();ctx.restore();
-  }
-  // Engraved upper bevel and the faction-coloured lower lip belong to the same shield.
-  ctx.strokeStyle=metal;ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(left+4,y-7);ctx.quadraticCurveTo(x,y-10,left+width-4,y-7);ctx.stroke();
-  ctx.strokeStyle=factionColor(id);ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(left+4,y+7);ctx.lineTo(x,y+11);ctx.lineTo(left+width-4,y+7);ctx.stroke();
-  ctx.lineWidth=2.5;ctx.strokeStyle='#241B19';ctx.strokeText(text,x,y+.5);ctx.fillStyle='#FFFFFF';ctx.fillText(text,x,y+.5);
-  if(ready){
-    const ay=y-25-(reduced?0:pulse*3);ctx.save();
-    ctx.shadowColor='#FFD478';ctx.shadowBlur=reduced?0:3+pulse*5;ctx.globalAlpha*=reduced?1:.8+pulse*.2;
-    ctx.strokeStyle='#6C471E';ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';
-    const arrow=()=>{ctx.beginPath();ctx.moveTo(x,ay+5);ctx.lineTo(x,ay-5);ctx.moveTo(x-5,ay);ctx.lineTo(x,ay-5);ctx.lineTo(x+5,ay);};
-    arrow();ctx.stroke();ctx.strokeStyle='#FFE3A0';ctx.lineWidth=2;arrow();ctx.stroke();
-    ctx.restore();
-  }
-  if(full){
-    ctx.save();ctx.globalAlpha*=reduced?.7:.35+.65*pulse;ctx.shadowColor='#FFD700';ctx.shadowBlur=6;ctx.fillStyle='#FFE8A0';
-    ctx.beginPath();ctx.arc(left+width-2,y-7,1.2,0,Math.PI*2);ctx.fill();ctx.restore();
+  ctx.font=CAMP_COUNT_FONT;const text=String(value),size=Math.min(14,14*Math.max(1,width-PLAQUE_CAP*2-side-4)/Math.max(1,ctx.measureText(text).width));
+  ctx.font=`700 ${size}px ${PLAQUE.serif}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=1.5;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(text,-side/2,0);ctx.fillStyle=near?PLAQUE.warmText:PLAQUE.paper;ctx.fillText(text,-side/2,0);
+  if(upgradeReady&&id==='P'&&(tier===1||tier===2)){
+    // A quiet rim pulse sits on the plaque, leaving roof textures completely clear.
+    ctx.globalAlpha*=reduced?.38:.22+(Math.sin(clock/500)+1)*.13;ctx.strokeStyle=PLAQUE.upgrade;ctx.lineWidth=.7;
+    // Alpha-only breathing keeps the rim cheap on WeChat; no shadow pass per frame.
+    chamfer(ctx,left+.5,-10.5,width-1,21,3);ctx.stroke();
   }
   ctx.restore();
 }
@@ -242,13 +226,21 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
 /** Original broad silhouettes remain legible at small scales and without raster assets. */
 /** World troops are smaller than the city gate; static card/album illustrations use soldier directly. */
 export function marchingSoldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0):void {
-  soldier(ctx,x,y,type,id,scale*.72,step,bowLift,facing,walkFrame);
+  const cavalry=type==='cavalry',bob=cavalry&&Number.isFinite(step)?Math.abs(step)*1.6:0;
+  soldier(ctx,x,y-bob,type,id,scale*.72,step,bowLift,facing,walkFrame,cavalry);
+  if(type==='archer'){
+    ctx.save();ctx.translate(x,y);ctx.scale(scale*(facing<0?-1:1),scale);
+    ctx.lineCap='round';ctx.strokeStyle='#241B15';ctx.lineWidth=3.5;
+    const bow=()=>{ctx.beginPath();ctx.moveTo(-7,-21);ctx.quadraticCurveTo(-17,-11,-7,-2);ctx.lineTo(-7,-21);};
+    bow();ctx.stroke();ctx.strokeStyle='#F2D493';ctx.lineWidth=1.5;bow();ctx.stroke();ctx.restore();
+  }
 }
 
-export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0):void {
+export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0,mounted=false):void {
   if(![x,y,scale].every(Number.isFinite)||scale<=0)return;
   const stride=Number.isFinite(step)?Math.max(-1,Math.min(1,step)):0,lift=Number.isFinite(bowLift)?Math.max(0,Math.min(2,bowLift)):0;
   ctx.save();ctx.translate(x,y);ctx.scale(scale*(Number.isFinite(facing)&&facing<0?-1:1),scale);
+  if(mounted&&type==='cavalry')ctx.scale(1.14,1.14);
   const frame=(Number.isFinite(walkFrame)?Math.max(0,Math.min(5,Math.floor(walkFrame))):0) as 0|1|2|3|4|5;
   if(type==='infantry'){
     if(drawArt(ctx,`sample-infantry-${frame}`,-12,-27,24,36,'bottom')){

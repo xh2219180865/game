@@ -15,7 +15,7 @@ function drawing(){
   const marks:Mark[]=[],state:Record<string,any>={font:'16px sans-serif'};
   let clip=[-Infinity,Infinity],path:number[]|null=null;
   const stack:{state:Record<string,any>;clip:number[]}[]=[];
-  const size=()=>Number(String(state.font).match(/(\d+)px/)?.[1]??16);
+  const size=()=>Number(String(state.font).match(/(\d+(?:\.\d+)?)px/)?.[1]??16);
   const measure=(text:string)=>[...String(text)].reduce((sum,c)=>sum+(/[^\x00-\x7F]/.test(c)?1:.55),0)*size();
   const ctx=new Proxy(state,{get(target,key){
     if(key in target)return target[String(key)];
@@ -47,7 +47,7 @@ function ready(s:GameSession){s.profile!.firstDragCompleted=true;s.profile!.tuto
 function overlap(a:Rect,b:Rect){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
 for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: seven usable entries never overlap and the three lower entries share a row`,async()=>{
-  const h=await harness(width,height,top),before=h.snapshot(),regions=ENTRIES.map(h.find);
+  const h=await harness(width,height,top);ready(h.session);h.draw();const before=h.snapshot(),regions=ENTRIES.map(h.find);
   assert.ok(h.d.marks.some(mark=>mark.text==='谋定山河'&&mark.visible));
   assert.ok(!h.d.marks.some(mark=>mark.text==='四方夺城'));
   for(const [i,r]of regions.entries()){
@@ -64,7 +64,7 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
 });
 
 for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtyard notices ${width}, maximum ${maximum}: full weekly and passive reward text remains scrollable above fixed controls`,async()=>{
-  const h=await harness(width,height,60),p=h.session.profile!,beforeLevel=maximum?Number.MAX_SAFE_INTEGER-1:3,afterLevel=beforeLevel+1;
+  const h=await harness(width,height,60);ready(h.session);const p=h.session.profile!,beforeLevel=maximum?Number.MAX_SAFE_INTEGER-1:3,afterLevel=beforeLevel+1;
   p.passiveLevels.fortification=afterLevel;
   p.choice={choiceId:'courtyard-reward',matchId:'memory-reward-display',kind:'mixed',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'claimed',selected:'fortification'};
   h.view.present({kind:'passive-claim',choiceId:'courtyard-reward',cardId:'fortification',before:beforeLevel,after:afterLevel});h.session.weekNotice=true;h.draw();
@@ -77,8 +77,8 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
     h.view.wheel(12);h.draw();
   }
   const visible=[...texts].join('');
-  for(const text of ['新周开启','旧锦囊、兵法、待选已到期','军功与历史最高保留',String(beforeLevel),String(afterLevel),'容量 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
-  if(!maximum)assert.ok(visible.includes('一级容量 54 → 55'));
+  for(const text of ['新周开启','旧锦囊、兵法、待选已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
+  if(!maximum)assert.ok(visible.includes('当前一级容量 55'));
   assert.ok(reachedDismiss);assert.deepEqual(h.snapshot(),before);
   h.tap('dismiss-week');h.draw();assert.equal(h.session.weekNotice,false);assert.deepEqual(h.snapshot(),before);
 });
@@ -94,7 +94,7 @@ for(const [width,height]of SIZES)test(`courtyard routing ${width}: each secondar
 });
 
 for(const [width,height]of SIZES)test(`courtyard primary ${width}: first lesson and saved battle resume use the real session without duplicate starts`,async()=>{
-  const h=await harness(width,height,60);assert.equal(h.find('primary').label,'开始练兵');
+  const h=await harness(width,height,60);assert.equal(h.find('primary').label,'开始首战 · 拖兵夺城');
   h.tap('primary');h.tap('primary');await idle(h.session);h.draw();
   assert.equal(h.session.page,'battle');assert.equal(h.session.match!.battle.mapId,'L01');assert.equal(h.session.profile!.nextMatchSequence,2);
   await h.session.pause('home');h.draw();assert.equal(h.find('primary').label,'继续对战');
@@ -122,7 +122,7 @@ test('courtyard home remains operable after the background fails, and image reco
   const broken={drawImage(){throw new Error('memory-only image failure');}} as unknown as CanvasRenderingContext2D;
   for(const id of Object.keys(ART_SOURCES))drawArt(broken,id as keyof typeof ART_SOURCES,0,0,10,10);
   await loadArt(()=>{throw new Error('memory-only unavailable image');});
-  const h=await harness(320,568,60),before=h.snapshot();for(const id of ENTRIES)h.find(id);
+  const h=await harness(320,568,60);ready(h.session);h.draw();const before=h.snapshot();for(const id of ENTRIES)h.find(id);
   h.tap('library');h.draw();assert.equal(h.session.page,'library');h.tap('back');h.draw();assert.equal(h.session.page,'home');assert.deepEqual(h.snapshot(),before);
   const old=h.find('primary');h.view.down(4,old.x+old.w/2,old.y+old.h/2);
   await loadArt(()=>{let src='';const image:ArtImage={width:1024,height:1792,onload:null,onerror:null,get src(){return src;},set src(value){src=value;queueMicrotask(()=>image.onload?.(new Event('load')));}};return image;});

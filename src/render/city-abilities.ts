@@ -93,42 +93,28 @@ export function drawCityAbilityBadge(c:CanvasRenderingContext2D,p:Point,ability:
 
 /** Committed hits only: the flight explains a hit already resolved by the rules. */
 export function drawCityWeaponHit(c:CanvasRenderingContext2D,from:Point,to:Point,kind:'tower'|'stone'|'fire',age:number,reduced:boolean,scale=1):void {
-  const duration=kind==='tower'?700:kind==='stone'?850:750;
+  const duration=kind==='stone'?850:750;
   if(![from.x,from.y,to.x,to.y,age,scale].every(Number.isFinite)||scale<=0||age<0||age>=duration)return;
-  const t=reduced?.7:age/duration,flight=Math.min(1,t/.55);
-  // Launch from the physical fitting, not from the centre of the troop-count badge.
-  const k=Math.max(.72,scale);
-  const sx=from.x+(kind==='stone'?-23+12*.76:kind==='tower'?-28+15*.9:-28)*k;
-  const sy=from.y+(kind==='stone'?-5-29*.76:kind==='tower'?5-20*.9:5-8*.9)*k;
-  const dx=to.x-sx,dy=to.y-sy,length=Math.hypot(dx,dy)||1;
-  const x=sx+dx*flight,y=sy+dy*flight-(kind==='stone'?40:kind==='fire'?16:5)*Math.sin(flight*Math.PI);
+  const t=reduced?.72:age/duration,f=Math.min(1,t/.5),sx=from.x,sy=from.y-12*scale,dx=to.x-sx,dy=to.y-sy,len=Math.hypot(dx,dy)||1;
+  const x=sx+dx*f,ground=sy+dy*f,y=ground-(kind==='stone'?52:8)*Math.sin(f*Math.PI);
   c.save();c.lineCap='round';
-  if(flight<1){
-    // Subtle dark underlay keeps the arrow/ember legible against pale roads.
-    if(kind==='tower'){
-      const ux=dx/length,uy=dy/length;
-      c.strokeStyle='#382D22';c.lineWidth=2.6;c.beginPath();c.moveTo(x-ux*16,y-uy*16);c.lineTo(x,y);c.stroke();
-      c.strokeStyle='#C6AD7F';c.lineWidth=1;c.beginPath();c.moveTo(x-ux*16,y-uy*16);c.lineTo(x,y);c.moveTo(x-ux*4-uy*2,y-uy*4+ux*2);c.lineTo(x,y);c.lineTo(x-ux*4+uy*2,y-uy*4-ux*2);c.stroke();
-    }else if(kind==='stone'){
-      c.strokeStyle='#A5947466';c.lineWidth=2;c.beginPath();c.moveTo(x-dx/length*10,y-dy/length*10);c.lineTo(x,y);c.stroke();
-      c.fillStyle='#625E50';c.strokeStyle='#C1AF8B';c.lineWidth=1;c.beginPath();c.moveTo(x-4,y-3);c.lineTo(x+1,y-5);c.lineTo(x+5,y);c.lineTo(x+2,y+4);c.lineTo(x-4,y+3);c.closePath();c.fill();c.stroke();
+  if(kind==='fire'){
+    const q=reduced?.4:t;c.globalAlpha*=1-q;c.strokeStyle='#d5793b';c.lineWidth=2;
+    c.beginPath();c.ellipse(to.x,to.y,30*scale*(.7+.3*q),20*scale*(.7+.3*q),0,0,Math.PI*2);c.stroke();
+    c.fillStyle='#c35a2624';c.fill();
+  }else if(f<1){
+    if(kind==='stone'){
+      c.fillStyle='#231d1655';c.beginPath();c.ellipse(x,ground+3,5+f*2,2.5,0,0,Math.PI*2);c.fill();
+      c.strokeStyle='#c2ab7b66';c.lineWidth=1;c.beginPath();c.moveTo(sx,sy);c.quadraticCurveTo((sx+to.x)/2,(sy+to.y)/2-100,to.x,to.y);c.stroke();
+      c.fillStyle='#a3957b';c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fill();
     }else{
-      for(let i=0;i<3;i++){c.fillStyle=i?'#86634B88':'#B87C48';c.beginPath();c.ellipse(x-dx/length*i*5,y-dy/length*i*5,3-i*.5,2,Math.atan2(dy,dx),0,Math.PI*2);c.fill();}
+      c.strokeStyle='#e9d9ae44';c.lineWidth=3;c.beginPath();c.moveTo(x-dx/len*27,y-dy/len*27);c.lineTo(x,y);c.stroke();
+      c.strokeStyle='#efdbad';c.lineWidth=1.3;c.beginPath();c.moveTo(x-dx/len*16,y-dy/len*16);c.lineTo(x,y);c.stroke();
     }
   }else{
-    const q=reduced?.4:(t-.55)/.45;c.globalAlpha*=reduced?.8:1-q;
-    // Earth, soot and short ember flecks; no stylized flame outline or bright ring.
-    if(kind==='fire'){c.fillStyle='#49362666';c.beginPath();c.ellipse(to.x,to.y+2,13+q*5,4+q*2,0,0,Math.PI*2);c.fill();}
-    if(kind==='tower'){c.strokeStyle='#493B28';c.lineWidth=2.4;c.beginPath();c.moveTo(to.x-6,to.y-9);c.lineTo(to.x+2,to.y+2);c.stroke();c.strokeStyle='#BEA57C';c.lineWidth=.8;c.stroke();}
-    const n=kind==='stone'||kind==='fire'?5:3;
-    for(let i=0;i<n;i++){
-      const a=i*2.399,r=4+q*(kind==='stone'?17:11),px=to.x+Math.cos(a)*r,py=to.y+Math.sin(a)*r*.5-q*4;
-      c.fillStyle=kind==='fire'?(i===0?'#AE7547':'#77655299'):(i%2?'#A18D6B':'#70634F');
-      c.beginPath();c.ellipse(px,py,kind==='tower'?1.8:3+q*2,kind==='tower'?1:2+q,0,0,Math.PI*2);c.fill();
-    }
-    if(kind==='fire'){c.strokeStyle='#C69B61';c.lineWidth=1;for(let i=0;i<3;i++){const px=to.x+(i-1)*6;c.beginPath();c.moveTo(px,to.y-2);c.lineTo(px+1,to.y-6-q*7);c.stroke();}}
-  }
-  c.restore();
+    const q=reduced?.4:(t-.5)*2;c.globalAlpha*=1-q;c.strokeStyle=kind==='stone'?'#b6a080':'#e7c785';c.lineWidth=kind==='stone'?3:1;
+    c.beginPath();c.ellipse(to.x,to.y+3,4+q*(kind==='stone'?25:9),2+q*(kind==='stone'?12:5),0,0,Math.PI*2);c.stroke();
+  }c.restore();
 }
 
 type PassiveAbility='grain'|'wood'|'drum';
@@ -185,9 +171,13 @@ export function drawCityAbilityPulse(c:CanvasRenderingContext2D,p:Point,kind:Pas
 
 export function drawArrowRain(c:CanvasRenderingContext2D,from:Point,to:Point,age:number,reduced:boolean):void {
   if(age<0||age>=1100||![from.x,from.y,to.x,to.y,age].every(Number.isFinite))return;
-  c.save();c.lineCap='round';
-  for(let i=0;i<7;i++){const t=reduced?.84:Math.max(0,Math.min(1,(age-i*45)/480));if(!t)continue;
-    const x=from.x+(to.x-from.x)*t+(i-3)*3*t,y=from.y+(to.y-from.y)*t-38*Math.sin(t*Math.PI)+(i%3)*3;
-    c.globalAlpha=reduced?1:Math.min(1,(1100-age)/200);c.strokeStyle='#342D24';c.lineWidth=2;c.beginPath();c.moveTo(x-5,y-10);c.lineTo(x+2,y+5);c.stroke();c.strokeStyle='#D9C7A0';c.lineWidth=.8;c.beginPath();c.moveTo(x-4,y-10);c.lineTo(x+3,y+5);c.moveTo(x-1,y+2);c.lineTo(x+3,y+5);c.lineTo(x+3,y);c.stroke();
+  c.save();c.lineCap='round';c.strokeStyle='#ead4a0';c.lineWidth=1.2;
+  c.save();c.globalAlpha*=reduced?.5:Math.max(0,1-age/650);c.strokeStyle='#F06748';c.fillStyle='#B7312422';c.lineWidth=2;c.beginPath();c.ellipse(to.x,to.y+5,34,19,0,0,Math.PI*2);c.fill();c.stroke();c.restore();
+  for(let i=0;i<(reduced?4:18);i++){
+    const t=reduced?.8:Math.max(0,Math.min(1,(age-i*22)/430));if(!t)continue;
+    const lx=to.x+(i%6-2.5)*8,ly=to.y+Math.floor(i/6)*6-6;
+    const x=lx-50*(1-t),y=ly-90*(1-t);
+    if(t<1){c.beginPath();c.moveTo(x-7,y-13);c.lineTo(x,y);c.stroke();}
+    else{c.save();c.globalAlpha*=Math.max(0,(1100-age)/900)*.4;c.beginPath();c.ellipse(lx,ly,4+(age%150)/30,2,0,0,Math.PI*2);c.stroke();c.restore();}
   }c.restore();
 }

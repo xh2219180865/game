@@ -90,7 +90,7 @@ test('neutral painted camps use cool grey roofs and local stone washes; capture 
   await loaded();
   for(const type of kinds)for(const tier of [1,2,3]){
     const d=drawing();drawCampArchitecture(d.ctx,0,0,28,type,tier,null);d.balanced();
-    const roofs=d.calls.filter(c=>c.op==='fill'&&c.fill==='#7A7A7A');
+    const roofs=d.calls.filter(c=>c.op==='fill'&&c.fill==='#858B96');
     const walls=d.calls.filter(c=>c.op==='fill'&&c.fill==='#A5A8AA');
     assert.ok(roofs.length>0&&walls.length>0,`${type}/${tier} has both grey tiles and stone`);
     assert.ok(roofs.every(c=>Number(c.alpha)<=.35*.78)&&walls.every(c=>Number(c.alpha)<=.35*.42),'original painted texture remains under translucent washes');
@@ -99,14 +99,14 @@ test('neutral painted camps use cool grey roofs and local stone washes; capture 
     const captured=d.calls.slice(start),fresh=drawing();drawCampArchitecture(fresh.ctx,0,0,28,type,tier,'P');fresh.balanced();
     assert.deepEqual(captured,fresh.calls,'the next render uses the new owner without cached grey overlays');
     assert.ok(captured.some(c=>c.op==='fill'&&c.fill==='#D93829'));
-    assert.ok(!captured.some(c=>c.op==='fill'&&['#7A7A7A','#A5A8AA'].includes(String(c.fill))));
+    assert.ok(!captured.some(c=>c.op==='fill'&&['#858B96','#A5A8AA'].includes(String(c.fill))));
   }
 });
 
 test('neutral architecture keeps grey court and tower walls when all images fail',async()=>{
   for(const type of kinds)for(const tier of [1,2,3]){
     await loaded();const d=drawing(true);drawCampArchitecture(d.ctx,0,0,28,type,tier,null);d.balanced();
-    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#7A7A7A'),'fallback main roof is grey');
+    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#858B96'),'fallback main roof is grey');
     assert.ok(d.calls.some(c=>['fill','fillRect'].includes(c.op)&&c.fill==='#D9DCDE'),'fallback walls are grey');
     if(tier>1)assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#68727B'),'outer court roofs share the neutral palette');
   }

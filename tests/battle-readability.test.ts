@@ -24,7 +24,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`targe
   assert.equal(bubble.length,1);assert.equal(bubble[0]!.text,`到达 ${(preview.travelMs/1000).toFixed(1)} 秒`);
   assert.ok(bubble[0]!.left>=8&&bubble[0]!.right<=width!-8);assert.ok(bubble[0]!.y>=128&&bubble[0]!.y<height!-106);
   assert.ok(d.texts.some(t=>t.text.includes('当心箭塔')));assert.equal(JSON.stringify(s.profile),before);
-  source.garrison=52;render();assert.ok(d.texts.some(t=>t.text.includes('出兵 26 / 留守 26')));
+  source.garrison=52;render();assert.ok(d.texts.some(t=>t.text.includes('步兵营出征 26 / 留守 26')));
   source.garrison=1;assert.equal(render().length,0);assert.ok(d.texts.some(t=>t.text.includes('至少需要 2 兵')));
   source.garrison=50;v.move(1,from.x,from.y);assert.equal(render().length,0);
   v.move(1,to.x,to.y);assert.equal(render().length,1);
@@ -38,7 +38,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`targe
 test('ownership legend keeps zero factions and legacy enemy counts without clipping narrow screens',()=>{
   for(const width of [280,320,375,430]){
     const d=canvasRecorder();drawFieldHeader(d.ctx,width,60,'04:00','1城 · 第2','地图',false,[{faction:'P',camps:1},{faction:'E',camps:12},{faction:'E2',camps:0}]);
-    for(const label of ['我 1 城','蓝 12 城','绿 0 城','紫 0 城']){const t=d.texts.find(t=>t.text===label)!;assert.ok(t);assert.ok(t.left>=8&&t.right<=width-8);}
+    for(const label of ['我 1 城','蓝 12 城','绿 0 城','黄 0 城']){const t=d.texts.find(t=>t.text===label)!;assert.ok(t);assert.ok(t.left>=8&&t.right<=width-8);}
     assert.equal(d.depth(),0);
   }
 });

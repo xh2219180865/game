@@ -29,7 +29,7 @@ export interface CampSeed extends Point {
 export interface Camp extends CampSeed {
   /** Only v1.8 camps have an ability. Identity survives capture. */
   ability?: CityAbility;
-  /** Fifths of one damage point, retained to prevent split-hit armour exploits. */
+  /** Damage remainder: fifths in legacy battles, hundredths with engagementVersion 1. */
   defenseCredit?: number;
   rampartUntil?: number;
   credit: Fraction;
@@ -106,6 +106,8 @@ export interface Battle {
   topology?: TopologySpec;
   ai?: AiPolicy;
   pace?: BattlePace;
+  /** Opt-in combat rules; absence preserves an existing battle exactly. */
+  engagementVersion?:1;
   gameMs: number;
   deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';
@@ -130,6 +132,8 @@ export interface BattleEvent {
   amount?: number;
   /** Actual defending-pool loss, once per simultaneous arrival group; presentation metadata only. */
   defenderLoss?: number;
+  /** Largest actual cooldown reduction granted by this capture, in game milliseconds. */
+  cooldownRefundMs?: number;
   position?: Point;
   reason?: string;
 }

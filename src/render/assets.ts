@@ -1,6 +1,7 @@
 import { BATTLE_SPRITE_CROPS, type BattleSpriteId } from './battle-sprite-regions.ts';
 import { SAMPLE_SPRITE_CROPS, type SampleSpriteId } from './sample-sprite-regions.ts';
 import { TROOP_MOTION_CROPS, type MotionSpriteId } from './troop-motion-regions.ts';
+import { PLAQUE_FRAME } from './plaque-material.ts';
 
 /** Local, shared artwork. Platform entries supply images; rules never wait for art. */
 export const ART_SOURCES = {
@@ -18,6 +19,8 @@ export const ART_SOURCES = {
   motion:'assets/art/warfront-foot.png',
   cavalry:'assets/art/warfront-cavalry.png',
   landforms:'assets/art/warfront-landforms.png',
+  'plaque-frame':'assets/art/plaque-frame.png',
+  'panel-frame':'assets/art/panel-frame.png',
 } as const;
 export const LANDFORM_SPRITE_CROPS={
   "landform-plains-0": [
@@ -106,6 +109,40 @@ export function loadArt(createImage:ArtImageFactory):Promise<void>{
 
 /** Explicit retry and foreground recovery reuse the platform's last image factory. */
 export function retryArt():Promise<void>{return imageFactory?loadArt(imageFactory):Promise.resolve();}
+
+/** Pixel cuts verified against panel-frame.json; corners render at half resolution. */
+export const PANEL_FRAME={width:400,height:176,top:60,right:60,bottom:60,left:60} as const;
+export function drawPanelFrame(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number):boolean{
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return false;
+  const state=states.get('panel-frame')!,image=state.image;if(!image)return false;
+  // Small destinations shrink all corners uniformly, never overlap or invert slices.
+  const f=PANEL_FRAME,k=Math.min(.5,w/(f.left+f.right),h/(f.top+f.bottom));
+  try{
+    for(let row=0;row<3;row++)for(let col=0;col<3;col++){
+      const sx=col===0?0:col===1?f.left:f.width-f.right,sy=row===0?0:row===1?f.top:f.height-f.bottom;
+      const sw=col===0?f.left:col===1?f.width-f.left-f.right:f.right,sh=row===0?f.top:row===1?f.height-f.top-f.bottom:f.bottom;
+      const dx=col===0?x:col===1?x+f.left*k:x+w-f.right*k,dy=row===0?y:row===1?y+f.top*k:y+h-f.bottom*k;
+      const dw=col===0?f.left*k:col===1?w-(f.left+f.right)*k:f.right*k,dh=row===0?f.top*k:row===1?h-(f.top+f.bottom)*k:f.bottom*k;
+      // Each region draws once. Fixed corner cuts keep rivets out of stretched edges.
+      if(dw>0&&dh>0)ctx.drawImage(image as CanvasImageSource,sx,sy,sw,sh,dx,dy,dw,dh);
+    }
+    return true;
+  }catch{state.image=null;state.failed=true;artRevision++;return false;}
+}
+
+/** Reuse the platform image cache; fixed-aspect end caps, horizontally stretched centre. */
+export function drawPlaqueFrame(ctx:CanvasRenderingContext2D,x:number,y:number,width:number,height:number):boolean{
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(width)||!Number.isFinite(height)||height<=0)return false;
+  const f=PLAQUE_FRAME,scale=height/f.height,left=f.left*scale,right=f.right*scale;
+  if(width<=left+right)return false;
+  const state=states.get('plaque-frame')!,image=state.image;if(!image)return false;
+  try{
+    ctx.drawImage(image as CanvasImageSource,0,0,f.left,f.height,x,y,left,height);
+    ctx.drawImage(image as CanvasImageSource,f.left,0,f.width-f.left-f.right,f.height,x+left,y,width-left-right,height);
+    ctx.drawImage(image as CanvasImageSource,f.width-f.right,0,f.right,f.height,x+width-right,y,right,height);
+    return true;
+  }catch{state.image=null;state.failed=true;artRevision++;return false;}
+}
 
 function region(id:ArtId):{source:SourceId;column:number;row:number;columns:number;rows:number}|null{
   if(Object.prototype.hasOwnProperty.call(ART_SOURCES,id))return {source:id as SourceId,column:0,row:0,columns:1,rows:1};

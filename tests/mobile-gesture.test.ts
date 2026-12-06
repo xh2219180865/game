@@ -52,12 +52,15 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
 }
 
 for(const card of ['mobilize','supply','feint','march'] as const){
-  test(`M2 ${card}: dragging to valid, wrong owner, blank, UI or cancelling never selects, targets, writes or spends`,async()=>{
+  test(`M2 ${card}: drag-to-cast arms only the dragged card; wrong owner, blank, UI and cancel stay free, a valid release commits once`,async()=>{
     const h=await harness(),wrong=h.camp(card==='feint'?'A01-P1':'A01-E1'),valid=h.camp(card==='feint'?'A01-E1':'A01-P1');
     for(const end of ['valid','wrong','blank','ui','cancel'] as const){
       const before=h.snapshot(),target=end==='wrong'?wrong:end==='blank'?{x:2,y:100}:end==='ui'?h.center('pause'):valid;
-      h.hold(card,target);assert.equal(h.v.card,null,'dragging a card must not prepare it');assert.equal(h.v.selected,null,'dragging a card must not select its target');if(end==='cancel')h.v.cancel(2);h.release(target);await idle(h.s);h.draw();
-      assert.deepEqual(h.snapshot(),before,`${end} must preserve the complete atomic save`);assert.equal(h.v.card,null);
+      h.hold(card,target);assert.equal(h.v.card,card,'dragging arms the dragged card only');assert.equal(h.v.selected,null,'dragging a card must not select its target');if(end==='cancel')h.v.cancel(2);h.release(target);await idle(h.s);h.draw();
+      if(end==='valid'&&card!=='march'){
+        assert.equal(h.s.profile!.activeInventory[card],2,'a valid drag release commits exactly once');assert.ok(h.snapshot().writes>before.writes);
+      }else assert.deepEqual(h.snapshot(),before,`${end} must preserve the complete atomic save`);
+      assert.equal(h.v.card,null);
     }
   });
 }
@@ -131,10 +134,22 @@ for(const card of ['supply','march'] as const)test(`M2 viewport changes: stale h
   assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,null);assert.equal(h.s.page,'battle');
 });
 
-for(const card of ['mobilize','supply','feint','march'] as const)for(const move of [false,true])test(`M2 ${card}: card-origin drag with move=${move} never miscasts an already selected supply`,async()=>{
+for(const card of ['mobilize','supply','feint','march'] as const)for(const move of [false,true])test(`M2 ${card}: card-origin drag with move=${move} never casts the previously selected supply`,async()=>{
   const h=await harness(),target=h.camp(card==='feint'?'A01-E1':'A01-P1');h.prepare('supply');const before=h.snapshot(),origin=h.center(`card-${card}`);
-  h.v.down(2,origin.x,origin.y);if(move){h.v.move(2,target.x,target.y);h.draw();}h.release(target);await idle(h.s);h.draw();
-  assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,'supply');assert.equal(h.v.selected,null);
+  h.v.down(2,origin.x,origin.y);if(move){h.v.move(2,target.x,target.y);h.draw();}h.release(move?target:origin);await idle(h.s);h.draw();
+  if(card==='supply'&&move){
+    // Re-arming supply and releasing on a valid camp commits it exactly once.
+    assert.equal(h.s.profile!.activeInventory.supply,2);assert.ok(h.snapshot().writes>before.writes);
+  }else if(move&&card!=='march'){
+    // The dragged card commits itself on a valid target; the previously armed supply stays untouched.
+    assert.equal(h.s.profile!.activeInventory.supply,3);assert.equal(h.s.profile!.activeInventory[card],2);assert.ok(h.snapshot().writes>before.writes);
+  }else if(card==='march'){
+    assert.equal(h.s.profile!.activeInventory.supply,3);assert.deepEqual(h.snapshot(),before);
+  }else{
+    // A press-release without movement is a tap on the card region: it toggles that card, never casts the old supply.
+    assert.equal(h.s.profile!.activeInventory.supply,3);assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,card==='supply'?null:card);
+  }
+  assert.equal(h.v.card,!move?(card==='supply'?null:card):null);assert.equal(h.v.selected,null);
   assert.equal(h.s.match!.battle.armies.length,0);
 });
 

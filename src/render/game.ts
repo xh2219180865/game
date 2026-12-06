@@ -1,14 +1,18 @@
+import {ENGAGEMENT_V1} from '../core/config.ts';
+import {weeklyHonorsBody} from './weekly-honors-view.ts';
+import { BattleParticles, DecisiveAtmosphere, drawRiverFlow } from './battle-atmosphere.ts';
 import { isDecisive } from '../core/pace.ts';
 import {parseCampaign} from '../core/campaign.ts';
+import {resultHighlight,drawVictoryHighlight} from './result-highlight.ts';
 import {highlightTags,victoryReason} from '../core/battle-review.ts';
 import {TITLES,SKINS,defaultCosmetics,knownWins,bonusAvailable} from '../core/cosmetics.ts';
 import {drawCommanderSeal,drawCosmeticTrail} from './cosmetics.ts';
 import type {AdPlacement} from '../platform/ads.ts';
 import type {SharingPort,SharePayload,ShareOutcome} from '../platform/sharing.ts';
 import { firstLessonCue } from './lesson-guidance.ts';
-import { drawBattleBuilding, drawTroopBadge, visibleWeaponRange, isStrategicCity, drawStrategicBase, troopBadgePoint, drawCitySelection } from './city-identity.ts';
+import { drawBattleBuilding, drawCityPlaque, visibleWeaponRange, isStrategicCity, drawStrategicBase, plaqueAbilityPoint, drawCitySelection } from './city-identity.ts';
 import { combatCaption, drawContactBurst, drawArmyScale, hitScale } from './combat-feedback.ts';
-import { drawCityFitting, drawCityAbilityBadge, drawCityWeaponHit, drawArrowRain, CityAbilityFeedback, drawCityAbilityPulse } from './city-abilities.ts';
+import { drawCityAbilityBadge, drawCityWeaponHit, drawArrowRain } from './city-abilities.ts';
 import { CITY_ABILITIES, CITY_ABILITY_IDS, cityAbilityLayout, weaponOf, weaponRange, weaponInterval } from '../core/city-abilities.ts';
 import { drawTacticImpact, drawTacticWindow, tacticImpactDuration } from './tactic-impact.ts';
 import { ALL_ACTIVE_IDS, TACTICS, cooldownLeft, orderReady } from '../core/tactics.ts';
@@ -17,7 +21,7 @@ import {StrategyCarousel} from './strategy-carousel.ts';
 import { bronzeMeritCoin } from './result-ornaments.ts';
 import { TOPOLOGY_NAMES } from '../core/topology.ts';
 import { CAMP_ROOF_PANELS } from './camp-architecture.ts';
-import { drawDeskScene, drawNoticeScene, fieldPaper, meritRuler, yardAtmosphere } from './page-scenes.ts';
+import { drawDeskScene, drawNoticeScene, meritRuler, yardAtmosphere } from './page-scenes.ts';
 import { displayFont, getFontRevision } from './typography.ts';
 import { drawManualDiagram, MANUAL_STEPS, type ManualChapter } from './field-manual.ts';
 import { GameSession } from '../app/session.ts';
@@ -41,6 +45,8 @@ import { drawRoads, drawMarchGuide, marchTrail, shotAccent, tacticalAccent, tact
 import { drawHomeScene } from './home-scene.ts';
 import { drawHomeAtmosphere } from './home-atmosphere.ts';
 import { drawArt, getArtStatus, getArtRevision, retryArt } from './assets.ts';
+import { drawAncientPanel, drawAncientPanelControl } from './ancient-panel.ts';
+import { drawWarmCard } from './warm-card.ts';
 import { drawMobileIcon } from './mobile-icons.ts';
 import { drawGameControl, drawHomeEntryIcon } from './game-controls.ts';
 import { infantryDistanceFrame } from './sample-sprite-regions.ts';
@@ -53,23 +59,24 @@ import { BATTLE_SPRITE_CROPS } from './battle-sprite-regions.ts';
 import type { MobileIcon } from './mobile-icons.ts';
 import { placeCampPopover } from './mobile-layout.ts';
 import { drawRankStandard } from './scheme-a.ts';
-import { drawCourtyardPanel, drawCourtyardHeading, commandOutline, drawCommandButton, drawInkWash, drawSilkPanel, drawCampaignCloth } from './courtyard-ui.ts';
+import { drawCourtyardHeading, commandOutline, drawCommandButton, drawInkWash } from './courtyard-ui.ts';
 
 export interface Region {id:string;label:string;x:number;y:number;w:number;h:number;run:()=>void}
 export interface Viewport {width:number;height:number;top:number;bottom:number}
 type StrategyLayout={k:number;origin:number;clipTop:number;clipBottom:number;first:number};
 type Gesture={id:number;x:number;y:number;lastY:number;point:Point;region:Region|null;source:string|null;drag:boolean;page:Page;context:string;started:number;carouselStart:number|null;axis:'pending'|'horizontal'|'vertical';relayVia?:string;relayCandidate?:string;relaySince?:number;order?:ActiveCardId|null};
-type Modal={title:string;body:string;label:string;run:()=>void};
+type Modal={title:string;body:string;label:string;cancelLabel?:string;emphasis?:string;run:()=>void};
 const count=(n:number):string=>n>999?'999+':String(n);
 const RELAY_DWELL_MS=220;
 const time=(ms:number):string=>`${Math.floor(ms/60000).toString().padStart(2,'0')}:${Math.floor(ms/1000)%60<10?'0':''}${Math.floor(ms/1000)%60}`;
 
 export class GameView {
   regions:Region[]=[];
-  private cityFeedback=new CityAbilityFeedback();
   soundPreview:(()=>void)|null=null;
   sharing:SharingPort|null=null;
   private sharingBusy=false;
+  private shownInvitation:string|null=null;
+  private shownWeeklyHonors:string|null=null;
   private async share(payload:SharePayload,copyOnly=false):Promise<void>{
     if(this.sharingBusy)return;if(!this.sharing){this.notify('当前预览未连接分享接口');return;}
     this.sharingBusy=true;this.cancel();
@@ -99,8 +106,6 @@ export class GameView {
   selected:string|null=null;
   private cityHintUntil=0;
   private lastCityTap:{campId:string;tier:number;at:number;point:Point;context:string}|null=null;
-  private lessonCueId='';
-  private lessonCueUntil=0;
   card:ActiveCardId|null=null;
   selectedChoice:CardId|null=null;
   private strategyArt:ReturnType<typeof strategyPageArt>;
@@ -123,9 +128,13 @@ export class GameView {
   private pageStarted=0;
   private shownModal:Modal|null=null;
   private modalStarted=0;
+  private modalScroll=0;
+  private modalMaxScroll=0;
   private toastText='';
   private toastUntil=0;
   private troopGains=new TroopGains();
+  private readonly particles=new BattleParticles();
+  private readonly decisiveAtmosphere=new DecisiveAtmosphere();
   private effects:{event:BattleEvent;created:number;owner:string|null|undefined;caption?:string|null}[]=[];
   private board={x:0,y:0,k:1};
   private now=0;
@@ -143,6 +152,7 @@ export class GameView {
   private pauseDetailsOpen=false;
   private cardRulesOpen=false;
   private prepareRulesOpen=false;
+  private prepareOptionsOpen=false;
   private aboutSection:number|null=null;
   private aboutRulesOpen=false;
   private manualChapter:ManualChapter=0;
@@ -182,19 +192,19 @@ export class GameView {
       const key=`${this.session.match?.battle.id}:${event.id}`;if(this.seenEffects.has(key))continue;this.seenEffects.add(key);
       const battle=this.session.match?.battle,owner=battle?.camps.find(c=>c.id===event.targetId)?.owner;
       if(battle)this.troopGains.consume(event,owner??null,battle.gameMs);
-      if(event.type!=='production')this.effects.push({event,created:battle?.gameMs??event.atMs,owner,caption:battle?combatCaption(event,battle,events):null});
+      if(event.type!=='production')this.effects.push({event,created:event.atMs,owner,caption:battle?combatCaption(event,battle,events):null});
     }
     if(this.seenEffects.size>400)this.seenEffects=new Set([...this.seenEffects].slice(-200));
     if(this.effects.length>100)this.effects=this.effects.slice(-100);
     const battle=this.session.match?.battle;
-    if(battle)this.cityFeedback.consume(battle,events);
+    if(battle)this.particles.consume(battle,events,!!this.session.profile?.settings.reducedMotion);
     if(battle)this.retreats.consume(battle,events,!this.session.profile?.settings.reducedMotion);else this.retreats.reset();
   }
   private syncMatch():void {
     const restored=this.restorationVersion!==this.session.restorationVersion;
     if(restored||this.matchId!==this.session.match?.battle.id){
       this.matchId=this.session.match?.battle.id??null;this.restorationVersion=this.session.restorationVersion;
-      this.effects=[];this.cityHintUntil=0;this.lastCityTap=null;this.lessonCueId='';this.lessonCueUntil=0;this.cityFeedback.reset();this.seenEffects.clear();this.troopGains.reset();this.retreats.reset();this.armyLabels.reset();
+      this.particles.reset();this.decisiveAtmosphere.reset();this.effects=[];this.cityHintUntil=0;this.lastCityTap=null;this.seenEffects.clear();this.troopGains.reset();this.retreats.reset();this.armyLabels.reset();
       if(restored){this.threats=new LastCampAlerts();this.resultFeedback=null;this.passiveReward=null;this.passiveStart=null;}
     }
   }
@@ -227,7 +237,7 @@ export class GameView {
   }
   private box(x:number,y:number,w:number,h:number,fill=COLORS.surface,r=16,stroke?:string):void{
     if(this.nightPanel&&fill===COLORS.surface){
-      drawCourtyardPanel(this.ctx,x,y,w,h,h>=60&&w>=100?'panel':'tile',false,true);
+      drawWarmCard(this.ctx,x,y,w,h);
       return;
     }
     rounded(this.ctx,x,y,w,h,Math.min(r,4));this.ctx.fillStyle=fill;this.ctx.fill();
@@ -236,12 +246,16 @@ export class GameView {
   private paragraph(value:string,x:number,y:number,w:number,size=15,color=COLORS.ink,line=24):number{
     for(const text of this.lines(value,w,size)){this.text(text,x,y,size,color);y+=line;}return y;
   }
-  private lines(value:string,w:number,size:number):string[]{
-    this.ctx.font=`400 ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+  private lines(value:string,w:number,size:number,display=false):string[]{
+    this.ctx.font=`400 ${size}px ${display?displayFont():'-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'}`;
     const lines:string[]=[];
     const tokens=(value.match(/[A-Za-z0-9]+(?:[./][A-Za-z0-9]+)*|[\s\S]/gu)??[]).flatMap(token=>this.ctx.measureText(token).width>w?[...token]:[token]);
     let current='';for(const char of tokens){if(char==='\n'||this.ctx.measureText(current+char).width>w){
-      if(char!=='\n'&&/[，。！？、；：]/.test(char)&&current.length>1){lines.push(current.slice(0,-1));current=current.slice(-1)+char;}
+      if(char!=='\n'&&/[，。！？、；：]/.test(char)&&current.length>1){
+        const tail=current.match(/[A-Za-z0-9]+(?:[./][A-Za-z0-9]+)*$|.$/u)![0];
+        if(tail.length<current.length){lines.push(current.slice(0,-tail.length));current=tail+char;}
+        else{lines.push(current);current=char;}
+      }
       else{lines.push(current);current=char==='\n'?'':char;}
     }else current+=char;}
     if(current)lines.push(current);return lines;
@@ -249,18 +263,18 @@ export class GameView {
   private button(id:string,label:string,x:number,y:number,w:number,h:number,run:()=>void,style:'primary'|'secondary'|'quiet'|'danger'='secondary'):void{
     const primary=style==='primary'||style==='danger',pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
     const homePrimary=this.session.page==='home'&&id==='primary',confirmation=id==='modal-confirm'||id==='modal-cancel',matte=homePrimary||confirmation;
-    const wooden=this.nightPanel;
     const yy=y+(pressed&&!this.session.profile?.settings.reducedMotion?2*Math.min(1,Math.max(0,(this.now-this.gesture!.started)/80)):0);
-    if(matte){if(id!=='modal-cancel')drawCampaignCloth(this.ctx,x+4,yy+2,w-8,h-6,'command',pressed);}
-    else if(style==='quiet')drawInkWash(this.ctx,x,yy,w,h,pressed,wooden);
-    else drawCommandButton(this.ctx,x,yy,w,h,primary,pressed,wooden);
-    if(!matte&&primary&&['primary','claim','choose-reward'].includes(id)&&!this.session.profile?.settings.reducedMotion){const c=this.ctx;c.save();commandOutline(c,x+3,yy+3,w-6,h-8);c.clip();const phase=(this.now%2600)/2600,xx=x-w*.5+phase*w*2;const shine=c.createLinearGradient(xx,0,xx+w*.3,0);shine.addColorStop(0,'#FFE68000');shine.addColorStop(.5,'#FFE68024');shine.addColorStop(1,'#FFE68000');c.fillStyle=shine;c.fillRect(x,yy,w,h);c.restore();}
+    this.ctx.save();
+    if(pressed&&!this.session.profile?.settings.reducedMotion){const scale=1-.025*Math.min(1,Math.max(0,(this.now-this.gesture!.started)/80));this.ctx.translate(x+w/2,yy+h/2);this.ctx.scale(scale,scale);this.ctx.translate(-x-w/2,-yy-h/2);}
+    drawAncientPanelControl(this.ctx,x,yy,w,h,pressed||primary,style==='danger');
+    if(!matte&&primary&&['primary','start-arena','claim','choose-reward'].includes(id)&&!this.session.profile?.settings.reducedMotion){const c=this.ctx;c.save();commandOutline(c,x+3,yy+3,w-6,h-8);c.clip();const phase=(this.now%2600)/2600,xx=x-w*.5+phase*w*2;const shine=c.createLinearGradient(xx,0,xx+w*.3,0);shine.addColorStop(0,'#FFE68000');shine.addColorStop(.5,'#FFE68024');shine.addColorStop(1,'#FFE68000');c.fillStyle=shine;c.fillRect(x,yy,w,h);c.restore();}
     const symbol=id==='pause'?'Ⅱ':id==='back'?'‹':id==='close-camp'?'×':null;
     let size=homePrimary?24:confirmation?18:symbol?25:primary&&w>=140?20:w<90?14:16;
     if(!symbol){this.ctx.font=`${matte?400:650} ${size}px ${displayFont()}`;size=Math.min(size,size*(w-20)/Math.max(1,this.ctx.measureText(label).width));}
     if(matte){const c=this.ctx;c.save();c.font=`400 ${size}px ${displayFont()}`;c.fillStyle=pressed?'#DFC9A5':'#F0DDB8';c.textAlign='center';c.textBaseline='middle';c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;c.fillText(label,x+w/2,yy+h/2);c.restore();}
-    else this.text(symbol??label,x+w/2,yy+h/2,size,primary?'#FFF9EB':wooden?'#F3DFC0':COLORS.ink,650,'center',!symbol);
+    else this.text(symbol??label,x+w/2,yy+h/2,size,primary?'#FFF9EB':'#F3DFC0',650,'center',!symbol);
 
+    this.ctx.restore();
     if(y+h>this.viewport.top&&y<this.viewport.height-this.viewport.bottom)this.regions.push({id,label,x,y,w,h,run});
   }
   private iconButton(id:string,label:string,x:number,y:number,size:number,icon:MobileIcon,run:()=>void,caption=false):void{
@@ -271,7 +285,8 @@ export class GameView {
   }
   private textButton(id:string,label:string,x:number,y:number,w:number,h:number,run:()=>void):void{
     const pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
-    this.text(label,x+w/2,y+h/2+(pressed?2:0),14,pressed?COLORS.ink:COLORS.player,550,'center',true);
+    drawAncientPanelControl(this.ctx,x,y+3,w,h-6,pressed,id==='forfeit');
+    this.text(label,x+w/2,y+h/2+(pressed?2:0),14,pressed?'#efe3c8':'#d8c69e',550,'center',true);
     this.regions.push({id,label,x,y,w,h,run});
   }
   private orderButton(id:ActiveCardId,label:string,x:number,y:number,w:number,run:()=>void):void{
@@ -308,7 +323,7 @@ export class GameView {
     const {top,width:w}=this.viewport;
     const titleWidth=Math.min(w-(back?112:32),Math.max(112,title.length*21+32));
     const titleX=back?16:(w-titleWidth)/2;
-    drawInkWash(this.ctx,titleX,top+8,titleWidth,38,true,true);
+    if(this.session.page!=='lessons'&&this.session.page!=='leaderboard')drawInkWash(this.ctx,titleX,top+8,titleWidth,38,true,true);
     this.text(title,titleX+titleWidth/2,top+27,title.length>7?20:24,'#F5E9D0',650,'center',true);
     if(back)this.returnPlaque(w-16,top+5,back);
     return top+72;
@@ -316,12 +331,7 @@ export class GameView {
   private courtyardBackdrop():void{
     const c=this.ctx,{width:w,height:h}=this.viewport;
     if(!drawArt(c,'home',0,0,w,h,'cover'))drawHomeScene(c,0,0,w,h);
-    const veil=c.createLinearGradient(0,0,0,h);
-    veil.addColorStop(0,'#16131088');
-    veil.addColorStop(.25,'#1A1410C9');
-    veil.addColorStop(.68,'#1A1410DB');
-    veil.addColorStop(1,'#14110FEF');
-    c.fillStyle=veil;c.fillRect(0,0,w,h);
+    c.fillStyle='rgba(16, 12, 8, 0.55)';c.fillRect(0,0,w,h);
   }
   private open(page:Page):void{this.session.returnPage=this.session.page==='battle'?'pause':this.session.page;if(this.session.page==='battle')void this.session.pause(page);else this.session.page=page;this.cancel();}
   private point(c:Point):Point{return {x:this.board.x+c.x*this.board.k,y:this.board.y+c.y*this.board.k};}
@@ -336,9 +346,9 @@ export class GameView {
   private campUpgradeReady(camp:Camp):boolean{return camp.owner==='P'&&camp.tier<3&&camp.garrison>=UPGRADE[camp.tier as 1|2].threshold&&!this.session.match?.battle.awaitingFirstDispatch;}
   private campBadge(camp:Camp):Point&{width:number}{
     const p=this.point(camp);
-    // Front of the gate: clear the roof and the ability props on the lower left.
-    const width=campPennantWidth(this.ctx,camp.garrison),margin=width/2+25;
-    return {x:Math.max(margin,Math.min(this.viewport.width-margin,p.x)),y:p.y+18,width};
+    // Compact plaque at the gate; keep the building silhouette clear.
+    const width=Math.min(this.campVisual(camp).width,campPennantWidth(this.ctx,camp.garrison,!!camp.ability)),margin=width/2+3;
+    return {x:Math.max(margin,Math.min(this.viewport.width-margin,p.x+4)),y:p.y+27,width};
   }
   private route(from:Point,to:Point,color:string,animated:boolean,valid=true):void{
     drawTacticalRoute(this.ctx,from,to,color,this.now,!animated,valid);
@@ -354,7 +364,9 @@ export class GameView {
       // Include the building's painted box above its ground point, plus the existing count/tap area.
       const visual=this.campVisual(c),badge=this.campBadge(c);
       const onBuilding=Math.abs(p.x-x)<=Math.max(28,visual.width/2)+padding&&y>=Math.min(p.y-24,visual.top)-padding&&y<=p.y+32+padding;
-      const onBadge=x>=badge.x-badge.width/2-3-padding&&x<=badge.x+badge.width/2+3+padding&&y>=badge.y-(this.campUpgradeReady(c)&&!this.card?35:15)-padding&&y<=badge.y+16+padding;
+      // The gate plaque hangs below the building; its tap band starts under the ground line so
+      // blank-origin drags beside the camp never select it (see camp touch regression).
+      const onBadge=x>=badge.x-badge.width/2-3-padding&&x<=badge.x+badge.width/2+3+padding&&y>=Math.max(p.y+13,badge.y-15)-padding&&y<=badge.y+16+padding;
       return onBuilding||onBadge;
     }).sort((a,z)=>distance(a.p,{x,y})-distance(z.p,{x,y}));
     return candidates?.[0]?.c??null;
@@ -368,7 +380,7 @@ export class GameView {
     this.nightPanel=s.page!=='home'&&s.page!=='battle';
     const artRevision=(getArtRevision()+getFontRevision());
     if(this.renderedArtRevision!==artRevision){this.inputVersion++;this.gesture=null;this.renderedArtRevision=artRevision;}
-    if(s.page!==this.previousPage){this.prepareRulesOpen=false;this.scroll=0;this.librarySelection=null;this.maxScroll=0;this.gesture=null;this.selected=null;this.card=null;this.modal=null;this.previousPage=s.page;this.carouselArea=null;this.pageStarted=now;this.pauseDetailsOpen=false;this.rankRulesOpen=false;this.resultDetailsOpen=false;this.cardRulesOpen=false;this.campDetailsOpen=false;this.aboutSection=null;this.aboutRulesOpen=false;this.manualChapter=0;this.manualStarted=null;this.manualChanged=null;this.settingVisuals.clear();}
+    if(s.page!==this.previousPage){this.prepareOptionsOpen=false;this.prepareRulesOpen=false;this.scroll=0;this.librarySelection=null;this.maxScroll=0;this.gesture=null;this.selected=null;this.card=null;this.modal=null;this.previousPage=s.page;this.carouselArea=null;this.pageStarted=now;this.pauseDetailsOpen=false;this.rankRulesOpen=false;this.resultDetailsOpen=false;this.cardRulesOpen=false;this.campDetailsOpen=false;this.aboutSection=null;this.aboutRulesOpen=false;this.manualChapter=0;this.manualStarted=null;this.manualChanged=null;this.settingVisuals.clear();}
     const rewardIdentity=JSON.stringify([s.profile?.generation,s.profile?.weekId,s.profile?.choice?.choiceId,s.profile?.choice?.state,s.profile?.choice?.candidateIds,s.restorationVersion]);
     if(this.rewardIdentity!==rewardIdentity){this.rewardIdentity=rewardIdentity;this.selectedChoice=null;}
     const context=this.inputContext();if(this.renderedContext!==null&&this.renderedContext!==context)this.clearInput(false);this.renderedContext=context;this.carouselArea=null;
@@ -380,8 +392,9 @@ export class GameView {
     if(this.preparedWeek!==s.profile?.weekId){if(this.preparedWeek!==null)this.cancel();this.preparedWeek=s.profile?.weekId??null;}
     this.regions=[];c.clearRect(0,0,w,h);c.fillStyle=COLORS.paper;c.fillRect(0,0,w,h);
     if(s.page!=='battle'&&s.page!=='home'&&s.page!=='settings'&&s.page!=='about'&&s.page!=='library'&&s.page!=='lessons'&&(s.page!=='pause'||!s.match))this.courtyardBackdrop();
-    if(s.page==='prepare'||s.page==='choice'||s.page==='recovery'){drawDeskScene(c,w,h,this.viewport.top,this.viewport.bottom,s.page==='prepare'?'map':s.page==='choice'?'orders':'records');this.nightPanel=s.page==='choice';}
-    if(s.page==='leaderboard'){drawNoticeScene(c,w,h,this.viewport.top,this.viewport.bottom);this.nightPanel=false;}
+    if(s.page==='prepare'){this.strategyArt.background(w,h,'field-tent');this.nightPanel=true;}
+    if(s.page==='choice'||s.page==='recovery'){drawDeskScene(c,w,h,this.viewport.top,this.viewport.bottom,s.page==='choice'?'orders':'records');this.nightPanel=true;}
+    if(s.page==='leaderboard'){drawNoticeScene(c,w,h,this.viewport.top,this.viewport.bottom);this.nightPanel=true;}
     if(!this.viewportUsable){
       if(s.page==='settings'||s.page==='about'||s.page==='library')this.courtyardBackdrop();
       this.clearInput();if(s.page==='battle')void s.suspend();
@@ -422,10 +435,27 @@ export class GameView {
       }else{const y=h-this.viewport.bottom-58;this.box(16,y,w-32,44,COLORS.ink,12);this.text(this.toastText.length>26?this.toastText.slice(0,26)+'…':this.toastText,w/2,y+22,14,'#FFFFFF',400,'center');}
     }
     if(s.busy){this.box(w-100,this.viewport.top+54,84,28,COLORS.surface,8);this.text('保存中…',w-58,this.viewport.top+68,12,COLORS.muted,400,'center');}
-    if(this.modal!==this.shownModal){this.shownModal=this.modal;this.modalStarted=now;}
+    const invitation=s.challengeInvitation;
+    if(invitation&&invitation!==this.shownInvitation&&!this.modal&&!s.busy&&!['battle','loading','recovery'].includes(s.page)){
+      const challenge=parseCampaign(invitation);
+      if(challenge){
+        this.shownInvitation=invitation;
+        const score=challenge.score,info=`${TOPOLOGY_NAMES[challenge.topology.template]} · ${challenge.durationMs/60000} 分钟 · ${challenge.difficulty==='beginner'?'入门':'普通'}电脑`;
+        this.modal={title:'好友挑战帖',body:`${info}。${score?`好友目标：${score.camps} 城／${score.troops} 兵。`:'邀你同图一战。'}${s.challengeBlocked?'当前有对局或战赏待处理，挑战帖已保留。':!s.profile?.tutorialFirstWins.includes('L01')?'请先完成首关练兵。':'按相同地图和种子开局，兵法各自携带。'}`,label:s.challengeBlocked?'保留挑战':'接受挑战',run:()=>void s.acceptChallenge(invitation)};
+      }
+    }
+    const honors=s.profile?.weeklyHonors,honorsKey=honors?`${s.profile!.generation}:${honors.weekId}:${s.restorationVersion}`:null;
+    if(honors&&!honors.acknowledged&&honorsKey!==this.shownWeeklyHonors&&!this.modal&&!s.busy&&!['battle','loading','recovery'].includes(s.page)){
+      this.shownWeeklyHonors=honorsKey;this.openWeeklyHonors();
+    }
+    if(this.modal!==this.shownModal){this.shownModal=this.modal;this.modalStarted=now;this.modalScroll=0;}
     if(this.modal){this.nightPanel=true;this.drawModal();}
-    const modal=this.modal,armyPage=this.armyPage,choice=this.selectedChoice,campDetails=this.campDetailsOpen,selected=this.selected,rankRules=this.rankRulesOpen,prepareRules=this.prepareRulesOpen,aboutSection=this.aboutSection,aboutRules=this.aboutRulesOpen,manualChapter=this.manualChapter,manualStarted=this.manualStarted,resultDetails=this.resultDetailsOpen,cardRules=this.cardRulesOpen,pauseDetails=this.pauseDetailsOpen;
-    this.regions=this.regions.map(r=>({...r,run:()=>{if(artRevision===(getArtRevision()+getFontRevision())&&context===this.inputContext()&&modal===this.modal&&armyPage===this.armyPage&&choice===this.selectedChoice&&campDetails===this.campDetailsOpen&&selected===this.selected&&rankRules===this.rankRulesOpen&&prepareRules===this.prepareRulesOpen&&aboutSection===this.aboutSection&&aboutRules===this.aboutRulesOpen&&manualChapter===this.manualChapter&&manualStarted===this.manualStarted&&resultDetails===this.resultDetailsOpen&&cardRules===this.cardRulesOpen&&pauseDetails===this.pauseDetailsOpen)r.run();}}));
+    const modal=this.modal,armyPage=this.armyPage,choice=this.selectedChoice,campDetails=this.campDetailsOpen,selected=this.selected,rankRules=this.rankRulesOpen,prepareRules=this.prepareRulesOpen,prepareOptions=this.prepareOptionsOpen,aboutSection=this.aboutSection,aboutRules=this.aboutRulesOpen,manualChapter=this.manualChapter,manualStarted=this.manualStarted,resultDetails=this.resultDetailsOpen,cardRules=this.cardRulesOpen,pauseDetails=this.pauseDetailsOpen;
+    this.regions=this.regions.map(r=>({...r,run:()=>{if(artRevision===(getArtRevision()+getFontRevision())&&context===this.inputContext()&&modal===this.modal&&armyPage===this.armyPage&&choice===this.selectedChoice&&campDetails===this.campDetailsOpen&&selected===this.selected&&rankRules===this.rankRulesOpen&&prepareRules===this.prepareRulesOpen&&prepareOptions===this.prepareOptionsOpen&&aboutSection===this.aboutSection&&aboutRules===this.aboutRulesOpen&&manualChapter===this.manualChapter&&manualStarted===this.manualStarted&&resultDetails===this.resultDetailsOpen&&cardRules===this.cardRulesOpen&&pauseDetails===this.pauseDetailsOpen)r.run();}}));
+  }
+  private openWeeklyHonors():void{
+    const honors=this.session.profile?.weeklyHonors;if(!honors)return;
+    this.modal={title:'周结算封赏',emphasis:`永久军功 +${honors.appliedMerit}`,body:weeklyHonorsBody(honors),label:'启程新周',cancelLabel:'稍后',run:()=>{void this.session.acknowledgeWeeklyHonors(honors.weekId).then(ok=>{if(ok)this.session.weekNotice=false;});}};
   }
   private primaryAction():void{
     const s=this.session;if(s.busy)return;s.primary();
@@ -452,6 +482,7 @@ export class GameView {
     c.fillStyle='#16120FC9';c.fillRect(0,navY-8,w,86);art.line(24,navY-8,w-24,navY-8,'#C4A26A55');
     for(const [i,[id,label,kind,page]]of ([['lessons','练兵','lessons','lessons'],['library','兵法','cards','library'],['wardrobe','武库','cards','wardrobe'],['leaderboard','周榜','leaderboard','leaderboard']] as const).entries()){
       const x=24+navWidth*(i+.5),pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
+      drawAncientPanelControl(c,24+navWidth*i+2,navY,navWidth-4,66,pressed);
       if(id==='wardrobe')drawCommanderSeal(c,x,navY+18,14,p.cosmetics?.title??'rookie');else drawHomeEntryIcon(c,x,navY+18,28,kind,pressed);art.text(label,x,navY+49+(pressed?1:0),15,'#F1DFB9');
       if(i<3)art.line(24+navWidth*(i+1),navY+10,24+navWidth*(i+1),navY+52,'#C4A26A33');
       this.regions.push({id,label,x:24+navWidth*i,y:navY,w:navWidth,h:66,run:()=>this.open(page)});
@@ -459,17 +490,21 @@ export class GameView {
     const primaryY=h-bottom-158,mapY=primaryY-52,noticeBottom=mapY-10,noticeTop=top+116,noticeWidth=Math.min(300,w-48),noticeX=(w-noticeWidth)/2;
     this.nightPanel=true;
     const first=this.startScroll(noticeTop,noticeBottom);let row=noticeTop-this.scroll;
-    if(!s.weekNotice){row=this.paragraph('周一清零：兵法、库存、周胜',noticeX+8,row+14,noticeWidth-16,12,'#C6B493',19)+2;
+    if(!p.tutorialFirstWins.includes('L01')&&!s.weekNotice){
+      this.text('第一课 · 拖兵夺城',w/2,row+35,22,'#F0D9AD',600,'center',true);
+      row=this.paragraph('按住己方城池，拖向邻城即可出兵。',noticeX+12,row+68,noticeWidth-24,15,'#E6CE9C',25)+16;
+    }else if(!s.weekNotice){row=this.paragraph('周一清零：兵法、库存、周胜',noticeX+8,row+14,noticeWidth-16,12,'#C6B493',19)+2;
     row=this.paragraph('军功与历史最高保留；外观永存',noticeX+8,row,noticeWidth-16,12,'#E6CE9C',19)+16;}
+    if(p.weeklyHonors){this.button('week-honors','查阅周结算封赏',noticeX,row,noticeWidth,46,()=>this.openWeeklyHonors());row+=58;}
     if(this.passiveReward){
-      const reward=this.passiveReward;reward.started??=this.now;
-      const rewardWidth=noticeWidth,lines=this.lines(`层数 ${reward.before} → ${reward.after}`,rewardWidth-24,14),height=112+lines.length*21+(reward.cardId==='fortification'?22:0);
+      const reward=this.passiveReward,level=p.passiveLevels[reward.cardId];reward.started??=this.now;
+      const rewardWidth=noticeWidth,lines=this.lines(`当前生效 ${level} 层`,rewardWidth-24,14),height=112+lines.length*21+(reward.cardId==='fortification'?22:0);
       this.box(noticeX,row,rewardWidth,height,'#211B16EF',4,'#96734588');passiveRewardSymbol(c,noticeX+24,row+26,15,reward.cardId,(this.now-reward.started)/250,p.settings.reducedMotion);
       this.text(CARDS[reward.cardId].name,noticeX+47,row+26,17,COLORS.ink,650);
-      let yy=this.paragraph(`层数 ${reward.before} → ${reward.after}`,noticeX+12,row+59,rewardWidth-24,14,COLORS.player,21);
+      let yy=this.paragraph(`当前生效 ${level} 层`,noticeX+12,row+59,rewardWidth-24,14,COLORS.player,21);
       const limit=reward.cardId==='logistics'?15:20,label=reward.cardId==='farming'?'产兵':reward.cardId==='logistics'?'移速':'容量';
-      yy=this.paragraph(`${label} +${(asNumber(passiveBonus(limit,reward.before))*100).toFixed(2)}% → +${(asNumber(passiveBonus(limit,reward.after))*100).toFixed(2)}%`,noticeX+12,yy+4,rewardWidth-24,12,COLORS.player,20);
-      if(reward.cardId==='fortification'){const capacity=(level:number)=>campCapacity({tier:1},{passives:{...p.passiveLevels,fortification:level}});this.paragraph(`一级容量 ${capacity(reward.before)} → ${capacity(reward.after)}`,noticeX+12,yy+3,rewardWidth-24,12,COLORS.ink,20);}
+      yy=this.paragraph(`当前${label}加成 +${(asNumber(passiveBonus(limit,level))*100).toFixed(2)}%`,noticeX+12,yy+4,rewardWidth-24,12,COLORS.player,20);
+      if(reward.cardId==='fortification'){const capacity=(level:number)=>campCapacity({tier:1},{passives:{...p.passiveLevels,fortification:level}});this.paragraph(`当前一级容量 ${capacity(level)}`,noticeX+12,yy+3,rewardWidth-24,12,COLORS.ink,20);}
       row+=height+12;
     }
     if(s.weekNotice){
@@ -480,8 +515,9 @@ export class GameView {
       this.textButton('dismiss-week','知道了',noticeX+12,row+120,nw-24,44,()=>{s.weekNotice=false;});row+=180;
     }
     this.endScroll(first,noticeTop,noticeBottom,row+12);
-    this.button('primary',s.error?'恢复军册':p.activeMatch?'继续对战':!p.tutorialFirstWins.includes('L01')?'开始练兵':'出征迎战',24,primaryY,w-48,56,()=>{if(s.error||p.activeMatch||!p.tutorialFirstWins.includes('L01'))this.primaryAction();else if(p.choice?.state==='pending'||p.latestResult&&!p.latestResult.resultAcknowledged)this.open('prepare');else this.primaryAction();},'primary');
-    this.textButton('home-prepare','帐前军议  ›',w/2-70,mapY,140,44,()=>this.open('prepare'));
+    this.button('primary',s.error?'恢复军册':p.activeMatch?'继续对战':!p.tutorialFirstWins.includes('L01')?'开始首战 · 拖兵夺城':'出征迎战',24,primaryY,w-48,56,()=>{if(s.error||p.activeMatch||!p.tutorialFirstWins.includes('L01'))this.primaryAction();else if(p.choice?.state==='pending'||p.latestResult&&!p.latestResult.resultAcknowledged)this.open('prepare');else this.primaryAction();},'primary');
+    if(p.tutorialFirstWins.includes('L01'))this.textButton('home-prepare','帐前军议  ›',w/2-70,mapY,140,44,()=>this.open('prepare'));
+    else this.text('无需配置 · 点击即入战场',w/2,mapY+22,13,'#D4BF9A',400,'center');
     this.nightPanel=false;
     return true;
   }
@@ -543,15 +579,14 @@ export class GameView {
     const s=this.session,p=s.profile,{width:w,height:h,bottom}=this.viewport,c=this.ctx;
     if(!drawArt(c,'drill-yard',0,0,w,h,'cover'))this.courtyardBackdrop();
     yardAtmosphere(c,w,h,this.now-this.pageStarted,!!p?.settings.reducedMotion);
-    const shade=c.createLinearGradient(0,0,0,h);shade.addColorStop(0,'#17150FE0');shade.addColorStop(.3,'#17150F12');shade.addColorStop(1,'#17150FBB');c.fillStyle=shade;c.fillRect(0,0,w,h);
+    c.fillStyle='rgba(16, 12, 8, 0.55)';c.fillRect(0,0,w,h);
     const y=this.header('练兵场');
     const start=y+28,edge=h-bottom,spacing=138,ids=['L01','L02','L03'] as const;
     this.text('三关习兵',22,y+5,14,COLORS.ink,550);this.text(`已通关 ${p?.tutorialFirstWins.length??0} / 3`,w-22,y+5,13,COLORS.muted,500,'right');
     const first=this.startScroll(start,edge);
     for(const [i,id]of ids.entries()){
       const row=start+i*spacing-this.scroll,open=p?lessonOpen(p,id):id==='L01',won=p?.tutorialFirstWins.includes(id),tx=122,tw=w-tx-36;
-      drawInkWash(c,110,row+8,w-130,36,false,true);
-      c.fillStyle='#1E170D66';c.fillRect(114,row+47,w-138,17);
+      drawWarmCard(c,16,row,w-32,124);
       c.fillStyle='#93836826';c.beginPath();c.ellipse(72,row+91,39,12,0,0,Math.PI*2);c.fill();
       building(c,68,row+80,38,(['barracks','fort','relay'] as const)[i]!,i===0?1:2,open?'P':null);
       this.text(['壹','贰','叁'][i]!,43,row+26,14,'#E4B675',650,'center',true);
@@ -565,60 +600,49 @@ export class GameView {
     this.endScroll(first,start,edge,end+12);
   }
   private prepare():void{
-    const s=this.session,p=s.profile!,w=this.viewport.width,top=this.header('帐前军议'),startY=this.viewport.height-this.viewport.bottom-68;
-    const first=this.startScroll(top-10,startY-12);let y=top-this.scroll;
-    drawInkWash(this.ctx,20,y-6,156,36,false,false);this.text(s.formalMap.name,28,y+12,24,'#6C3C20',700,'left',true);this.text(`四方争雄 · ${s.matchDuration===180000?'三':'四'}分钟决胜 · 对战电脑`,22,y+43,14,COLORS.muted);
-    this.commanderPlate(y+59);y+=52;
-    const templates=['radial','pass','poisson'] as const,tw=(w-52)/3;
-    for(const [i,template]of templates.entries())this.button(`map-${template}`,TOPOLOGY_NAMES[template],18+i*(tw+8),y+60,tw,44,()=>s.selectMap(template),s.selectedTemplate===template?'primary':'quiet');
-    this.button('map-mode',s.mapMode==='preset'?'固定阵型 · 切换':'随机生成 · 切换',18,y+112,(w-44)/2,44,()=>s.selectMap(s.selectedTemplate,s.mapMode==='preset'?'random':'preset'),'quiet');
-    this.button('map-reroll','随机换一张',26+(w-44)/2,y+112,(w-44)/2,44,()=>s.rerollMap(),'quiet');
-    const mh=Math.max(160,Math.min(280,(startY-top)*.40));this.miniature(s.formalMap.id,y+168,mh);
-    let row=y+mh+192;
-    const codeWidth=(w-52)/2;
-    this.button('campaign-import',s.deferredChallenge?'载入收到的战役令':'输入地图码',22,row,codeWidth,44,()=>void this.importCampaign(),'quiet');
-    this.button('campaign-copy','复制战役令',30+codeWidth,row,codeWidth,44,()=>{const code=s.preparationCode();if(code)void this.share({title:'谋定山河 · 同图挑战',code},true);},'quiet');row+=56;
-    if(s.rewardsEnabled&&!s.challenge){this.button('reward-map',s.rewardBusy?'激励处理中…':s.rewardDemo?'演示激励 · 换一张军图':'观看激励 · 换一张军图',22,row,w-44,44,()=>this.rewardPrompt('map-reroll'),'quiet');row+=56;}
-    if(s.challenge)row=this.paragraph('同图挑战已载入 · 改动地图或赛制将退出挑战；兵法各自携带。',22,row,w-44,12,COLORS.player,20)+8;
-    row=this.paragraph(s.formalMap.description,22,row,w-44,13,COLORS.ink,22)+10;
-    if(s.mapMode==='random')row=this.paragraph(s.challenge?'战役令指定的地形、出生点与城池能力':'随机地形与出生位置 · 四方均有同等近城可争',22,row,w-44,12,COLORS.muted,20)+8;
-    row=this.paragraph('城多者胜，城数相同则较兵力。',22,row,w-44,14,COLORS.ink,22);
-    row=this.paragraph(`六策皆备 · 兵法 ${PASSIVE_IDS.reduce((n,id)=>n+p.passiveLevels[id],0)} 层`,22,row+10,w-44,14,COLORS.player,22);
-    const settingWidth=(w-52)/2;
-    this.button('prepare-duration',s.matchDuration===180000?'快战 3 分钟':'标准 4 分钟',22,row+8,settingWidth,44,()=>s.selectDuration(s.matchDuration===180000?240000:180000),'quiet');
-    this.button('prepare-difficulty',s.aiDifficulty==='beginner'?'入门 · 切换':'普通 · 切换',30+settingWidth,row+8,settingWidth,44,()=>s.selectDifficulty(s.aiDifficulty==='beginner'?'normal':'beginner'),'quiet');row+=62;
-    row=this.paragraph(s.aiDifficulty==='beginner'?'约 5 秒开始争城，后续攻防较温和。':'正常出兵节奏，优先制衡强敌。',22,row,w-44,13,COLORS.muted,22)+8;
-    this.button('prepare-rules',this.prepareRulesOpen?'战场军规 · 收起':'战场军规 · 展开',22,row+8,w-44,44,()=>{this.prepareRulesOpen=!this.prepareRulesOpen;},'quiet');row+=64;
-    row=this.paragraph(`守住最后一城 · ${s.matchDuration===180000?'三':'四'}分钟按城数、兵力决胜`,22,row,w-44,13,COLORS.ink,22)+8;
-    row=this.paragraph('城池能力随占领转移 · 六策独立冷却',22,row,w-44,13,COLORS.muted,22)+16;
-    if(this.prepareRulesOpen)row=this.paragraph('六种主动全部可用，分别冷却，不消耗库存。城池绑定一种能力，随占领转移。电脑无被动加成。独立冠军 +30 并选兵法；第二 +15、第三 +5，需成功派兵且战斗满 60 秒自然结算；第四、并列第一与放弃为 0。',22,row,w-44,13,COLORS.muted,21)+20;
-    const cw=(w-64)/4;
-    for(const [i,id]of ACTIVE_IDS.entries()){
-      const x=20+i*(cw+8);
-      this.cardPainting(id,x,row,cw,64);          this.text(CARDS[id].short,x+cw/2,row+80,13,COLORS.ink,650,'center');
-      this.text(`${TACTICS[id].cooldown/1000} 秒冷却`,x+cw/2,row+99,12,COLORS.muted,400,'center');
-      this.regions.push({id:`prepare-card-${id}`,label:`查看${CARDS[id].name}，${TACTICS[id].cooldown/1000} 秒冷却`,x,y:row,w:cw,h:108,run:()=>{this.openCardDetails(id);}});
+    const s=this.session,p=s.profile!,{width:w,height:h,bottom}=this.viewport,top=this.header('帐前军议'),startY=h-bottom-76,edge=startY-32;
+    const first=this.startScroll(top-8,edge);let row=top-this.scroll;
+    this.text(s.challenge?'好友同图挑战':s.formalMap.name,26,row+14,24,'#E9CC91',650,'left',true);
+    this.text(`四方争雄 · ${s.aiDifficulty==='beginner'?'入门':'普通'}电脑 · 六策皆备`,26,row+42,13,'#C9B693');
+    const mh=Math.max(108,Math.min(220,(edge-top)*.38));
+    this.miniature(s.formalMap.id,row+58,mh);row+=mh+72;
+    if(s.challenge)row=this.paragraph('同地图、同种子 · 兵法各自携带',26,row,w-52,12,'#E5C98B',19)+8;
+    if(s.deferredChallenge){this.button('campaign-deferred','载入好友挑战帖',22,row,w-44,44,()=>void this.importCampaign());row+=52;}
+    this.button('prepare-options',this.prepareOptionsOpen?'军图与赛制 · 收起 ▴':'军图与赛制 · 自定义 ▾',22,row,w-44,46,()=>{this.prepareOptionsOpen=!this.prepareOptionsOpen;this.scroll=0;},this.prepareOptionsOpen?'primary':'secondary');row+=54;
+    if(this.prepareOptionsOpen){
+      drawWarmCard(this.ctx,20,row,w-40,242);
+      const templates=['radial','pass','poisson'] as const,tw=(w-64)/3;
+      for(const [i,template]of templates.entries())this.button(`map-${template}`,TOPOLOGY_NAMES[template],26+i*(tw+6),row+10,tw,44,()=>s.selectMap(template),s.selectedTemplate===template?'primary':'quiet');
+      const half=(w-60)/2;
+      this.button('map-mode',s.mapMode==='preset'?'固定阵型 · 切换':'随机生成 · 切换',26,row+64,half,44,()=>s.selectMap(s.selectedTemplate,s.mapMode==='preset'?'random':'preset'),'quiet');
+      this.button('map-reroll','随机换一张',34+half,row+64,half,44,()=>s.rerollMap(),'quiet');
+      this.button('prepare-duration',s.matchDuration===180000?'快战 3 分钟':'标准 4 分钟',26,row+118,half,44,()=>s.selectDuration(s.matchDuration===180000?240000:180000),'quiet');
+      this.button('prepare-difficulty',s.aiDifficulty==='beginner'?'入门 · 切换':'普通 · 切换',34+half,row+118,half,44,()=>s.selectDifficulty(s.aiDifficulty==='beginner'?'normal':'beginner'),'quiet');
+      this.button('campaign-import','输入地图码',26,row+180,half,44,()=>void this.importCampaign(),'quiet');
+      this.button('campaign-copy','分享战役',34+half,row+180,half,44,()=>{const code=s.preparationCode();if(code)void this.share({title:'谋定山河 · 同图挑战',code});},'quiet');row+=254;
+      if(s.rewardsEnabled&&!s.challenge){this.button('reward-map',s.rewardBusy?'激励处理中…':s.rewardDemo?'演示激励 · 换一张军图':'观看激励 · 换一张军图',22,row,w-44,44,()=>this.rewardPrompt('map-reroll'),'quiet');row+=56;}
+      row=this.paragraph(s.challenge?'改动地图或赛制将退出好友挑战。':s.formalMap.description,26,row,w-52,12,'#C9B693',20)+12;
+      this.commanderPlate(row);row+=60;
     }
-    row+=126;
-    for(const id of ['barrage','rampart'] as const){this.button(`prepare-card-${id}`,`${CARDS[id].short} · ${TACTICS[id].role}`,22,row,w-44,44,()=>this.openCardDetails(id),'quiet');row+=52;}
+    this.button('prepare-rules',this.prepareRulesOpen?'兵法与军规 · 收起 ▴':'兵法与军规 · 查看 ▾',22,row,w-44,46,()=>{this.prepareRulesOpen=!this.prepareRulesOpen;this.scroll=0;},this.prepareRulesOpen?'primary':'secondary');row+=58;
     if(this.prepareRulesOpen){
-      this.text('城防备略 · 得城即得其用',22,row+12,16,'#6C3C20',600);row+=36;
-    for(const id of CITY_ABILITY_IDS){drawCityAbilityBadge(this.ctx,{x:34,y:row+12},id);row=this.paragraph(CITY_ABILITIES[id].description,54,row+12,w-76,12,COLORS.muted,19)+18;}
+      if(!s.challenge||s.challenge.engagementVersion===1)row=this.paragraph(`破城赏赐：每占一城，己方各冷却中的六策立即减 ${ENGAGEMENT_V1.captureCooldownMs/1000} 秒；守备营驻军减伤 ${ENGAGEMENT_V1.guardReductionPercent}%，与木垒／坚壁取较强值。`,26,row,w-52,13,'#E7C886',22)+12;
+      row=this.paragraph('城多者胜，城数相同则较兵力。六策独立冷却，不消耗库存；城防能力随占领转移。',26,row,w-52,13,'#E7D1AD',22)+12;
+      const half=(w-52)/2;
+      for(const [i,id]of ALL_ACTIVE_IDS.entries()){
+        this.button(`prepare-card-${id}`,`${CARDS[id].short} · ${TACTICS[id].cooldown/1000} 秒`,22+(i%2)*(half+8),row+Math.floor(i/2)*52,half,44,()=>this.openCardDetails(id),'quiet');
+      }
+      row+=166;
+      for(const id of PASSIVE_IDS){this.button(`prepare-card-${id}`,`${CARDS[id].name} · ${count(p.passiveLevels[id])} 层`,22,row,w-44,44,()=>this.openCardDetails(id),'quiet');row+=52;}
+      row=this.paragraph(`最后 ${s.matchDuration/4000} 秒进入决战：自然产兵 ×1.5，新出征移速 ×1.25（上限 48）。独立冠军 +30 并选兵法；第二 +15、第三 +5，需成功派兵且战斗满 60 秒自然结算；第四、并列第一与放弃为 0。`,26,row,w-52,13,'#C9B693',22)+16;
+      for(const id of CITY_ABILITY_IDS){drawCityAbilityBadge(this.ctx,{x:34,y:row+12},id);row=this.paragraph(CITY_ABILITIES[id].description,54,row+12,w-80,12,'#C9B693',19)+18;}
+      this.wide('prepare-library','详阅兵法',row,()=>this.open('library'));row+=60;
     }
-    const passiveWidth=(w-56)/3;
-    for(const [i,id]of PASSIVE_IDS.entries()){
-      const x=20+i*(passiveWidth+8),open=p.unlockedCardIds.includes(id);
-      drawCommandButton(this.ctx,x,row,passiveWidth,54,false,false,true);
-      this.text(CARDS[id].short,x+passiveWidth/2,row+18,14,'#F3DFC0',650,'center',true);
-      this.text(open?`${count(p.passiveLevels[id])} 层`:'未解锁',x+passiveWidth/2,row+39,11,'#D6BFA0',400,'center');
-      this.regions.push({id:`prepare-card-${id}`,label:`查看${CARDS[id].name}，${open?`${p.passiveLevels[id]}层`:'未解锁'}`,x,y:row,w:passiveWidth,h:54,run:()=>this.openCardDetails(id)});
-    }
-    row+=70;
-    if(this.prepareRulesOpen)row=this.paragraph(`最后 ${s.matchDuration/4000} 秒进入决战：自然产兵 ×1.5，新出征移速 ×1.25（上限 48）。`,22,row,w-44,13,COLORS.muted,22)+8;
-    this.wide('prepare-library','详阅兵法',row,()=>this.open('library'));row+=60;
-    this.endScroll(first,top-10,startY-12,row);
+    this.endScroll(first,top-8,edge,row);
     this.regions=this.regions.filter(r=>r.h>=44);
-    this.wide('start-arena','出征',startY,()=>{void s.startFormal();},true);
+    this.ctx.fillStyle='#17120FF2';this.ctx.fillRect(0,edge+1,w,h-edge);
+    this.text(`${s.formalMap.name} · ${s.matchDuration/60000} 分钟`,w/2,startY-12,12,'#D8BD85',500,'center');
+    this.button('start-arena',s.challenge?'接受挑战 · 开始':'快速开始',20,startY,w-40,60,()=>{void s.startFormal();},'primary');
   }
   private loadout():void{
     const s=this.session,{width:w,height:h,top,bottom}=this.viewport,a=this.strategyArt;
@@ -636,6 +660,7 @@ export class GameView {
   }
   private battle(interactive=true):void{
     const s=this.session,b=s.match!.battle,{width:w,height:h,top,bottom}=this.viewport;
+    this.decisiveAtmosphere.update(b);
     // Preserve the existing board framing and header clearance.
     const boardTop=top+this.boardHeaderHeight,footer=72,boardHeight=h-bottom-footer-boardTop;const k=this.boardScale;
     this.board={x:(w-360*k)/2,y:boardTop+(boardHeight-540*k)/2,k};
@@ -674,11 +699,12 @@ export class GameView {
       const t=s.page!=='battle'||s.profile?.settings.reducedMotion?.5:(this.now%1700)/1700;this.ctx.fillStyle=COLORS.player;this.ctx.beginPath();this.ctx.arc(source.x+(target.x-source.x)*t,source.y+(target.y-source.y)*t,6,0,Math.PI*2);this.ctx.fill();
     }
     if(g?.drag&&source?.owner==='P'&&preview){
-      const color=preview.valid?COLORS.player:COLORS.muted;
+      const color=preview.valid?(preview.towerIds.length?'#F07943':COLORS.player):COLORS.muted;
       this.route(this.point(source),preview.valid&&previewTarget?this.point(previewTarget):g.point,color,!s.profile?.settings.reducedMotion,preview.valid);
       if(via)this.route(this.point(via),target?this.point(target):g.point,'#D9B66F',!s.profile?.settings.reducedMotion,relayValid);
       for(const id of preview.towerIds){const tower=b.camps.find(c=>c.id===id)!,p=this.point(tower);this.ctx.strokeStyle=COLORS.enemy1;this.ctx.lineWidth=1;this.ctx.setLineDash([3,5]);this.ctx.beginPath();this.ctx.arc(p.x,p.y,weaponRange(weaponOf(b,tower)!)*k,0,Math.PI*2);this.ctx.stroke();this.ctx.setLineDash([]);}
     }
+    if(landforms?.river)drawRiverFlow(this.ctx,landforms.river.points,landforms.river.width,b.gameMs,!!s.profile?.settings.reducedMotion);
     if(landforms){this.ctx.save();this.ctx.beginPath();this.ctx.rect(0,0,w,h-bottom-footer);this.ctx.clip();drawBattlefieldBridges(this.ctx,landforms,map.roads.flatMap(([a,z],i)=>a===roadSource||z===roadSource?[i]:[]));this.ctx.restore();}
     drawSampleGround(this.ctx,b,p=>this.point(p),k);
     this.ctx.save();this.ctx.beginPath();this.ctx.rect(0,top+82,w,h-bottom-footer-top-82);this.ctx.clip();
@@ -724,21 +750,20 @@ export class GameView {
       obstacles.push({x:p.x-visual.width*.36-2,y:visual.top-2,w:visual.width*.72+4,h:roofHeight+2},
         {x:p.x-visual.width/2-2,y:visual.top+roofHeight,w:visual.width+4,h:p.y+18-visual.top-roofHeight});
       const badge=this.campBadge(camp);
-      obstacles.push({x:badge.x-badge.width/2-3,y:badge.y-15,w:badge.width+6,h:31});
+      obstacles.push({x:badge.x-badge.width/2-3,y:badge.y-11,w:badge.width+6,h:22});
       if(camp.owner==='P'&&b.armies.some(a=>a.faction==='P'&&a.targetId===camp.id&&a.relayTargetId))obstacles.push(this.relayMarker(camp));
-      if(this.campUpgradeReady(camp)&&!this.card)obstacles.push({x:badge.x-7,y:badge.y-35,w:14,h:24});
       const status=(value:string,y:number,size:number,symbol=false)=>{this.ctx.font=`600 ${size}px sans-serif`;const width=this.ctx.measureText(value).width+(symbol?14:6);obstacles.push({x:p.x-width/2,y:y-size/2-2,w:width,h:size+4});};
       const items=statuses.get(camp.id)!;
       for(const item of items){this.ctx.font='600 11px sans-serif';const width=this.ctx.measureText(item.value).width+14;obstacles.push({x:item.x-width/2,y:item.y-7.5,w:width,h:15});}
       if(camp.owner==='P'&&camp.id===alert.campId)status('末城受袭',p.y+(items.length?64:48),11);
       if(showUpgrade&&this.campUpgradeReady(camp)){
         // Only the front badge upgrades; the building remains available for query and dragging.
-        const width=Math.max(44,badge.width+8),r={x:badge.x-width/2,y:badge.y-15,w:width,h:31};
+        const width=Math.max(44,badge.width*.56+8),r={x:badge.x-width/2,y:badge.y-15,w:width,h:31};
         upgradeTargets.set(camp.id,r);obstacles.push(r);
       }
     }
-    const identities=new Map(b.camps.map(c=>[`${c.id}:troop`,troopBadgePoint(this.campBadge(c))]));
-    for(const p of identities.values())obstacles.push({x:p.x-11,y:p.y-11,w:22,h:22});
+    const identities=new Map(b.camps.map(c=>[`${c.id}:ability`,plaqueAbilityPoint(this.campBadge(c))]));
+
     const priority=(a:typeof moving[number])=>a.army.targetId===this.selected||a.army.sourceId===this.gesture?.source?0:a.army.arrivalAtMs-b.gameMs<=1000?1:a.army.targetId===alert.campId?2:3;
     const sorted=[...moving].sort((a,z)=>priority(a)-priority(z)||a.army.arrivalAtMs-z.army.arrivalAtMs||a.army.id.localeCompare(z.army.id));
     // Reserve the dispatched column's digit width: real tower losses must not shrink or relocate its banner.
@@ -748,10 +773,7 @@ export class GameView {
     const smokeIds=new Set(smoking.slice(0,crowded?0:Math.floor(Math.max(0,80-accentCost)/4)).map(c=>c.id));
     const activityCost=smokeIds.size*4;
     const particleSlots=Math.max(0,80-accentCost-activityCost);
-    let passiveCount=0,grainCount=0;
-    if(!crowded)for(const camp of b.camps){const pulse=this.cityFeedback.frame(camp,b.gameMs);if(!pulse||pulse.kind==='grain'&&grainCount++>=2)continue;passiveCount++;}
-    const passiveSlots=Math.min(passiveCount,5,Math.floor(particleSlots/3));
-    const dustSlots=Math.max(0,Math.floor((particleSlots-passiveSlots*3)/3));
+    const dustSlots=Math.floor(particleSlots/3);
     const statusText=(value:string,x:number,y:number,size:number,color:string,symbol?:'feint'|'mobilize'|'fortification')=>{
       this.ctx.font=`600 ${size}px sans-serif`;const width=this.ctx.measureText(value).width+(symbol?14:6);
       this.ctx.fillStyle=symbol?'#30271FE6':COLORS.surface;this.ctx.fillRect(x-width/2,y-size/2-2,width,size+4);
@@ -765,11 +787,11 @@ export class GameView {
       const valid=this.card==='march'?camp.owner==='P'&&b.camps.some(target=>dispatchPreview(b,camp,target,true).valid):cardTargetPreview(b,this.card,camp).valid;
       if(valid)drawStrategyTarget(this.ctx,this.point(camp),b.gameMs,!!s.profile?.settings.reducedMotion,Math.max(.75,k));
     }
-    if(g?.drag&&source?.owner==='P'&&preview&&target&&target!==source)this.targetHalo(this.point(target),preview.valid?COLORS.player:COLORS.muted,true);
+    if(g?.drag&&source?.owner==='P'&&preview&&target&&target!==source)this.targetHalo(this.point(target),preview.valid?(preview.towerIds.length?'#F07943':COLORS.player):COLORS.muted,true);
     // Fixed layers: bridges, ground glows, buildings, badges, then marching units and particles.
     const impacts=new Map(b.camps.map(camp=>{
-      const hit=[...this.effects].reverse().find(({event:e,owner})=>e.type==='arrival'&&(e.defenderLoss??0)>0&&e.targetId===camp.id&&owner===camp.owner);
-      return [camp.id,hit?{amount:hit.event.defenderLoss!,frame:impactFrame(hit.event.defenderLoss!,b.gameMs-hit.created,!!s.profile?.settings.reducedMotion||crowded)}:null];
+      const hit=[...this.effects].reverse().find(({event:e,owner})=>e.type==='arrival'&&e.reason==='enemy'&&e.targetId===camp.id&&owner===camp.owner);
+      return [camp.id,hit?{amount:hit.event.defenderLoss??0,age:b.gameMs-hit.created,frame:impactFrame(Math.max(1,hit.event.defenderLoss??0),b.gameMs-hit.created,!!s.profile?.settings.reducedMotion||crowded)}:null];
     }));
     const actors:{depth:number;draw:()=>void}[]=[];
     for(const camp of b.camps){
@@ -787,10 +809,15 @@ export class GameView {
       if(camp.id===alert.campId)drawThreatRing(this.ctx,p,b.gameMs,reduced,alert.emphasized);
       if(captured&&camp.owner&&!crowded)drawCaptureWave(this.ctx,p,camp.owner,age,reduced);
       actors.push({depth:p.y+16,draw:()=>{
-        this.ctx.save();if(this.card&&!(this.card==='march'?camp.owner==='P'&&b.camps.some(t=>dispatchPreview(b,camp,t,true).valid):cardTargetPreview(b,this.card,camp).valid))this.ctx.globalAlpha*=.45;this.ctx.translate(p.x+(impacts.get(camp.id)?.frame?.offsetX??0),p.y+16);this.ctx.scale(scale,scale);this.ctx.translate(-p.x,-p.y-16);
+        this.ctx.save();if(this.card&&!(this.card==='march'?camp.owner==='P'&&b.camps.some(t=>dispatchPreview(b,camp,t,true).valid):cardTargetPreview(b,this.card,camp).valid))this.ctx.globalAlpha*=.45;this.ctx.translate(p.x+(impacts.get(camp.id)?.frame?.offsetX??0),p.y+16);this.ctx.scale(scale,age>=0&&age<200&&!reduced&&!crowded?2-scale:scale);this.ctx.translate(-p.x,-p.y-16);
         drawBattleBuilding(this.ctx,p.x,visual.y,visual.size,camp,b.ruleRevision==='1.8',towerAims.get(camp.id));
+        const hitAge=impacts.get(camp.id)?.age;
+        if(hitAge!==undefined&&hitAge>=0&&hitAge<130&&!reduced&&!crowded){
+          this.ctx.save();this.ctx.globalCompositeOperation='screen';this.ctx.globalAlpha*=.7*(1-hitAge/130);
+          drawBattleBuilding(this.ctx,p.x,visual.y,visual.size,camp,b.ruleRevision==='1.8',towerAims.get(camp.id));this.ctx.restore();
+        }
         drawCampOutworks(this.ctx,p,camp,Math.min(1.15,k),b.ruleRevision==='1.8');
-        if(b.ruleRevision==='1.8')drawCityFitting(this.ctx,p,camp,k,b.gameMs,reduced,b.gameMs-(this.cityFeedback.frame(camp,b.gameMs)?.at??Infinity));
+        // Ability identity stays on the plaque; no oversized side fittings.
         this.ctx.restore();
       }});
     }
@@ -809,7 +836,7 @@ export class GameView {
       drawArmyScale(this.ctx,p,a.remainingCount,a.faction,!!a.inspired,march,b.gameMs,!!s.profile?.settings.reducedMotion);
       const formation=marchFormation(this.point(a.from),p,angle,a.remainingCount,crowded,corridors);
       if(march&&animateMarch){
-        this.ctx.strokeStyle=factionColor(a.faction);this.ctx.lineWidth=1;this.ctx.beginPath();
+        this.ctx.strokeStyle='#e9d9ae99';this.ctx.lineWidth=1;this.ctx.beginPath();
         this.ctx.moveTo(p.x-16*Math.cos(angle),p.y-16*Math.sin(angle));this.ctx.lineTo(p.x-30*Math.cos(angle),p.y-30*Math.sin(angle));
         this.ctx.moveTo(p.x-18*Math.cos(angle)-4*Math.sin(angle),p.y-18*Math.sin(angle)+4*Math.cos(angle));this.ctx.lineTo(p.x-26*Math.cos(angle)-4*Math.sin(angle),p.y-26*Math.sin(angle)+4*Math.cos(angle));this.ctx.stroke();
       }
@@ -832,14 +859,8 @@ export class GameView {
       const a=b.armies.find(a=>a.id===e.targetId);if(!a)continue;
       const p=this.point(armyPosition(a,b.gameMs));soldierHit(this.ctx,p.x,p.y,a.troopType,a.faction,b.gameMs-created,!!s.profile?.settings.reducedMotion||crowded);
     }
-    // Passive cues share the existing decorative budget and stay beneath authoritative counts.
-    let abilitySlots=passiveSlots,grainSlots=2;
-    for(const camp of b.camps){const pulse=this.cityFeedback.frame(camp,b.gameMs);
-      if(!pulse||abilitySlots<=0||pulse.kind==='grain'&&grainSlots<=0)continue;
-      if(pulse.kind==='grain')grainSlots--;abilitySlots--;
-      drawCityAbilityPulse(this.ctx,this.point(camp),pulse.kind,b.gameMs-pulse.at,!!s.profile?.settings.reducedMotion,k);
-    }
     this.drawCombatAccents(accents);
+    this.particles.draw(this.ctx,b,this.board.x,this.board.y,k,!!s.profile?.settings.reducedMotion||crowded);
     for(const camp of b.camps){
       const captured=[...this.effects].reverse().find(({event:e,created})=>e.type==='capture'&&e.targetId===camp.id&&e.faction===camp.owner&&b.gameMs-created<1600);
       if(captured&&camp.owner&&!crowded)drawCaptureStandard(this.ctx,this.point(camp),camp.owner,b.gameMs-captured.created,!!s.profile?.settings.reducedMotion);
@@ -848,7 +869,7 @@ export class GameView {
       const p=this.point(camp),active=camp.id===this.selected||camp.id===this.gesture?.source;
       const owner=camp.owner?factionOf(b,camp.owner):undefined,reduced=!!s.profile?.settings.reducedMotion;
       const badge=this.campBadge(camp);
-      campPennant(this.ctx,badge.x,badge.y,camp.garrison,camp.owner,active,camp.tier,camp.garrison>=campCapacity(camp,owner),b.gameMs,reduced,this.campUpgradeReady(camp)&&!this.card);
+      drawCityPlaque(this.ctx,badge,camp,campCapacity(camp,owner),b.gameMs,reduced,active,this.campUpgradeReady(camp)&&!this.card);
       const items=statuses.get(camp.id)!;
       for(const item of items)statusText(item.value,item.x,item.y,11,'#D6C5A4',item.symbol);
       if(camp.owner==='P'&&camp.id===alert.campId){
@@ -863,17 +884,14 @@ export class GameView {
       drawArmyPennant(this.ctx,r,p,a.faction,a.remainingCount,hit,animateMarch?Math.sin(b.gameMs/140+a.departedAtMs)*1.2:0,!!a.inspired);
       if(hit)this.text(`−${hit}`,r.x+r.w/2,r.y>=bounds.y+18?r.y-8:r.y+r.h+9,12,COLORS.enemy1,700,'center');
     }
-    for(const camp of b.camps){
-      const p=identities.get(`${camp.id}:troop`)!;drawTroopBadge(this.ctx,p,camp.type);
-    }
     if(!interactive){this.nightPanel=nightPanel;return;}
     for(const [campId,r]of upgradeTargets){
       const camp=b.camps.find(c=>c.id===campId)!,id=`upgrade-camp-${campId}`;
       const tier=camp.tier,matchId=b.id;
       this.regions.push({id,label:`点击军徽升级${CAMP_CONFIG[camp.type].name}，消耗 ${UPGRADE[tier as 1|2].cost} 兵`,...r,run:()=>this.commitUpgrade(campId,tier,matchId)});
     }
-    if(!this.card&&!g?.drag)for(const camp of b.camps){const p=identities.get(`${camp.id}:troop`)!;
-      this.regions.push({id:`ability-${camp.id}`,label:`查看${CAMP_CONFIG[camp.type].troopName}营详情`,x:p.x-10,y:p.y-10,w:20,h:20,run:()=>this.showCityHint(camp.id)});
+    if(!this.card&&!g?.drag)for(const camp of b.camps){if(!camp.ability)continue;const p=identities.get(`${camp.id}:ability`)!;
+      this.regions.push({id:`ability-${camp.id}`,label:`查看${CAMP_CONFIG[camp.type].troopName}营详情`,x:p.x-5,y:p.y-10,w:10,h:20,run:()=>this.showCityHint(camp.id)});
     }
     if(g?.relayCandidate&&!g.relayVia){
       const camp=b.camps.find(c=>c.id===g.relayCandidate)!;const p=this.point(camp),c=this.ctx;
@@ -894,30 +912,30 @@ export class GameView {
       const digits=(preview.normalMs/1000).toFixed(2)===(preview.travelMs/1000).toFixed(2)?3:2;
       const eta=this.card==='march'?`普通 ${(preview.normalMs/1000).toFixed(digits)} → 加急 ${(preview.travelMs/1000).toFixed(digits)} 秒`:`行军：${(preview.travelMs/1000).toFixed(1)} 秒`;
       const relayGuidance=!!via||!!g?.relayCandidate;
-      const heading=preview.valid?`出兵 ${preview.sent} / 留守 ${preview.retained}${relayGuidance?(via?' · 中转已选':' · 转接蓄力'):'（拖回取消）'}`:`【出征】出兵 ${preview.sent}（留守 ${preview.retained}）`;
+      const heading=preview.valid?`${CAMP_CONFIG[source!.type].name}出征 ${preview.sent} / 留守 ${preview.retained}${relayGuidance?(via?' · 中转已选':' · 转接蓄力'):'（拖回取消）'}`:`${CAMP_CONFIG[source!.type].name}出征 ${preview.sent}（留守 ${preview.retained}）`;
       const note=preview.valid?(via?(target?.id===via.id?'中转已选，继续划向邻城；此处松手仅援兵':relayValid?'松手设续派：到达后另派半数；从中转城拖兵可覆盖':'移到中转城的邻城；此处松手取消'):g?.relayCandidate?'正在蓄力转接，金环满后继续划向下一城':''):preview.reason;
       const incoming=target?incomingSummary(b,target):null;
-      const detail=preview.valid&&preview.volleyDamage!==null?`齐射按本队人数取整 · 当前预计 ${preview.volleyDamage} 兵`:'';
-      const lines=relayGuidance?[heading]:[...this.lines(heading,w-56,12),...(note?this.lines(note,w-56,12):[]),...(detail?this.lines(detail,w-56,11):[])];
-      const height=relayGuidance?26:lines.length*17+16,y=relayGuidance?top+82:fy-lift-height-10;
+      const detail=preview.valid&&preview.volleyDamage!==null?(b.engagementVersion===1?`齐射基础 ${preview.volleyDamage} 兵 · 守备与城防可减伤`:`齐射按本队人数取整 · 当前预计 ${preview.volleyDamage} 兵`):'';
+      const lines=relayGuidance?[heading]:[...this.lines(heading,w-56,14),...(note?this.lines(note,w-56,12):[]),...(detail?this.lines(detail,w-56,11):[])];
+      const height=relayGuidance?26:lines.length*19+16,y=relayGuidance?top+82:fy-lift-height-10;
       this.box(16,y,w-32,height,'rgba(20,18,14,0.85)',4,'#B99A60');
       this.ctx.strokeStyle='#D6B878';this.ctx.lineWidth=1;for(const x of [20,w-20]){this.ctx.beginPath();this.ctx.moveTo(x,y+5);this.ctx.lineTo(x,y+height-5);this.ctx.stroke();}
-      lines.forEach((line,i)=>this.text(line,28,y+(relayGuidance?13:16)+i*17,relayGuidance&&w<340?10:i===lines.length-1&&detail?11:12,i===0?'#FFF1CF':preview.valid?'#E4D6B9':'#FFB199',i===0?650:400));
+      lines.forEach((line,i)=>this.text(line,28,y+(relayGuidance?13:16)+i*19,relayGuidance&&w<340?10:i===lines.length-1&&detail?11:14,i===0?'#FFF1CF':preview.valid?'#E4D6B9':'#FFB199',i===0?650:400));
       if(preview.valid&&target){
         const c=this.ctx,danger=preview.towerIds.length>0;
-        const warnings=[danger?'当心箭塔':'',incoming?`另有${incoming.faction==='P'?'援军':'敌军'} ${(incoming.etaMs/1000).toFixed(1)}秒到`:''].filter(Boolean).join(' · ');
+        const warnings=[danger?(preview.towerIds.some(id=>weaponOf(b,b.camps.find(c=>c.id===id)!)==='stone')?'当心投石':'当心箭塔'):'',incoming?`另有${incoming.faction==='P'?'援军':'敌军'} ${(incoming.etaMs/1000).toFixed(1)}秒到`:''].filter(Boolean).join(' · ');
         const relayNote=via?(target.id===via.id?'继续划向邻城；此处松手仅援兵':relayValid?'松手续派 · 抵达后再派半数':'移到中转邻城；此处松手取消'):g?.relayCandidate?'金环满后，继续划向下一城':'';
         const relayLines=w<340&&relayGuidance?(via?(relayValid?['松手设续派','抵达后再派半数']:target.id===via.id?['继续划向邻城','此处松手仅援兵']:['移到中转邻城','此处松手取消']):['金环满后','继续划向下一城']):relayNote?[relayNote]:[];
         const targetLines=[this.card==='march'?eta:`到达 ${(preview.travelMs/1000).toFixed(1)} 秒`,...relayLines,...(warnings?[warnings]:[])];
-        c.save();c.font='600 12px sans-serif';
+        c.save();c.font='600 14px sans-serif';
         const badge=this.campBadge(target),protectedBadges=b.camps.map(camp=>{const a=this.campBadge(camp);return {x:a.x-a.width/2-26,y:a.y-35,w:a.width+52,h:51};});
         const anchor={x:badge.x,y:this.campVisual(target).top-4};
         const bubbleTop=relayGuidance?top+112:top+68,bubbleBottom=relayGuidance?fy-lift-10:y-8;
-        const bubble=placeCampPopover(anchor,{x:8,y:bubbleTop,w:w-16,h:Math.max(28,bubbleBottom-bubbleTop)},protectedBadges,{w:Math.min(w-16,Math.max(...targetLines.map(line=>c.measureText(line).width))+24),h:28+(targetLines.length-1)*16},protectedBadges);
+        const bubble=placeCampPopover(anchor,{x:8,y:bubbleTop,w:w-16,h:Math.max(28,bubbleBottom-bubbleTop)},protectedBadges,{w:Math.min(w-16,Math.max(...targetLines.map(line=>c.measureText(line).width))+24),h:30+(targetLines.length-1)*18},protectedBadges);
         c.strokeStyle='#B99A60';c.lineWidth=1;c.beginPath();
         c.moveTo(Math.max(bubble.x+8,Math.min(bubble.x+bubble.w-8,badge.x)),bubble.y+bubble.h/2);c.lineTo(anchor.x,anchor.y);c.stroke();
         this.box(bubble.x,bubble.y,bubble.w,bubble.h,'#211D18F2',7,'#B99A60');
-        targetLines.forEach((line,i)=>this.text(line,bubble.x+12,bubble.y+14+i*16,12,i?'#D7BE98':'#E4D6B9',600));
+        targetLines.forEach((line,i)=>this.text(line,bubble.x+12,bubble.y+15+i*18,14,line.includes('当心')?'#FF986C':i?'#E8D3AD':'#FFF0D4',600));
         c.restore();
       }
     }else if(this.card){
@@ -933,18 +951,19 @@ export class GameView {
       this.battleCards(fy);
     }else if(MAPS[b.mapId].tutorial){
       const cue=firstLessonCue(b);
-      if(cue&&cue.id!==this.lessonCueId){this.lessonCueId=cue.id;this.lessonCueUntil=b.gameMs+6000;}
       const upgradeCue=b.mapId==='L02'&&!selected?b.camps.find(c=>c.owner==='P'&&c.tier===1&&c.garrison>=UPGRADE[1].threshold):null;
       const hint=cue?.message??(upgradeCue?`${CAMP_CONFIG[upgradeCue.type].name}已达${UPGRADE[1].threshold}兵，双击城池升级`:s.temporary?'临时练兵 · 无奖励':MAPS[b.mapId].description);
-      if(b.awaitingFirstDispatch||upgradeCue||(cue?b.gameMs<this.lessonCueUntil:b.gameMs<6500))this.paragraph(hint,20,fy+19,w-40,13,COLORS.ink,20);
+      this.paragraph(hint,20,fy+19,w-40,13,COLORS.ink,20);
     }else{
       this.battleCards(fy);
+      // A short opening cue uses the spare strip above the orders, never a persistent panel.
+      if(b.gameMs<4500&&!selected){
+        const y=fy-lift-28;this.box(24,y,w-48,23,'#211D18DB',3);
+        this.text('拖动己城派兵 · 轻点军牌升级',w/2,y+12,11,'#FFF1D4',500,'center');
+      }
     }
       if(selected&&!this.card&&!g?.drag)this.campSummary(selected,fy);
-    if(isDecisive(b)&&!this.card&&!g?.drag&&!(selected&&this.now<this.cityHintUntil)){
-      this.box(12,top+82,w-24,24,'#4B241DEB',3,'#B89B57');
-      this.text('决战时刻 · 自然产兵 ×1.5 · 新军移速 ×1.25',w/2,top+95,w<340?10:11,'#F4D49A',650,'center');
-    }
+    this.decisiveAtmosphere.draw(this.ctx,b,w,h,top,!!s.profile?.settings.reducedMotion);
     this.nightPanel=nightPanel;
   }
   private battleCards(fy:number,interactive=true):void{
@@ -954,11 +973,13 @@ export class GameView {
         const actor=factionOf(b,'P')!,ids=ALL_ACTIVE_IDS,cw=(w-16)/6,height=54+lift;
         for(const [i,id]of ids.entries()){
           const x=8+i*cw,y=fy+1-lift,left=cooldownLeft(b,actor,id),ready=orderReady(b,actor,id);
-          drawOrderCard(this.ctx,x,y,cw,height,id,this.card===id,false,ready,b.gameMs,!!s.profile?.settings.reducedMotion);
+          drawOrderCard(this.ctx,x,y,cw,height,id,this.card===id,this.gesture?.region?.id===`card-${id}`&&!this.gesture.drag,ready,b.gameMs,!!s.profile?.settings.reducedMotion);
           if(!ready){this.ctx.fillStyle='#171D254D';this.ctx.fillRect(x+4,y+23,cw-8,(height-44)*Math.min(1,left/TACTICS[id].cooldown));}
           this.text(CARDS[id].short,x+cw/2,y+14,cw<54?11:12,'#FFE5B4',650,'center',true);
-          this.ctx.fillStyle='#1D1713D9';this.ctx.fillRect(x+5,y+height-20,cw-10,14);
-          this.text(this.card===id?'已选':ready?'就绪':`${Math.ceil(left/1000)}秒`,x+cw/2,y+height-13,11,'#E7CFAB',500,'center');
+          if(this.card===id||!ready){
+            this.ctx.fillStyle='#1D1713D9';this.ctx.fillRect(x+5,y+height-20,cw-10,14);
+            this.text(this.card===id?'已选':`${Math.ceil(left/1000)}秒`,x+cw/2,y+height-13,11,'#E7CFAB',500,'center');
+          }
           this.ctx.fillStyle='#D7AF6B';this.ctx.fillRect(x+6,y+height-5,(cw-12)*Math.max(0,1-left/TACTICS[id].cooldown),2);
           if(interactive)this.regions.push({id:`card-${id}`,label:`${CARDS[id].name}，${ready?'可施策':`冷却 ${Math.ceil(left/1000)} 秒`}`,x,y,w:cw,h:height,run:()=>{this.lastCityTap=null;if(!orderReady(b,actor,id)){this.card=null;this.notify('策略正在冷却');return;}this.selected=null;this.inputVersion++;this.card=this.card===id?null:id;}});
         }
@@ -968,7 +989,7 @@ export class GameView {
         const actor=factionOf(b,'P')!,width=(w-36)/2,height=54+lift;
         for(const [i,id]of actor.orders!.loadout.entries()){
           const x=14+i*(width+8),y=fy+1-lift,left=cooldownLeft(b,actor,id),ready=orderReady(b,actor,id),c=this.ctx;
-          drawOrderCard(c,x,y,width,height,id,this.card===id,false,ready,b.gameMs,!!s.profile?.settings.reducedMotion);
+          drawOrderCard(c,x,y,width,height,id,this.card===id,this.gesture?.region?.id===`card-${id}`&&!this.gesture.drag,ready,b.gameMs,!!s.profile?.settings.reducedMotion);
           c.fillStyle='#18140EC9';c.fillRect(x+5,y+height-25,width-10,20);
           this.text(CARDS[id].short,x+12,y+15,17,'#FFE2A1',650,'left',true);
           this.text(ready?'可施策':`${Math.ceil(left/1000)} 秒`,x+width-11,y+15,12,ready?'#E8D5A4':'#CFBDA2',500,'right');
@@ -1021,7 +1042,8 @@ export class GameView {
       const descriptions={tower:'射程 120 · 持续射击',stone:'射程 105 · 单次伤害 3～5',wood:'驻军所受伤害 −20%',fire:'射程 82 · 灼伤至多三队',drum:'出征部队接战伤害 +25%',grain:'自然产兵 ×1.3'};
       const heading=`${names[camp.type]} · ${camp.ability?CITY_ABILITIES[camp.ability].name:'普通城池'}${isStrategicCity(b,camp)?' · 产兵 ×2':''}`;
       const detail=camp.feintUntil>b.gameMs?'火袭压制中，暂不产兵或触发能力':camp.ability?descriptions[camp.ability]:'无特殊能力';
-      const text=`${heading}｜${detail}`,lines=this.lines(text,w-44,11),height=lines.length*16+12;
+      const guard=b.engagementVersion===1&&camp.type==='fort'?`｜${camp.owner?'守备':'占领后守备'}减伤 ${ENGAGEMENT_V1.guardReductionPercent}%，与城防取强 · 出城不继承`:'';
+      const text=`${heading}｜${detail}${guard}`,lines=this.lines(text,w-44,11),height=lines.length*16+12;
       this.box(12,top+82,w-24,height,'#25291FEB',5,'#AE956655');
       lines.forEach((line,i)=>this.text(line,22,top+95+i*16,11,'#F4E3BD',500));
       return;
@@ -1130,6 +1152,7 @@ export class GameView {
     ];
     if(weapon||camp.type==='archery')pages.push(conversion);
     if(weapon&&camp.type==='archery')pages.push(['出征齐射一次 · 70 范围','准备 0.5 秒，人数的 30%向下取整']);
+    if(b.engagementVersion===1&&camp.type==='fort')pages.splice(1,0,[`守备驻军减伤 ${ENGAGEMENT_V1.guardReductionPercent}% · 出城不继承`,'与木垒／坚壁取较强值，箭塔是独立城防能力']);
     if(camp.ability)pages.splice(1,0,[`${CAMP_CONFIG[camp.type].troopName} · ${CITY_ABILITIES[camp.ability].name}`,CITY_ABILITIES[camp.ability].description]);
     if(b.ruleRevision!=='1.5')pages.splice(1,0,[`道路出口 ${neighbors(b,camp.id).length} 条 · 仅能向相邻城市派兵`,MAPS[b.mapId].tutorial?'抵达后再次派兵，不能越过中间城池':battleMap(b).description]);
     if(camp.mobilizeUntil>b.gameMs||camp.feintUntil>b.gameMs)pages.push([
@@ -1199,6 +1222,9 @@ export class GameView {
       if(target&&target.owner!==owner&&(e.type==='card'||e.type==='upgrade'))continue;
       const motion=accents.has(e.id);
       if(age<0)continue;
+      if(e.type==='army-loss'&&e.reason==='tower-shot'&&(e.amount??0)>0&&age>=380&&age<900&&this.effects.some(({event:shot})=>shot.type==='tower-shot'&&shot.ability==='stone'&&shot.targetId===e.targetId&&shot.atMs===e.atMs)){
+        const at=e.position??target;if(at){const p=this.point(at);this.ctx.save();this.ctx.strokeStyle='#21150f';this.ctx.lineWidth=2;this.ctx.font='600 12px serif';this.ctx.textAlign='center';this.ctx.strokeText(`−${e.amount}`,p.x,p.y-18-(reduced?0:(age-380)/40));this.ctx.fillStyle='#d98a70';this.ctx.fillText(`−${e.amount}`,p.x,p.y-18-(reduced?0:(age-380)/40));this.ctx.restore();}
+      }
       if(e.type==='dispatch'&&source&&target&&source.owner===e.faction&&motion){
         tacticalAccent(this.ctx,'dispatch',this.point(source),this.point(target),e.faction!,age,!!reduced,b.armies.length>40);
         if(!reduced&&b.armies.length<=40)departures.set(source.id,{target,age});
@@ -1208,13 +1234,14 @@ export class GameView {
       }
       if(target&&e.type==='upgrade'&&motion)upgradeAccent(this.ctx,this.point(target),target.tier,Math.max(20,30*this.board.k)/28,age,!!reduced);
     }
-    const receipts:{id:string;point:Point;width:number;amount:number;at:number}[]=[];
+    const receipts:{id:string;point:Point;width:number;amount:number;at:number;stone:boolean}[]=[];
     this.ctx.font='600 11px sans-serif';
     for(const camp of b.camps){
       const badge=this.campBadge(camp);
       for(const receipt of this.troopGains.frames(camp.id,camp.owner,now)){
         const label=`${receipt.amount>0?'+':''}${receipt.amount}`;
-        receipts.push({id:`${camp.id}:${receipt.slot}`,point:{x:badge.x,y:badge.y-12-receipt.slot*18},width:this.ctx.measureText(label).width+6,amount:receipt.amount,at:receipt.at});
+        const stone=receipt.amount<0&&this.effects.some(({event:e,created})=>e.type==='tower-shot'&&e.ability==='stone'&&e.targetId===camp.id&&Math.abs(created-receipt.at)<400);
+        receipts.push({id:`${camp.id}:${receipt.slot}`,point:{x:badge.x,y:badge.y-12-receipt.slot*18},width:this.ctx.measureText(label).width+6,amount:receipt.amount,at:receipt.at,stone});
       }
     }
     const captions:{id:string;point:Point;width:number;label:string;at:number}[]=[];
@@ -1225,7 +1252,7 @@ export class GameView {
       if(!camp||captionCities.has(camp.id)||event.type!=='dispatch'&&camp.owner!==owner)continue;
       const label=caption;if(!label)continue;
       captionCities.add(camp.id);const badge=this.campBadge(camp);
-      captions.push({id:`caption:${event.id}`,point:{x:badge.x,y:badge.y-36-(reduced?0:Math.min(16,(now-created)/50))},width:this.ctx.measureText(label).width+12,label,at:created});
+      captions.push({id:`caption:${event.id}`,point:{x:badge.x-4,y:badge.y-45-(reduced?0:Math.min(16,(now-created)/50))},width:this.ctx.measureText(label).width+12,label,at:created});
     }
     const captionPlaces=placeArmyLabels(captions,bounds,obstacles);
     for(const item of captions){const r=captionPlaces.get(item.id);if(!r)continue;
@@ -1239,7 +1266,7 @@ export class GameView {
       const r=placed.get(receipt.id);if(!r)continue;
       const label=`${receipt.amount>0?'+':''}${receipt.amount}`,x=r.x+r.w/2,y=r.y+12;
       this.ctx.save();this.ctx.globalAlpha*=Math.min(1,(700-(now-receipt.at))/200);this.ctx.textAlign='center';this.ctx.textBaseline='middle';this.ctx.font='600 11px sans-serif';
-      this.ctx.lineWidth=2;this.ctx.strokeStyle='#30271F';this.ctx.strokeText(label,x,y);this.ctx.fillStyle=receipt.amount>0?'#D4C49D':'#CBA58A';this.ctx.fillText(label,x,y);this.ctx.restore();
+      this.ctx.lineWidth=2;this.ctx.strokeStyle='#30271F';this.ctx.strokeText(label,x,y);this.ctx.fillStyle=receipt.amount>0?'#D4C49D':receipt.stone?'#d98a70':'#CBA58A';this.ctx.fillText(label,x,y);this.ctx.restore();
     }
     return departures;
   }
@@ -1251,13 +1278,15 @@ export class GameView {
     this.ctx.save();this.ctx.globalAlpha*=s.profile?.settings.reducedMotion?1:.7+.3*Math.min(1,Math.max(0,(this.now-this.pageStarted)/140));
     const expired=s.expired&&!s.temporary,panelH=Math.min(h-top-bottom-24,(this.pauseDetailsOpen?474:340)+(expired?48:0));
     const pw=Math.min(296,w-32),x=(w-pw)/2,y=top+(h-top-bottom-panelH)/2;
-    const previousNight=this.nightPanel;this.nightPanel=false;drawSilkPanel(this.ctx,x,y,pw,panelH);
+    const previousNight=this.nightPanel;this.nightPanel=true;drawAncientPanel(this.ctx,x,y,pw,panelH);
     this.text('已暂停',w/2,y+36,25,COLORS.ink,650,'center',true);
     this.text(`${battleMap(m.battle).name} · ${time(m.battle.gameMs)}`,w/2,y+65,13,COLORS.muted,500,'center');
+    this.ctx.save();this.ctx.strokeStyle='#6e5d44';this.ctx.globalAlpha*=.65;this.ctx.lineWidth=1;
+    this.ctx.beginPath();this.ctx.moveTo(x+30,y+79);this.ctx.lineTo(x+pw-30,y+79);this.ctx.stroke();this.ctx.restore();
     // The backdrop has no input regions; closing resumes only through the session transaction.
-    drawCommandButton(this.ctx,x+pw-49,y+12,44,29,false,false,false);
-    this.text(expired?'返回':'继续',x+pw-27,y+26.5,13,'#563A23',500,'center',true);
-    this.regions.push({id:'back',label:expired?'回首页':'继续对战',x:x+pw-47,y:y+5,w:44,h:44,run:()=>{if(expired)void s.pause('home');else void s.resume();}});
+    drawCommandButton(this.ctx,x+pw-66,y+32,36,29,false,false,true);
+    this.text(expired?'返回':'继续',x+pw-48,y+46.5,13,'#efe3c8',500,'center',true);
+    this.regions.push({id:'back',label:expired?'回首页':'继续对战',x:x+pw-70,y:y+25,w:44,h:44,run:()=>{if(expired)void s.pause('home');else void s.resume();}});
     const contentTop=y+83,contentBottom=y+panelH-82,first=this.startScroll(contentTop,contentBottom);
     let row=contentTop+15-this.scroll;
     row=this.paragraph(expired?(s.match?.meritPolicy!==undefined?'超过 24 小时不能继续。放弃不扣军功；回首页可保留本局。':'超过 24 小时不能继续。旧局放弃扣 10 军功，最低 0；回首页可保留本局。'):s.temporary?'临时练兵 · 不影响原存档':s.match?.modeId==='arena-four'&&!s.match.meritPolicy?'旧局计分：第2/3/4名扣5/8/10，放弃扣10。':'已暂停，战场为你保留',x+16,row,pw-32,13,COLORS.muted,20)+18;
@@ -1272,7 +1301,11 @@ export class GameView {
       this.button('army-list',`查看行军 · ${m.battle.armies.length} 队`,x+18,row+8,pw-36,44,()=>{this.cancel();this.selected=null;this.armyPage=0;});row+=60;
     }
     this.endScroll(first,contentTop,contentBottom,row+4);
-    this.button('resume',expired?'已超时，保留待处理':'继续对战',x+18,y+panelH-66,pw-36,48,()=>void s.resume(),expired?'quiet':'primary');
+    if(expired){
+      // Status only: the top exit returns home and keeps the battle; no continue hit target.
+      this.ctx.fillStyle='rgba(20, 15, 11, 0.28)';this.ctx.fillRect(x+30,y+panelH-78,pw-60,48);
+      this.text('已超时，保留待处理',w/2,y+panelH-54,14,'#b9aa90',500,'center');
+    }else this.button('resume','继续对战',x+30,y+panelH-78,pw-60,48,()=>void s.resume(),'primary');
     this.nightPanel=previousNight;this.ctx.restore();
   }
   private confirmForfeit():void{
@@ -1281,20 +1314,22 @@ export class GameView {
   }
   private result():void{
     const s=this.session,p=s.profile,r=s.temporary?.battle.result??p?.latestResult?.result,record=s.temporary?null:p?.latestResult;
+    const glory=r?resultHighlight(r,record?.matchId===s.finale.matchId&&s.finale.reversed):null;
     const pending=!s.temporary&&p?.choice?.state==='pending';
     const rewardOnResult=pending&&record?.qualified&&r?.independentWinner==='P'&&p.choice?.matchId===record.matchId;
-    if(rewardOnResult&&!record?.campaignCode&&!this.resultDetailsOpen&&!s.rewardsEnabled){this.paintedChoice();return;}
-    const returnToChoice=()=>{this.scroll=0;if(rewardOnResult&&!record?.campaignCode)this.resultDetailsOpen=false;else s.page='choice';};
+    if(rewardOnResult&&!glory&&!record?.campaignCode&&!this.resultDetailsOpen&&!s.rewardsEnabled){this.paintedChoice();return;}
+    const returnToChoice=()=>{this.scroll=0;if(rewardOnResult&&!glory&&!record?.campaignCode)this.resultDetailsOpen=false;else s.page='choice';};
     const {width:w,height:h,top,bottom:safeBottom}=this.viewport,bottom=h-safeBottom,a=this.strategyArt,c=this.ctx;
     a.background(w,h,'home');this.strategyHeader('战报',()=>{if(rewardOnResult)returnToChoice();else void s.acknowledge();});
     const shareable=!!record?.campaignCode&&record.modeId==='arena-four'&&!!r,footer=shareable?184:128;
     const start=top+62*w/375,contentBottom=bottom-footer,y=start-this.scroll;
     if(!r){this.paragraph('本局已处理，记录已保存。',28,y+30,w-56);this.wide('result-home','返回首页',bottom-70,()=>void s.acknowledge(),true);return;}
     const first=this.startScroll(start,contentBottom),won=r.independentWinner==='P',tied=r.playerRank===1&&!won,compact=contentBottom-start<440;
-    const heroH=compact?(shareable?44:56):84,elapsed=Math.max(0,this.now-this.pageStarted),quiet=!!p?.settings.reducedMotion;
-    a.text(won?'大 胜':tied?'势 均':'惜 败',w/2,y+heroH*(compact&&shareable?.30:.42),compact?(shareable?26:36):46,won?'#F1DFB9':'#D6C5AA');
-    a.text(tied?'并列第 1':`本局第 ${r.playerRank} 名`,w/2,y+heroH-8,12,'#AA987D');
+    const heroH=glory&&compact&&shareable?36:compact?(shareable?44:56):84,elapsed=Math.max(0,this.now-this.pageStarted),quiet=!!p?.settings.reducedMotion;
+    a.text(won?'大 胜':tied?'势 均':'惜 败',w/2,y+heroH*(glory&&compact&&shareable?.5:compact&&shareable?.30:.42),compact?(shareable?26:36):46,won?'#F1DFB9':'#D6C5AA');
+    if(!(glory&&compact&&shareable))a.text(tied?'并列第 1':`本局第 ${r.playerRank} 名`,w/2,y+heroH-8,12,'#AA987D');
     let row=y+heroH+(compact&&shareable?8:12);const own=r.stats.find(st=>st.faction==='P'),col=(w-56)/3;
+    if(glory){const tight=contentBottom-start<230;drawVictoryHighlight(c,24,row,w-48,glory,elapsed,quiet,tight);row+=tight?144:166;}
     a.line(28,row,w-28,row);row+=compact?18:29;
     for(const [i,label]of [`占城 ${own?.camps??0}`,`余兵 ${own?.troops??0}`,`用时 ${time(r.atMs)}`].entries()){
       let size=14;while(size>8&&this.lines(label,col-12,size).length>1)size--;
@@ -1555,32 +1590,33 @@ export class GameView {
     const weekHeight=p.weeklyRecord?62+weekLines.length*18+metricRows.slice(1).reduce((n,r)=>n+r.height,0):0;
     const rulesHeight=this.rankRulesOpen?routes.reduce((n,r)=>n+32+r.lines.length*18,0)+4+ruleNotes.length*22:0;
     const paperHeight=historyHeight+weekHeight+84+rulesHeight;
-    fieldPaper(this.ctx,16,paperTop,w-32,paperHeight);this.nightPanel=false;
+    drawWarmCard(this.ctx,16,paperTop,w-32,paperHeight);this.nightPanel=true;
     const divider=(yy:number)=>{this.ctx.strokeStyle='#8D73523D';this.ctx.lineWidth=1;this.ctx.beginPath();this.ctx.moveTo(left,yy);this.ctx.lineTo(right,yy);this.ctx.stroke();};
     const metric=(item:typeof metricRows[number],yy:number)=>{
-      this.text(item.label,left,yy,13,'#756043');
-      item.lines.forEach((line,i)=>this.text(line,item.stacked?left:right,yy+(item.stacked?22+i*22:0),16,'#483323',600,item.stacked?'left':'right'));
+      this.text(item.label,left,yy,13,'#c5b393');
+      item.lines.forEach((line,i)=>this.text(line,item.stacked?left:right,yy+(item.stacked?22+i*22:0),16,'#efe3c8',600,item.stacked?'left':'right'));
       return yy+item.height;
     };
-    row=paperTop+27;this.text('历史最高',left,row,13,'#756043',600);row+=27;
-    for(const line of historyLines){this.text(line,left,row,18,'#483323',600);row+=25;}
+    row=paperTop+27;this.text('历史最高',left,row,13,'#c5b393',600);row+=27;
+    for(const line of historyLines){this.text(line,left,row,18,'#efe3c8',600);row+=25;}
     row=metric(metricRows[0]!,row+4);
     if(p.weeklyRecord){
-      divider(row+2);row+=29;this.text('周战绩纪念',left,row,14,'#483323',600);row+=23;
-      for(const line of weekLines){this.text(line,left,row,12,'#756043');row+=18;}
+      divider(row+2);row+=29;this.text('周战绩纪念',left,row,14,'#efe3c8',600);row+=23;
+      for(const line of weekLines){this.text(line,left,row,12,'#c5b393');row+=18;}
       row+=10;
       for(const item of metricRows.slice(1))row=metric(item,row);
     }
     divider(row+2);row+=12;
     const rulesLabel=this.rankRulesOpen?'收起军衔路线与规则':'查看军衔路线与规则',pressed=this.gesture?.region?.id==='rank-rules'&&!this.gesture.drag;
-    this.text(rulesLabel,w/2,row+22+(pressed?2:0),14,pressed?'#483323':'#795936',550,'center');
+    drawAncientPanelControl(this.ctx,left,row,inner,44,pressed||this.rankRulesOpen);
+    this.text(rulesLabel,w/2,row+22+(pressed?2:0),14,pressed?'#efe3c8':'#d8c69e',550,'center');
     this.regions.push({id:'rank-rules',label:rulesLabel,x:left,y:row,w:inner,h:44,run:()=>{this.rankRulesOpen=!this.rankRulesOpen;if(!this.rankRulesOpen)this.scroll=0;}});row+=60;
     if(this.rankRulesOpen){
       for(const route of routes){
-        rankBadge(this.ctx,left+9,row,9,route.points);this.text(route.name,left+28,row,15,'#483323',600);
-        route.lines.forEach((line,i)=>this.text(line,left+28,row+21+i*18,12,'#756043'));row+=32+route.lines.length*18;
+        rankBadge(this.ctx,left+9,row,9,route.points);this.text(route.name,left+28,row,15,'#efe3c8',600);
+        route.lines.forEach((line,i)=>this.text(line,left+28,row+21+i*18,12,'#c5b393'));row+=32+route.lines.length*18;
       }
-      row+=4;for(const line of ruleNotes){this.text(line,left,row,13,'#756043');row+=22;}
+      row+=4;for(const line of ruleNotes){this.text(line,left,row,13,'#c5b393');row+=22;}
     }
     this.nightPanel=true;
     this.endScroll(first,start-10,bottom,Math.max(row+12,paperTop+paperHeight+12));
@@ -1597,8 +1633,8 @@ export class GameView {
       a.text('声画',28,row+16,13,'#C4A26A','left');
       if(p.settings.sound&&this.soundPreview)this.textButton('test-sound','试听',w-92,row-6,64,44,()=>{if(this.session.profile?.settings.sound)this.soundPreview?.();});
       const controlsY=row+44,rowHeight=78;
-      drawInkWash(c,24,controlsY,w-48,rowHeight*3,false,true);
-      const controls=[['sound','声音',''],['vibration','震动','夺城与受袭时提醒'],['reducedMotion','减少动态','减少装饰动效']] as const;
+      drawWarmCard(c,24,controlsY,w-48,rowHeight*3);
+      const controls=[['sound','声音',''],['vibration','震动','夺城、施策、升级与胜负提醒'],['reducedMotion','减少动态','减少装饰动效']] as const;
       for(const [i,[key,name,description]]of controls.entries()){
         const yy=controlsY+i*rowHeight,enabled=p.settings[key],sx=w-112;
         const pressed=this.gesture?.region?.id===`setting-${key}`&&!this.gesture.drag;
@@ -1619,7 +1655,7 @@ export class GameView {
       a.text('军务',28,row+318,13,'#C4A26A','left');
       const utility=(id:string,label:string,yy:number,color:string,run:()=>void)=>{
         const pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
-        drawInkWash(c,24,yy,w-48,54,pressed,true);
+        drawAncientPanelControl(c,24,yy,w-48,54,pressed,id==='reset');
         a.text(label,40,yy+27,16,color,'left');a.text('›',w-43,yy+27,22,'#AA987D');
         this.regions.push({id,label,x:24,y:yy,w:w-48,h:54,run});
       };
@@ -1636,7 +1672,8 @@ export class GameView {
 
   private manualTab(id:string,label:string,x:number,y:number,w:number,selected:boolean,run:()=>void):void{
     const c=this.ctx,pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
-    drawInkWash(c,x,y+3,w,38,selected||pressed,true);
+    drawAncientPanelControl(c,x,y+3,w,38,selected||pressed);
+    if(selected){c.save();c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(x+1.5,y+4.5,w-3,35);c.restore();}
     this.text(label,x+w/2,y+22,16,selected?'#F1DFB9':'#AA987D',550,'center',true);
     this.regions.push({id,label,x,y,w,h:44,run});
   }
@@ -1647,7 +1684,7 @@ export class GameView {
     const progress=Math.min(1,Math.max(0,(this.now-(this.manualChanged??this.pageStarted))/(this.manualChanged===null?160:120)));
     this.ctx.globalAlpha*=this.session.profile?.settings.reducedMotion?1:.55+.45*progress;
     const diagramHeight=chapter===1?(this.viewport.height<650?226:258):this.viewport.height<650?124:180;
-    drawInkWash(this.ctx,24,y,w-48,diagramHeight,false,true);
+    drawWarmCard(this.ctx,24,y-4,w-48,diagramHeight+132);
     drawManualDiagram(this.ctx,32,y,w-64,diagramHeight,chapter,this.manualStarted===null?null:this.now-this.manualStarted,!!this.session.profile?.settings.reducedMotion);
     let row=y+diagramHeight+23;
     for(const [i,step]of MANUAL_STEPS[chapter].entries())row=this.paragraph(`${i+1}. ${step}`,34,row,w-68,15,'#E5D3B4',25)+3;
@@ -1671,7 +1708,7 @@ export class GameView {
     this.ctx.globalAlpha*=this.session.profile?.settings.reducedMotion?1:.55+.45*Math.min(1,Math.max(0,(this.now-(this.manualChanged??this.pageStarted))/120));
     const sections=[
       ['夺城与守城','拖到道路相连的邻城，派出当前一半兵力。v1.8 可在相邻己城停留 0.35 秒选中中转，再划到它的邻城松手：首队到达后，从中转城当前总驻军另派一半，仅续派一次。兼行只用于首段。拖回起点或空地松手取消；已发出后，点起点或中转城可取消续派。起点或中转城易主、首队消灭、手动改派、终局均会作废，已出发部队不撤回。暂停冻结，读档后需继续才执行。轻点查询产速与容量，点军徽升级；最后一城失守即淘汰。旧版进行中对局仍可直达，结束后新局采用道路规则。'],
-      ['四类营地','一级基础产速：步营每秒 0.9 兵，弓／骑营 0.6，塔营 0.3；粮能力再提高 30%。基础移速 24，骑兵 33.6。兵种取决于出发营地，到达友营或占领后整编。城池能力独立于兵种，行军不会自然增兵。'],
+      ['四类营地',`一级基础产速：步营每秒 0.9 兵，弓／骑营 0.6，守备营 0.3；粮能力再提高 30%。基础移速 24，骑兵 33.6。兵种取决于出发营地，到达友营或占领后整编。新局守备驻军减伤 ${ENGAGEMENT_V1.guardReductionPercent}%，与木垒／坚壁取强者；出城不继承，箭塔是独立城防能力。行军不会自然增兵。`],
       ['弓兵与城防','弓兵出发至少 0.5 秒、进入目的营地 70 范围后，只检查齐射一次，伤害为当时人数的 30%向下取整。友方、空营、人数不足均跳过且不补射。新局按城池能力开火：塔持续射箭、石集中重击、火近距灼伤多队。驻营弓兵不自动齐射。'],
       ['到达与整编','到达按 1∶1 交战，相等只清零，不占领。增援和攻城存活者按目标营地整编；只有从骑营再次派兵才变快。多个攻击阵营同刻到达时，只有大于其他攻击方总和的一方留下差额攻城。'],
       ['驻兵升级','一级达到 30 兵可花 10 升二级，二级达到 70 兵可花 25 升三级。容量 50／90／140，产速倍率 1／1.3／1.6。出兵不降级，易主保留等级。'],
@@ -1685,7 +1722,7 @@ export class GameView {
     let row=y-this.scroll;
     for(const [i,[title,body]]of sections.entries()){
       const label=`${title} ${this.aboutSection===i?'−':'+'}`;
-      drawInkWash(c,24,row,w-48,48,this.aboutSection===i,true);
+      drawAncientPanelControl(c,24,row,w-48,48,this.aboutSection===i);
       this.text(label,34,row+24,17,'#E5D3B4',550,'left',true);
       this.regions.push({id:`about-section-${i}`,label,x:24,y:row,w:w-48,h:48,run:()=>{
         this.aboutSection=this.aboutSection===i?null:i;
@@ -1700,9 +1737,9 @@ export class GameView {
 
   private recovery():void{
     const s=this.session,{width:w,height:h,top,bottom}=this.viewport,c=this.ctx,pw=w*.85,x=(w-pw)/2,ph=Math.min(h*.6,h-top-bottom-24,30+Math.max(1,this.lines('军机营战册核验受阻，请重新归档。原册保留。',pw-32,13).length)*18+88+8+44+(s.backup?50:0)),y=top+(h-top-bottom-ph)/2;
-    c.fillStyle='#080503B8';c.fillRect(0,0,w,h);fieldPaper(c,x,y,pw,ph);this.nightPanel=false;
-    this.text('军情有变',w/2,y+18,20,'#7A291D',750,'center',true);
-    const first=this.startScroll(y+32,y+ph-44);let row=this.paragraph('军机营战册核验受阻，请重新归档。原册保留。',x+16,y+40-this.scroll,pw-32,13,'#4C3020',18)-6;
+    c.fillStyle='#080503B8';c.fillRect(0,0,w,h);drawWarmCard(c,x,y,pw,ph);this.nightPanel=true;
+    this.text('军情有变',w/2,y+18,20,'#dfc491',750,'center',true);
+    const first=this.startScroll(y+32,y+ph-44);let row=this.paragraph('军机营战册核验受阻，请重新归档。原册保留。',x+16,y+40-this.scroll,pw-32,13,'#d8c69e',18)-6;
     this.button('retry-load','重新归档',x+18,row,pw-36,44,()=>void s.load(),'primary');row+=48;
     if(s.backup){this.button('recover-backup','恢复可用副本',x+18,row,pw-36,44,()=>{this.modal={title:'恢复较早的完整副本？',body:`将恢复到 ${new Date(s.backup!.writtenAt).toLocaleString('zh-CN')}。后续尚未确认的进度可能回退；不会混合两份库存或补发奖励。`,label:'确认恢复',run:()=>void s.recover()};});row+=48;}
     this.button('practice','临时无奖励练兵',x+18,row,pw-36,44,()=>void s.start('L01',true),'quiet');row+=46;
@@ -1712,32 +1749,45 @@ export class GameView {
   }
 
   private leaderboard():void{
-    const s=this.session,p=s.profile,w=this.viewport.width,start=this.header('好友周榜'),bottom=this.viewport.height-this.viewport.bottom-22,first=this.startScroll(start,bottom),y=start-this.scroll;
-    this.ctx.globalAlpha*=p?.settings.reducedMotion?1:.7+.3*Math.min(1,Math.max(0,(this.now-this.pageStarted)/120));
-    this.text('本机本周',w/2,y+25,17,COLORS.muted,500,'center',true);
-    this.text(`${p?.qualifiedArenaWins??0} 胜`,w/2,y+67,30,COLORS.ink,650,'center');
-    let row=this.paragraph('比较本周标准四方对电脑的独立冠军次数。同分并列，不是真人对战。',30,y+111,w-60,14,COLORS.muted,24);
-    this.ctx.fillStyle='#86613960';this.ctx.fillRect(30,row+8,w-60,1);row+=43;
-    this.text('微信好友榜未启用',w/2,row,21,'#773C2C',600,'center',true);
-    row=this.paragraph('当前平台未启用微信好友能力。你仍可离线对战，军功与策略照常保存在本机。',30,row+37,w-60,15,COLORS.ink,25)+23;
-    row=this.paragraph('榜单不是云存档；不开启不会上传你的成绩，也不会请求好友资料。',30,row,w-60,14,COLORS.muted,24);
-    this.endScroll(first,start,bottom,row+24);
+    const s=this.session,p=s.profile,{width:w,height:h,bottom:safeBottom}=this.viewport,start=this.header('好友周榜');
+    const cw=Math.min(340,w-40),x=(w-cw)/2,inner=cw-36;
+    const intro='比较本周标准四方对电脑的独立冠军次数。同分并列，不是真人对战。';
+    const note='当前平台未启用微信好友能力。你仍可离线对战，军功与策略照常保存在本机。';
+    const privacy='榜单不是云存档；不开启不会上传你的成绩，也不会请求好友资料。';
+    const wanted=236+this.lines(intro,inner,14).length*24+this.lines(note,inner,14).length*24+this.lines(privacy,inner,13).length*22;
+    const ph=Math.min(wanted,h-safeBottom-start-24),y=start+Math.max(12,(h-safeBottom-start-ph)/2);
+    drawWarmCard(this.ctx,x,y,cw,ph);
+    const first=this.startScroll(y+12,y+ph-12);let row=y+30-this.scroll;
+    this.text('本机本周',w/2,row,16,COLORS.muted,500,'center');
+    this.text(`${p?.qualifiedArenaWins??0} 胜`,w/2,row+42,30,COLORS.ink,650,'center');
+    row=this.paragraph(intro,x+18,row+84,inner,14,COLORS.muted,24)+16;
+    this.ctx.fillStyle='rgba(176, 144, 88, 0.3)';this.ctx.fillRect(x+18,row,inner,1);row+=32;
+    this.text('微信好友榜未启用',w/2,row,19,'#dfc491',600,'center');
+    row=this.paragraph(note,x+18,row+34,inner,14,COLORS.ink,24)+16;
+    row=this.paragraph(privacy,x+18,row,inner,13,COLORS.muted,22);
+    this.endScroll(first,y+12,y+ph-12,row+12);
   }
   private drawModal():void{
     const m=this.modal!,{width:w,height:h}=this.viewport;this.ctx.save();this.regions=[];this.ctx.fillStyle='#19130FA0';this.ctx.fillRect(0,0,w,h);
     this.ctx.globalAlpha*=this.session.profile?.settings.reducedMotion?1:.82+.18*Math.min(1,Math.max(0,(this.now-this.modalStarted)/180));
     const previousNight=this.nightPanel;this.nightPanel=false;
     const available=h-this.viewport.top-this.viewport.bottom;
-    let bodySize=15,lineHeight=23,lines=this.lines(m.body,w-88,bodySize);
-    if(166+lines.length*lineHeight>available-24){bodySize=14;lineHeight=21;lines=this.lines(m.body,w-88,bodySize);}
-    const panelH=Math.max(230,166+lines.length*lineHeight);
+    let bodySize=15,lineHeight=23,lines=this.lines(m.body,w-88,bodySize,true);
+    if(166+(m.emphasis?46:0)+lines.length*lineHeight>available-24){bodySize=14;lineHeight=21;lines=this.lines(m.body,w-88,bodySize,true);}
+    const emphasisHeight=m.emphasis?46:0,panelH=Math.min(available-24,Math.max(230,166+emphasisHeight+lines.length*lineHeight));
     const y=this.viewport.top+Math.max(12,(available-panelH)/2),buttonY=y+panelH-74;
-    drawCampaignCloth(this.ctx,24,y+4,w-48,panelH-12,'dialog');
+    if(panelH-12<=(w-48)*1.3)drawAncientPanel(this.ctx,24,y+4,w-48,panelH-12);
+    else drawWarmCard(this.ctx,24,y+4,w-48,panelH-12);
     const c=this.ctx;c.save();c.font=`400 21px ${displayFont()}`;c.fillStyle='#F0DDB8';c.textAlign='center';c.textBaseline='middle';c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;c.fillText(m.title,w/2,y+43);c.restore();
     const divider=c.createLinearGradient(44,0,w-44,0);divider.addColorStop(0,'#B49A6E00');divider.addColorStop(.5,'#B49A6E30');divider.addColorStop(1,'#B49A6E00');
     c.fillStyle=divider;c.fillRect(44,y+64,w-88,1);
-    for(const [i,line]of lines.entries())this.text(line,44,y+88+i*lineHeight,bodySize,'#E4D1AF',400,'left',true);
-    this.button('modal-cancel','取消',40,buttonY,(w-92)/2,48,()=>{this.modal=null;},'secondary');
+    if(m.emphasis)this.text(m.emphasis,w/2,y+92,Math.min(25,(w-88)/Math.max(1,m.emphasis.length)), '#F1CD7D',600,'center',true);
+    const bodyTop=y+74+emphasisHeight,bodyBottom=buttonY-14;
+    this.modalMaxScroll=Math.max(0,lines.length*lineHeight-(bodyBottom-bodyTop));this.modalScroll=Math.min(this.modalScroll,this.modalMaxScroll);
+    c.save();c.beginPath();c.rect(40,bodyTop,w-80,bodyBottom-bodyTop);c.clip();
+    for(const [i,line]of lines.entries())this.text(line,44,bodyTop+lineHeight/2+i*lineHeight-this.modalScroll,bodySize,'#E4D1AF',400,'left',true);c.restore();
+    if(this.modalMaxScroll>0){this.text('上下滑动查看',w/2,buttonY-5,10,'#BFA77C',400,'center');}
+    this.button('modal-cancel',m.cancelLabel??'取消',40,buttonY,(w-92)/2,48,()=>{this.modal=null;},'secondary');
     this.button('modal-confirm',m.label,52+(w-92)/2,buttonY,(w-92)/2,48,()=>{this.modal=null;m.run();},'danger');
     this.nightPanel=previousNight;
     this.ctx.restore();
@@ -1774,7 +1824,7 @@ export class GameView {
   move(id:number,x:number,y:number):void{
     const g=this.gesture;if(!g||g.id!==id)return;
     this.updateRelayGesture(g);
-    g.point={x,y};if(distance({x:g.x,y:g.y},g.point)>8){g.drag=true;this.lastCityTap=null;}
+    g.point={x,y};if(distance({x:g.x,y:g.y},g.point)>(g.page==='battle'&&g.region?.id.startsWith('upgrade-camp-')?16:8)){g.drag=true;this.lastCityTap=null;}
     if(g.carouselStart!==null&&this.carouselArea&&!this.librarySelection&&!this.modal){
       const dx=x-g.x,dy=y-g.y;
       if(g.axis==='pending'&&g.drag)g.axis=Math.abs(dx)>Math.abs(dy)*1.2?'horizontal':'vertical';
@@ -1787,6 +1837,7 @@ export class GameView {
     }
     if(g.drag&&g.source&&(g.region?.id===`upgrade-camp-${g.source}`||g.region?.id===`ability-${g.source}`||g.region?.id===`relay-mark-${g.source}`))g.region=null;
     if(g.drag&&g.source&&!g.region){this.selected=null;this.updateRelayGesture(g);}
+    if(g.drag&&this.modal){this.modalScroll=Math.max(0,Math.min(this.modalMaxScroll,this.modalScroll+g.lastY-y));g.lastY=y;return;}
     if(g.drag&&this.librarySelection&&!this.modal)this.detailScroll=Math.max(0,Math.min(this.detailMaxScroll,this.detailScroll+g.lastY-y));
     else if(g.drag&&this.session.page!=='battle'&&!this.modal){this.scroll=Math.max(0,Math.min(this.maxScroll,this.scroll+g.lastY-y));}g.lastY=y;
   }
@@ -1839,5 +1890,5 @@ export class GameView {
     void this.session.action({kind:'card',cardId:card,targetId:target.id});
   }
 
-  wheel(delta:number):void{if(this.librarySelection)this.detailScroll=Math.max(0,Math.min(this.detailMaxScroll,this.detailScroll+delta));else if(this.session.page!=='battle')this.scroll=Math.max(0,Math.min(this.maxScroll,this.scroll+delta));}
+  wheel(delta:number):void{if(this.modal)this.modalScroll=Math.max(0,Math.min(this.modalMaxScroll,this.modalScroll+delta));else if(this.librarySelection)this.detailScroll=Math.max(0,Math.min(this.detailMaxScroll,this.detailScroll+delta));else if(this.session.page!=='battle')this.scroll=Math.max(0,Math.min(this.maxScroll,this.scroll+delta));}
 }

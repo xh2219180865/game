@@ -18,7 +18,7 @@ for(const [id,random]of [['farming',.2],['logistics',.5],['fortification',.9]] a
   const h=harness(random),s=h.s,monday=Date.parse('2026-09-14T00:00:00+08:00');h.setTime(monday-1);await s.load();const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels[id]=3;
   await s.start('A01');await nearFormalEnd(s);await finish(s);await s.acknowledge('choice');h.presentations.length=0;h.setWriteTime(monday);await s.claim(id);
   assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.weekId,'2026-09-14');assert.equal(s.profile!.passiveLevels[id],0);assert.deepEqual(h.presentations,[]);
-  const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels[id],0);assert.equal(restored.profile!.rankPoints,30);assert.equal(restored.profile!.qualifiedArenaWins,0);assert.deepEqual(h.presentations,[]);
+  const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels[id],0);assert.equal(restored.profile!.rankPoints,41);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,11);assert.equal(restored.profile!.weeklyHonors!.passiveLevels[id],4);assert.equal(restored.profile!.qualifiedArenaWins,0);assert.deepEqual(h.presentations,[]);
 });
 for(const [id,random]of [['farming',.2],['logistics',.5],['fortification',.9]] as const)for(const failure of [null,'before','after','unknown'] as const)test(`G4.2: ${id} claim ${failure??'successful'} publishes feedback only after confirmed storage and never on repeat or reload`,async()=>{
   const h=harness(random),s=h.s;await s.load();const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels[id]=3;
