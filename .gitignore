@@ -10,3 +10,6 @@ project.private.config.json
 .env.*
 !.env.example
 !.env.*.example
+
+# UI 图集打包产物（目录已入库，压缩包不入库）
+docs/ui-catalog-2026-12-07.zip
