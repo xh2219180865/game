@@ -7,7 +7,7 @@ import {ART_SOURCES,drawArt,loadArt,type ArtImage} from '../src/render/assets.ts
 
 const NOW=Date.parse('2026-09-19T12:00:00+08:00');
 const SIZES=[[280,508],[320,568],[375,812],[430,932]] as const;
-const ENTRIES=['settings','rank-card','primary','home-prepare','lessons','library','leaderboard'] as const;
+const ENTRIES=['settings','primary','home-prepare','lessons','library','mansion'] as const;
 type Rect={x:number;y:number;w:number;h:number};
 type Mark={text:string;visible:boolean};
 
@@ -46,7 +46,7 @@ async function idle(s:GameSession){for(let i=0;i<50&&s.busy;i++)await new Promis
 function ready(s:GameSession){s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];}
 function overlap(a:Rect,b:Rect){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
-for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: seven usable entries never overlap and the three lower entries share a row`,async()=>{
+for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: six usable entries never overlap and the three lower entries share a row`,async()=>{
   const h=await harness(width,height,top);ready(h.session);h.draw();const before=h.snapshot(),regions=ENTRIES.map(h.find);
   assert.ok(h.d.marks.some(mark=>mark.text==='谋定山河'&&mark.visible));
   assert.ok(!h.d.marks.some(mark=>mark.text==='四方夺城'));
@@ -55,7 +55,7 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
     assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=top&&r.y+r.h<=height-28,`${r.id} safe bounds`);
     for(const other of regions.slice(i+1))assert.ok(!overlap(r,other),`${r.id} overlaps ${other.id}`);
   }
-  const lessons=h.find('lessons'),library=h.find('library'),board=h.find('leaderboard');
+  const lessons=h.find('lessons'),library=h.find('library'),board=h.find('mansion');
   assert.equal(lessons.y,library.y);assert.equal(library.y,board.y);assert.ok(lessons.x<library.x&&library.x<board.x);
   assert.ok(h.find('primary').y+h.find('primary').h<lessons.y,'the main action is above the bottom entries');
   assert.ok(h.find('home-prepare').y+h.find('home-prepare').h<h.find('primary').y,'optional map entry has its own row above departure');
@@ -85,7 +85,7 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
 
 for(const [width,height]of SIZES)test(`courtyard routing ${width}: each secondary entry returns home without saving, and old departure callbacks expire`,async()=>{
   const h=await harness(width,height,60);ready(h.session);h.draw();
-  for(const [id,page]of [['settings','settings'],['rank-card','ranks'],['home-prepare','prepare'],['lessons','lessons'],['library','library'],['leaderboard','leaderboard']] as const){
+  for(const [id,page]of [['settings','settings'],['home-prepare','prepare'],['lessons','lessons'],['library','library'],['mansion','ranks']] as const){
     const before=h.snapshot(),oldPrimary=h.find('primary');
     h.tap(id);h.draw();assert.equal(h.session.page,page);assert.equal(h.session.returnPage,'home');
     oldPrimary.run();await idle(h.session);h.draw();assert.equal(h.session.page,page);assert.deepEqual(h.snapshot(),before);

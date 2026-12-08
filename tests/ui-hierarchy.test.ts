@@ -32,8 +32,7 @@ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,20,16],[375,812,
   assert.ok(!h.v.regions.some(r=>['map-mode','prepare-duration','campaign-copy','prepare-card-supply'].includes(r.id)));
   h.seek('prepare-options');h.tap('prepare-options');h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,240000);
   h.seek('campaign-copy');assert.ok(h.find('campaign-import'));h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
-  h.seek('prepare-rules');h.tap('prepare-rules');h.seek('prepare-card-supply');h.tap('prepare-card-supply');assert.ok(!h.v.regions.some(r=>r.id==='start-arena'));
-  h.tap('card-sheet-close');h.draw();h.v.wheel(10000);h.draw();h.find('prepare-library');
+  assert.ok(!h.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));
   const end=h.find('start-arena');assert.deepEqual([end.x,end.y,end.w,end.h],[start.x,start.y,start.w,start.h]);
   assert.deepEqual([...h.data],bytes);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.s.match,null);
  });

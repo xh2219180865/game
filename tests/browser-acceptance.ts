@@ -65,7 +65,6 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:3,march:3,supply:3,feint:3};
   p.settings.reducedMotion=new URLSearchParams(location.search).get('motion')==='reduced';p.settings.sound=new URLSearchParams(location.search).get('sound')!=='off';
   if(scenario==='cities'){session.page='prepare';return;}
-  if(scenario==='tactics'){session.page='loadout';return;}
   if(scenario==='topology'){session.page='prepare';return;}
   if(scenario==='card-identity'){
     p.passiveLevels={farming:4,logistics:5,fortification:6};await session.setting('sound');session.page='prepare';return;
@@ -93,7 +92,7 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
     for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=212000;
     await session.pause();await session.resume();
   }
-  if(scenario==='army-list'){
+  if(scenario==='army-pressure'){
     const pressure=createStatePressure(session.match!.battle.id);
     session.profile!.activeMatch!.battle=pressure.battle;
     session.profile!.activeInventory={...pressure.battle.factions.find(f=>f.id==='P')!.inventory};
@@ -232,7 +231,7 @@ canvas.addEventListener('pointercancel',e=>{growthHeld=false;view.cancel(e.point
 canvas.addEventListener('wheel',e=>{e.preventDefault();view.wheel(e.deltaY);},{passive:false});
 window.addEventListener('resize',resize);
 let realtime=false,lastFrame=0;
-if(scenario==='tactical'||scenario==='tactics'||scenario==='cities'){
+if(scenario==='tactical'||scenario==='cities'){
   const clockButton=document.createElement('button');clockButton.textContent='开启正常时钟';document.querySelector('#step')!.after(clockButton);
   clockButton.addEventListener('click',()=>{realtime=!realtime;lastFrame=performance.now();clockButton.textContent=realtime?'停止正常时钟':'开启正常时钟';});
   const shortStep=document.createElement('button');shortStep.textContent='推进 300 毫秒';clockButton.after(shortStep);
@@ -271,4 +270,4 @@ function render(){
 connect();void session.load();
 function frame(at:number){if(realtime&&lastFrame)session.tick(Math.min(100,Math.max(0,Math.round(at-lastFrame))));lastFrame=at;render();requestAnimationFrame(frame);}requestAnimationFrame(frame);
 
-if(scenario==='tactics'||scenario==='cities')Object.assign(globalThis,{tacticsAudit:{get session(){return session;},get view(){return view;},get events(){return events;},render}});
+if(scenario==='cities')Object.assign(globalThis,{tacticsAudit:{get session(){return session;},get view(){return view;},get events(){return events;},render}});

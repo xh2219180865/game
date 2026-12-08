@@ -1,0 +1,2145 @@
+{
+  "generatedAt": "2026-12-07T10:51:53.482Z",
+  "note": "内存测试数据；已移除的全屏页面不再生成。",
+  "cases": [
+    {
+      "name": "home",
+      "screen": "home",
+      "width": 390,
+      "height": 844,
+      "file": "home.png",
+      "page": "home",
+      "regions": [
+        {
+          "id": "settings",
+          "label": "设置",
+          "x": 326,
+          "y": 54,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "lessons",
+          "label": "练兵",
+          "x": 24,
+          "y": 732,
+          "w": 114,
+          "h": 66
+        },
+        {
+          "id": "library",
+          "label": "兵法",
+          "x": 138,
+          "y": 732,
+          "w": 114,
+          "h": 66
+        },
+        {
+          "id": "mansion",
+          "label": "将府",
+          "x": 252,
+          "y": 732,
+          "w": 114,
+          "h": 66
+        },
+        {
+          "id": "primary",
+          "label": "出征迎战",
+          "x": 24,
+          "y": 652,
+          "w": 342,
+          "h": 56
+        },
+        {
+          "id": "home-prepare",
+          "label": "帐前军议  ›",
+          "x": 125,
+          "y": 600,
+          "w": 140,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "prepare",
+      "screen": "prepare",
+      "width": 390,
+      "height": 844,
+      "file": "prepare.png",
+      "page": "prepare",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 306,
+          "y": 52,
+          "w": 68,
+          "h": 44
+        },
+        {
+          "id": "prepare-options",
+          "label": "军图与赛制 · 自定义 ▾",
+          "x": 22,
+          "y": 411,
+          "w": 346,
+          "h": 46
+        },
+        {
+          "id": "start-arena",
+          "label": "快速开始",
+          "x": 20,
+          "y": 734,
+          "w": 350,
+          "h": 60
+        }
+      ]
+    },
+    {
+      "name": "prepare-options",
+      "screen": "prepare",
+      "click": [
+        "prepare-options"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "prepare-options.png",
+      "page": "prepare",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 306,
+          "y": 52,
+          "w": 68,
+          "h": 44
+        },
+        {
+          "id": "prepare-options",
+          "label": "军图与赛制 · 收起 ▴",
+          "x": 22,
+          "y": 411,
+          "w": 346,
+          "h": 46
+        },
+        {
+          "id": "map-radial",
+          "label": "逐鹿中原",
+          "x": 26,
+          "y": 475,
+          "w": 108.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "map-pass",
+          "label": "峡谷关隘",
+          "x": 140.66666666666669,
+          "y": 475,
+          "w": 108.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "map-poisson",
+          "label": "山河散阵",
+          "x": 255.33333333333334,
+          "y": 475,
+          "w": 108.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "map-mode",
+          "label": "固定阵型 · 切换",
+          "x": 26,
+          "y": 529,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "map-reroll",
+          "label": "随机换一张",
+          "x": 199,
+          "y": 529,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "prepare-duration",
+          "label": "快战 3 分钟",
+          "x": 26,
+          "y": 583,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "prepare-difficulty",
+          "label": "入门 · 切换",
+          "x": 199,
+          "y": 583,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "campaign-import",
+          "label": "输入地图码",
+          "x": 26,
+          "y": 645,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "campaign-copy",
+          "label": "分享战役",
+          "x": 199,
+          "y": 645,
+          "w": 165,
+          "h": 44
+        },
+        {
+          "id": "start-arena",
+          "label": "快速开始",
+          "x": 20,
+          "y": 734,
+          "w": 350,
+          "h": 60
+        }
+      ]
+    },
+    {
+      "name": "library",
+      "screen": "library",
+      "width": 390,
+      "height": 844,
+      "file": "library.png",
+      "page": "library",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "library-mobilize",
+          "label": "查看鸣鼓征兵，已解锁",
+          "x": 24,
+          "y": 117,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-march",
+          "label": "查看倍道兼行，已解锁",
+          "x": 141.33333333333331,
+          "y": 117,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-supply",
+          "label": "查看征召乡勇，已解锁",
+          "x": 258.66666666666663,
+          "y": 117,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-feint",
+          "label": "查看火袭粮营，已解锁",
+          "x": 24,
+          "y": 277,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-barrage",
+          "label": "查看万箭齐发，已解锁",
+          "x": 141.33333333333331,
+          "y": 277,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-rampart",
+          "label": "查看坚壁固守，已解锁",
+          "x": 258.66666666666663,
+          "y": 277,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-farming",
+          "label": "查看屯田积谷，已解锁",
+          "x": 24,
+          "y": 437,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-logistics",
+          "label": "查看兵贵神速，已解锁",
+          "x": 141.33333333333331,
+          "y": 437,
+          "w": 107.33333333333333,
+          "h": 150
+        },
+        {
+          "id": "library-fortification",
+          "label": "查看扩营增垒，已解锁",
+          "x": 258.66666666666663,
+          "y": 437,
+          "w": 107.33333333333333,
+          "h": 150
+        }
+      ]
+    },
+    {
+      "name": "library-card",
+      "screen": "library",
+      "click": [
+        "library-mobilize"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "library-card.png",
+      "page": "library",
+      "regions": [
+        {
+          "id": "card-dismiss",
+          "label": "关闭兵法详情",
+          "x": 0,
+          "y": 47,
+          "w": 390,
+          "h": 763
+        },
+        {
+          "id": "card-surface",
+          "label": "鸣鼓征兵",
+          "x": 25,
+          "y": 339.5,
+          "w": 340,
+          "h": 178
+        },
+        {
+          "id": "card-sheet-close",
+          "label": "关闭兵法详情",
+          "x": 317,
+          "y": 339.5,
+          "w": 48,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "mansion-ranks",
+      "screen": "ranks",
+      "width": 390,
+      "height": 844,
+      "file": "mansion-ranks.png",
+      "page": "ranks",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 306,
+          "y": 52,
+          "w": 68,
+          "h": 44
+        },
+        {
+          "id": "mansion-ranks",
+          "label": "军衔荣誉",
+          "x": 20,
+          "y": 119,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "mansion-wardrobe",
+          "label": "外观收藏",
+          "x": 199,
+          "y": 119,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "rank-rules",
+          "label": "查看军衔路线与规则",
+          "x": 32,
+          "y": 637,
+          "w": 326,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "mansion-wardrobe",
+      "screen": "wardrobe",
+      "width": 390,
+      "height": 844,
+      "file": "mansion-wardrobe.png",
+      "page": "wardrobe",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 306,
+          "y": 52,
+          "w": 68,
+          "h": 44
+        },
+        {
+          "id": "mansion-ranks",
+          "label": "军衔荣誉",
+          "x": 20,
+          "y": 119,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "mansion-wardrobe",
+          "label": "外观收藏",
+          "x": 199,
+          "y": 119,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "title-rookie",
+          "label": "已佩戴",
+          "x": 32,
+          "y": 429,
+          "w": 326,
+          "h": 44
+        },
+        {
+          "id": "title-firelord",
+          "label": "尚未解锁",
+          "x": 32,
+          "y": 567,
+          "w": 326,
+          "h": 44
+        },
+        {
+          "id": "title-tiger",
+          "label": "尚未解锁",
+          "x": 32,
+          "y": 705,
+          "w": 326,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "about-guide-1",
+      "screen": "about",
+      "click": [
+        "about-chapter-0"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-guide-1.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-replay",
+          "label": "操演一次",
+          "x": 24,
+          "y": 754,
+          "w": 102,
+          "h": 46
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 138,
+          "y": 754,
+          "w": 228,
+          "h": 46
+        },
+        {
+          "id": "about-chapter-0",
+          "label": "派兵",
+          "x": 30,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-1",
+          "label": "升级",
+          "x": 142,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-2",
+          "label": "施策",
+          "x": 254,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "about-guide-2",
+      "screen": "about",
+      "click": [
+        "about-chapter-1"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-guide-2.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 24,
+          "y": 754,
+          "w": 342,
+          "h": 46
+        },
+        {
+          "id": "about-chapter-0",
+          "label": "派兵",
+          "x": 30,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-1",
+          "label": "升级",
+          "x": 142,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-2",
+          "label": "施策",
+          "x": 254,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "about-guide-3",
+      "screen": "about",
+      "click": [
+        "about-chapter-2"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-guide-3.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-replay",
+          "label": "操演一次",
+          "x": 24,
+          "y": 754,
+          "w": 102,
+          "h": 46
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 138,
+          "y": 754,
+          "w": 228,
+          "h": 46
+        },
+        {
+          "id": "about-chapter-0",
+          "label": "派兵",
+          "x": 30,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-1",
+          "label": "升级",
+          "x": 142,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        },
+        {
+          "id": "about-chapter-2",
+          "label": "施策",
+          "x": 254,
+          "y": 174,
+          "w": 106,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "about-faq-1",
+      "screen": "about",
+      "click": [
+        "about-rules",
+        "about-section-0"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-faq-1.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 24,
+          "y": 754,
+          "w": 342,
+          "h": 46
+        },
+        {
+          "id": "about-section-0",
+          "label": "怎样夺城和获胜？ −",
+          "x": 24,
+          "y": 174,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-1",
+          "label": "四类营地有什么区别？ +",
+          "x": 24,
+          "y": 324,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-2",
+          "label": "每周会清除和保留什么？ +",
+          "x": 24,
+          "y": 384,
+          "w": 342,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "name": "about-faq-2",
+      "screen": "about",
+      "click": [
+        "about-rules",
+        "about-section-1"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-faq-2.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 24,
+          "y": 754,
+          "w": 342,
+          "h": 46
+        },
+        {
+          "id": "about-section-0",
+          "label": "怎样夺城和获胜？ +",
+          "x": 24,
+          "y": 174,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-1",
+          "label": "四类营地有什么区别？ −",
+          "x": 24,
+          "y": 234,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-2",
+          "label": "每周会清除和保留什么？ +",
+          "x": 24,
+          "y": 408,
+          "w": 342,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "name": "about-faq-3",
+      "screen": "about",
+      "click": [
+        "about-rules",
+        "about-section-2"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "about-faq-3.png",
+      "page": "about",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "about-guide",
+          "label": "操作图解",
+          "x": 30,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-rules",
+          "label": "核心问答",
+          "x": 201,
+          "y": 116,
+          "w": 159,
+          "h": 44
+        },
+        {
+          "id": "about-lessons",
+          "label": "前往演武",
+          "x": 24,
+          "y": 754,
+          "w": 342,
+          "h": 46
+        },
+        {
+          "id": "about-section-0",
+          "label": "怎样夺城和获胜？ +",
+          "x": 24,
+          "y": 174,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-1",
+          "label": "四类营地有什么区别？ +",
+          "x": 24,
+          "y": 234,
+          "w": 342,
+          "h": 48
+        },
+        {
+          "id": "about-section-2",
+          "label": "每周会清除和保留什么？ −",
+          "x": 24,
+          "y": 294,
+          "w": 342,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "name": "lessons",
+      "screen": "lessons",
+      "width": 390,
+      "height": 844,
+      "file": "lessons.png",
+      "page": "lessons",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 306,
+          "y": 52,
+          "w": 68,
+          "h": 44
+        },
+        {
+          "id": "lesson-L01",
+          "label": "重玩",
+          "x": 122,
+          "y": 214,
+          "w": 112,
+          "h": 44
+        },
+        {
+          "id": "lesson-L02",
+          "label": "重玩",
+          "x": 122,
+          "y": 352,
+          "w": 112,
+          "h": 44
+        },
+        {
+          "id": "lesson-L03",
+          "label": "重玩",
+          "x": 122,
+          "y": 490,
+          "w": 112,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "lesson-L01",
+      "screen": "battle",
+      "map": "L01",
+      "width": 390,
+      "height": 844,
+      "file": "lesson-L01.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "pause",
+          "label": "暂停",
+          "x": 12,
+          "y": 49,
+          "w": 44,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "lesson-L02",
+      "screen": "battle",
+      "map": "L02",
+      "width": 390,
+      "height": 844,
+      "file": "lesson-L02.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "pause",
+          "label": "暂停",
+          "x": 12,
+          "y": 49,
+          "w": 44,
+          "h": 44
+        },
+        {
+          "id": "upgrade-camp-L02-P1",
+          "label": "点击军徽升级步兵营，消耗 10 兵",
+          "x": 78.30555555555553,
+          "y": 599.5277777777778,
+          "w": 44,
+          "h": 31
+        }
+      ]
+    },
+    {
+      "name": "lesson-L03",
+      "screen": "battle",
+      "map": "L03",
+      "width": 390,
+      "height": 844,
+      "file": "lesson-L03.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "pause",
+          "label": "暂停",
+          "x": 12,
+          "y": 49,
+          "w": 44,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "battle",
+      "screen": "battle",
+      "width": 390,
+      "height": 844,
+      "file": "battle.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "pause",
+          "label": "暂停",
+          "x": 12,
+          "y": 49,
+          "w": 44,
+          "h": 44
+        },
+        {
+          "id": "ability-A01-P1",
+          "label": "查看步兵营详情",
+          "x": 69.25677910228202,
+          "y": 590.6113579418977,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E1",
+          "label": "查看步兵营详情",
+          "x": 284.7374520754545,
+          "y": 624.740143731508,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E2",
+          "label": "查看步兵营详情",
+          "x": 121.26254792454543,
+          "y": 262.25985626849194,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E3",
+          "label": "查看步兵营详情",
+          "x": 336.74322089771795,
+          "y": 296.3886420581023,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N1",
+          "label": "查看步兵营详情",
+          "x": 223.87770413543598,
+          "y": 289.5852335905911,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N2",
+          "label": "查看弓兵营详情",
+          "x": 91.75966351341373,
+          "y": 426.43560710519483,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N3",
+          "label": "查看弓兵营详情",
+          "x": 307.2403364865862,
+          "y": 460.56439289480517,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N4",
+          "label": "查看步兵营详情",
+          "x": 175.122295864564,
+          "y": 597.4147664094089,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N5",
+          "label": "查看守备兵营详情",
+          "x": 203,
+          "y": 443.5,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "card-mobilize",
+          "label": "鸣鼓征兵，可施策",
+          "x": 8,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-march",
+          "label": "倍道兼行，可施策",
+          "x": 70.33333333333334,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-supply",
+          "label": "征召乡勇，可施策",
+          "x": 132.66666666666669,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-feint",
+          "label": "火袭粮营，可施策",
+          "x": 195,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-barrage",
+          "label": "万箭齐发，可施策",
+          "x": 257.33333333333337,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-rampart",
+          "label": "坚壁固守，可施策",
+          "x": 319.6666666666667,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        }
+      ]
+    },
+    {
+      "name": "decisive-banner",
+      "screen": "battle",
+      "scene": "catalog-decisive",
+      "width": 390,
+      "height": 844,
+      "file": "decisive-banner.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "pause",
+          "label": "暂停",
+          "x": 12,
+          "y": 49,
+          "w": 44,
+          "h": 44
+        },
+        {
+          "id": "ability-A01-P1",
+          "label": "查看步兵营详情",
+          "x": 69.25677910228202,
+          "y": 590.6113579418977,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E1",
+          "label": "查看步兵营详情",
+          "x": 284.7374520754545,
+          "y": 624.740143731508,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E2",
+          "label": "查看步兵营详情",
+          "x": 121.26254792454543,
+          "y": 262.25985626849194,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-E3",
+          "label": "查看步兵营详情",
+          "x": 336.74322089771795,
+          "y": 296.3886420581023,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N1",
+          "label": "查看步兵营详情",
+          "x": 223.87770413543598,
+          "y": 289.5852335905911,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N2",
+          "label": "查看弓兵营详情",
+          "x": 91.75966351341373,
+          "y": 426.43560710519483,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N3",
+          "label": "查看弓兵营详情",
+          "x": 307.2403364865862,
+          "y": 460.56439289480517,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N4",
+          "label": "查看步兵营详情",
+          "x": 175.122295864564,
+          "y": 597.4147664094089,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "ability-A01-N5",
+          "label": "查看守备兵营详情",
+          "x": 203,
+          "y": 443.5,
+          "w": 10,
+          "h": 20
+        },
+        {
+          "id": "card-mobilize",
+          "label": "鸣鼓征兵，可施策",
+          "x": 8,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-march",
+          "label": "倍道兼行，可施策",
+          "x": 70.33333333333334,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-supply",
+          "label": "征召乡勇，可施策",
+          "x": 132.66666666666669,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-feint",
+          "label": "火袭粮营，可施策",
+          "x": 195,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-barrage",
+          "label": "万箭齐发，可施策",
+          "x": 257.33333333333337,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        },
+        {
+          "id": "card-rampart",
+          "label": "坚壁固守，可施策",
+          "x": 319.6666666666667,
+          "y": 727,
+          "w": 62.333333333333336,
+          "h": 66
+        }
+      ]
+    },
+    {
+      "name": "camp-card",
+      "screen": "battle",
+      "camp": true,
+      "click": [
+        "open-camp-details"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "camp-card.png",
+      "page": "battle",
+      "regions": [
+        {
+          "id": "camp-dismiss",
+          "label": "关闭营地详情",
+          "x": 0,
+          "y": 47,
+          "w": 390,
+          "h": 763
+        },
+        {
+          "id": "camp-detail-surface",
+          "label": "营地详情",
+          "x": 35,
+          "y": 177,
+          "w": 320,
+          "h": 288
+        },
+        {
+          "id": "close-camp",
+          "label": "关闭营地详情",
+          "x": 307,
+          "y": 177,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "upgrade",
+          "label": "还差 10 兵",
+          "x": 51,
+          "y": 389,
+          "w": 288,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "name": "pause",
+      "screen": "pause",
+      "width": 390,
+      "height": 844,
+      "file": "pause.png",
+      "page": "pause",
+      "regions": [
+        {
+          "id": "back",
+          "label": "关闭暂停面板并继续对战",
+          "x": 273,
+          "y": 283.5,
+          "w": 44,
+          "h": 44
+        },
+        {
+          "id": "save-home",
+          "label": "回首页",
+          "x": 71,
+          "y": 394.5,
+          "w": 78.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "pause-settings",
+          "label": "设置",
+          "x": 153.66666666666669,
+          "y": 394.5,
+          "w": 78.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "forfeit",
+          "label": "放弃",
+          "x": 236.33333333333334,
+          "y": 394.5,
+          "w": 78.66666666666667,
+          "h": 44
+        },
+        {
+          "id": "pause-details",
+          "label": "查看军情 ›",
+          "x": 125,
+          "y": 446.5,
+          "w": 140,
+          "h": 44
+        },
+        {
+          "id": "resume",
+          "label": "继续对战",
+          "x": 77,
+          "y": 520.5,
+          "w": 236,
+          "h": 48
+        }
+      ]
+    },
+    {
+      "name": "choice",
+      "screen": "choice",
+      "width": 390,
+      "height": 844,
+      "file": "choice.png",
+      "page": "choice",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "choice-mobilize",
+          "label": "选择鸣鼓征兵",
+          "x": 6.24,
+          "y": 350.68,
+          "w": 94.64,
+          "h": 170.56
+        },
+        {
+          "id": "choice-supply",
+          "label": "选择征召乡勇",
+          "x": 106.08,
+          "y": 314.28,
+          "w": 177.84000000000003,
+          "h": 238.15999999999997
+        },
+        {
+          "id": "choice-farming",
+          "label": "选择屯田积谷",
+          "x": 289.12,
+          "y": 350.68,
+          "w": 94.63999999999999,
+          "h": 170.56
+        },
+        {
+          "id": "claim",
+          "label": "领赏 · 乡勇 ×1",
+          "x": 20,
+          "y": 704,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "abandon-choice",
+          "label": "辞赏",
+          "x": 20,
+          "y": 758,
+          "w": 350,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-win",
+      "screen": "result",
+      "scene": "result-win",
+      "width": 390,
+      "height": 844,
+      "file": "result-win.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-loss",
+      "screen": "result",
+      "scene": "result-loss",
+      "width": 390,
+      "height": 844,
+      "file": "result-loss.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "again",
+          "label": "再战一局",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-tie",
+      "screen": "result",
+      "scene": "result-tie",
+      "width": 390,
+      "height": 844,
+      "file": "result-tie.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-reversal",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 390,
+      "height": 844,
+      "file": "result-reversal.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-details",
+      "screen": "result",
+      "scene": "result-reversal",
+      "click": [
+        "result-details"
+      ],
+      "width": 390,
+      "height": 844,
+      "file": "result-details.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-share",
+          "label": "分享战绩",
+          "x": 24,
+          "y": 592.48,
+          "w": 167,
+          "h": 44
+        },
+        {
+          "id": "result-challenge",
+          "label": "邀友挑战此图",
+          "x": 199,
+          "y": 592.48,
+          "w": 167,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "收起详情 ‹",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-details-bottom",
+      "screen": "result",
+      "scene": "result-reversal",
+      "click": [
+        "result-details"
+      ],
+      "scroll": 10000,
+      "width": 390,
+      "height": 844,
+      "file": "result-details-bottom.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-share",
+          "label": "分享战绩",
+          "x": 24,
+          "y": 308,
+          "w": 167,
+          "h": 44
+        },
+        {
+          "id": "result-challenge",
+          "label": "邀友挑战此图",
+          "x": 199,
+          "y": 308,
+          "w": 167,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 698,
+          "w": 350,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "收起详情 ‹",
+          "x": 20,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 199,
+          "y": 757,
+          "w": 171,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-tie-280",
+      "screen": "result",
+      "scene": "result-tie",
+      "width": 280,
+      "height": 508,
+      "file": "result-tie-280.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 362,
+          "w": 240,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 144,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-reversal-280",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 280,
+      "height": 508,
+      "file": "result-reversal-280.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 362,
+          "w": 240,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 144,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-tie-320",
+      "screen": "result",
+      "scene": "result-tie",
+      "width": 320,
+      "height": 568,
+      "file": "result-tie-320.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 422,
+          "w": 280,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 481,
+          "w": 136,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 164,
+          "y": 481,
+          "w": 136,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-reversal-320",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 320,
+      "height": 568,
+      "file": "result-reversal-320.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 422,
+          "w": 280,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 481,
+          "w": 136,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 164,
+          "y": 481,
+          "w": 136,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-tie-375",
+      "screen": "result",
+      "scene": "result-tie",
+      "width": 375,
+      "height": 812,
+      "file": "result-tie-375.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 666,
+          "w": 335,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 725,
+          "w": 163.5,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 191.5,
+          "y": 725,
+          "w": 163.5,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-reversal-375",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 375,
+      "height": 812,
+      "file": "result-reversal-375.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 666,
+          "w": 335,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 725,
+          "w": 163.5,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 191.5,
+          "y": 725,
+          "w": 163.5,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-tie-430",
+      "screen": "result",
+      "scene": "result-tie",
+      "width": 430,
+      "height": 932,
+      "file": "result-tie-430.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 786,
+          "w": 390,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 845,
+          "w": 191,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 219,
+          "y": 845,
+          "w": 191,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-reversal-430",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 430,
+      "height": 932,
+      "file": "result-reversal-430.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 786,
+          "w": 390,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 845,
+          "w": 191,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 219,
+          "y": 845,
+          "w": 191,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-merit-small",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 280,
+      "height": 508,
+      "scroll": 10000,
+      "file": "result-merit-small.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 362,
+          "w": 240,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "战绩与分享 ›",
+          "x": 20,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 144,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        }
+      ]
+    },
+    {
+      "name": "result-standings-small",
+      "screen": "result",
+      "scene": "result-reversal",
+      "width": 280,
+      "height": 508,
+      "click": [
+        "result-details"
+      ],
+      "scroll": 10000,
+      "file": "result-standings-small.png",
+      "page": "result",
+      "regions": [
+        {
+          "id": "back",
+          "label": "返回",
+          "x": 8,
+          "y": 47,
+          "w": 48,
+          "h": 44
+        },
+        {
+          "id": "result-rewards",
+          "label": "领取战赏",
+          "x": 20,
+          "y": 362,
+          "w": 240,
+          "h": 50
+        },
+        {
+          "id": "result-details",
+          "label": "收起详情 ‹",
+          "x": 20,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        },
+        {
+          "id": "result-home",
+          "label": "回首页",
+          "x": 144,
+          "y": 421,
+          "w": 116,
+          "h": 44
+        }
+      ]
+    }
+  ]
+}

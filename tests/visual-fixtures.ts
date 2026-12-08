@@ -134,7 +134,7 @@ p.latestResult={matchId:'visual-result',mapId:'A01',modeId:'arena-four',settledA
   result:{reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1,E1:2,E2:3,E3:4},stats:[{faction:'P',camps:4,troops:163,rank:1},{faction:'E1',camps:2,troops:90,rank:2},{faction:'E2',camps:1,troops:54,rank:3},{faction:'E3',camps:0,troops:0,rank:4}],atMs:240000}};
 session.profile=p;
 if(scene==='lesson-upgrade')session.temporary=p.activeMatch;
-const allowed:Page[]=['loading','home','battle','pause','result','lessons','prepare','choice','library','ranks','settings','about','leaderboard','recovery'];
+const allowed:Page[]=['loading','home','battle','pause','result','lessons','prepare','choice','library','ranks','wardrobe','settings','about','leaderboard','recovery'];
 const requested=new URLSearchParams(location.search).get('screen') as Page;session.page=allowed.includes(requested)?requested:'choice';session.returnPage='home';
 if(session.page==='prepare')p.activeMatch=null;
 if(settingsPreview){
@@ -149,9 +149,23 @@ if(scene==='friend-invite'){
  session.receiveChallenge(encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}}));
 }
 if(scene==='first-session'){p.rankPoints=0;p.highestRankPoints=0;p.activeMatch=null;p.choice=null;p.latestResult=null;p.firstDragCompleted=false;p.tutorialFirstWins=[];session.page='home';}
-if(scene==='result-tie'){
- p.activeMatch=null;p.choice=null;const r=p.latestResult!;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;
- r.campaignCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});session.page='result';
+if(scene?.startsWith('result-')){
+ p.activeMatch=null;const r=p.latestResult!;
+ if(scene==='result-tie'||scene==='result-reversal'){r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;}
+ if(scene==='result-reversal'){session.finale.matchId=r.matchId;session.finale.reversed=true;}
+ if(scene==='result-loss'){p.choice=null;r.result!.playerRank=2;r.result!.independentWinner='E1';r.result!.stats[0]!.camps=2;r.result!.stats[0]!.rank=2;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.rank=1;r.result!.ranks={P:2,E1:1,E2:3,E3:4};r.rankDeltaRequested=0;r.rankDeltaApplied=0;r.rankPointsBefore=r.rankPointsAfter;}
+ r.campaignCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});
+ r.challengeCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels,score:{atMs:150000,camps:5,troops:70,rank:1,won:true}});
+ session.page='result';
+}
+if(scene==='catalog'||scene==='catalog-decisive'){
+ p.latestResult=null;if(session.page!=='choice')p.choice=null;
+ if(session.page==='battle'||session.page==='pause'){
+  const map=params.get('map');b=map==='L01'||map==='L02'||map==='L03'?createBattle(map,{id:'catalog-lesson',firstDragCompleted:true}):createBattle('A01',{id:'catalog-battle',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,pace:{version:1,durationMs:180000}});
+  if(session.page==='pause')b.status='paused';
+  if(scene==='catalog-decisive')b.gameMs=134999;
+  p.activeMatch={battle:b,modeId:b.mapId.startsWith('L')?'tutorial':'arena-four',rankedCommitment:!b.mapId.startsWith('L'),meritPolicy:'tiered-v1',realStartedAt:now,startWeekId:p.weekId};
+ }else p.activeMatch=null;
 }
 if(scene==='weekly-honors'){
  p.activeMatch=null;p.choice=null;p.latestResult=null;p.rankPoints=90;p.highestRankPoints=120;p.qualifiedArenaWins=4;p.passiveLevels={farming:3,logistics:2,fortification:1};p.weekBest={rank:1,won:true,camps:5,troops:137,atMs:180000};sessionNow=nextWeekAt(p.weekId);observeTime(p,sessionNow);session.page='home';
@@ -177,6 +191,7 @@ canvas.addEventListener('pointerup',e=>{const p=point(e);view.up(e.pointerId,p.x
 canvas.addEventListener('pointercancel',e=>view.cancel(e.pointerId));
 canvas.addEventListener('wheel',e=>{e.preventDefault();view.wheel(e.deltaY);},{passive:false});
 window.addEventListener('resize',resize);resize();
+if(scene==='catalog-decisive'){b.gameMs=135000;view.draw(1);}
 if(scene==='retreat'){view.events(advanceBattle(b,retreatAt));const at=Number(params.get('at'));view.events(advanceBattle(b,retreatAt+(params.has('at')&&[0,80,159,160].includes(at)?at:80)));}
 if(scene==='fx-showcase'||scene==='fx-weapons'){b.gameMs=134999;view.draw(0);b.gameMs=135000;}
 if(feedback.length){view.events(feedback);const at=Number(params.get('at'));view.events(advanceBattle(b,b.gameMs+(params.has('at')&&[0,80,120,159,160,180,219,220,279,280,300,400,449,450,549,550,799,800].includes(at)?at:scene==='march'?400:80)));}
@@ -227,5 +242,15 @@ function troopSheet(t:number){
     for(let slot=0;slot<3;slot++)marchingSoldier(ctx,w/2+(slot-1)*33,y+88,type,'P',1,0,0,-1,infantryDistanceFrame(distance,slot,moving));
   }
 }
-function frame(t:number){if(scene==='identity')identitySheet();else if(scene==='sample-art')sampleSheet(t);else if(scene==='troop-motion')troopSheet(t);else {if(scene==='guard-rule'){const c=b.camps.find(c=>c.type==='fort'&&c.ability==='wood')!;(view as unknown as {showCityHint:(id:string)=>void}).showCityHint(c.id);}view.draw(t);}ctx.font='10px sans-serif';ctx.fillStyle='#6D746C';ctx.textAlign='center';ctx.fillText(`布局测试 · ${b.ruleRevision==='1.5'?'旧版 1.5 直达':'1.6 道路'} · 不保存、不计奖`,view.viewport.width/2,view.viewport.height-5);requestAnimationFrame(frame);}
+function frame(t:number){if(scene==='identity')identitySheet();else if(scene==='sample-art')sampleSheet(t);else if(scene==='troop-motion')troopSheet(t);else {if(scene==='guard-rule'){const c=b.camps.find(c=>c.type==='fort'&&c.ability==='wood')!;(view as unknown as {showCityHint:(id:string)=>void}).showCityHint(c.id);}view.draw(t);}ctx.font='10px sans-serif';ctx.fillStyle='#6D746C';ctx.textAlign='center';ctx.fillText('布局测试 · 不保存、不计奖',view.viewport.width/2,view.viewport.height-5);requestAnimationFrame(frame);}
+// A test-only driver for the maintained screenshot catalog. No real profile storage or sharing.
+if(params.get('catalog')==='1'){
+ const draw=()=>view.draw(2000);
+ Object.assign(window,{uiCatalog:{
+  info:()=>({page:session.page,regions:view.regions.map(({id,label,x,y,w,h})=>({id,label,x,y,w,h}))}),
+  click:(id:string)=>{draw();const r=view.regions.find(r=>r.id===id);if(!r)throw Error(`Missing catalog control: ${id}`);view.down(1,r.x+r.w/2,r.y+r.h/2);view.up(1,r.x+r.w/2,r.y+r.h/2);draw();},
+  scroll:(dy:number)=>{view.wheel(dy);draw();},
+  camp:()=>{draw();const c=b.camps.find(c=>c.owner==='P')!,board=(view as unknown as {board:{x:number;y:number;k:number}}).board;const x=board.x+c.x*board.k,y=board.y+c.y*board.k-12;view.down(1,x,y);view.up(1,x,y);draw();},
+ }});
+}
 requestAnimationFrame(frame);

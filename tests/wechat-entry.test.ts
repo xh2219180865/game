@@ -173,7 +173,7 @@ test('WeChat entry: normal pause suspends audio on the next frame and real victo
 });
 
 for(const moves of [true,false])test(`WeChat entry: native swipes ${moves?'with moves':'end-only'} scroll an expanded settled war report across live frames without writing or pressing the fixed action`,async()=>{
-  const h=await harness();
+  const h=await harness('available','success',{width:320,height:568,safeBottom:534});
   // Memory-only setup opens a formal game; its deadline uses the normal settlement transaction.
   h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['mobilize','supply','farming'];h.s.profile!.firstDragCompleted=true;
   assert.equal(await h.s.start('A01'),true);
@@ -184,13 +184,13 @@ for(const moves of [true,false])test(`WeChat entry: native swipes ${moves?'with 
   const state=h.v as unknown as {scroll:number;maxScroll:number};assert.ok(state.maxScroll>0,'full four-faction report overflows the safe content area');
   const before=JSON.stringify(h.s.profile),writes=h.stats().writes,action=h.v.regions.find(r=>r.id==='again')!;
   assert.ok(action);const actionY=action.y;
-  h.touch('start',190,640);
-  if(moves)for(const y of [615,570,520,470]){h.touch('move',190,y);h.frame();}
-  h.touch('end',190,470);h.frame();
+  h.touch('start',160,380);
+  if(moves)for(const y of [350,320,285,250]){h.touch('move',160,y);h.frame();}
+  h.touch('end',160,250);h.frame();
   assert.ok(state.scroll>0,'native touch move scrolls the report');assert.ok(state.scroll<=state.maxScroll);
   const scrolled=state.scroll;for(let i=0;i<5;i++)h.frame();assert.equal(state.scroll,scrolled,'subsequent frames preserve the scroll');
   assert.equal(h.v.regions.find(r=>r.id==='again')!.y,actionY,'primary action stays fixed');
-  h.touch('start',190,470);if(moves)for(const y of [520,570,615,640]){h.touch('move',190,y);h.frame();}h.touch('end',190,640);h.frame();
+  h.touch('start',160,250);if(moves)for(const y of [285,320,350,380]){h.touch('move',160,y);h.frame();}h.touch('end',160,380);h.frame();
   assert.equal(state.scroll,0);assert.equal(h.s.page,'result');assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.stats().writes,writes);
 });
 

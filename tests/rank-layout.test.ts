@@ -18,7 +18,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`rank 
     const before=JSON.stringify(s.profile),v=new GameView(d.ctx,s);v.viewport={width:width!,height:height!,top:60,bottom:34};
     const render=()=>{
       d.texts.length=0;v.draw(0);
-      const body=d.texts.filter(t=>t.y>126&&t.y<height!-34);
+      const body=d.texts.filter(t=>t.visible&&t.y>126&&t.y<height!-34);
       for(const text of body)assert.ok(text.left>=15&&text.right<=width!-15,`${mode}: ${text.text} clips sideways`);
       for(let i=0;i<body.length;i++)for(const other of body.slice(i+1)){
         const a=body[i]!;assert.ok(Math.abs(a.y-other.y)>=(a.size+other.size)/2-1||a.right<=other.left||other.right<=a.left,`${mode}: ${a.text} overlaps ${other.text}`);

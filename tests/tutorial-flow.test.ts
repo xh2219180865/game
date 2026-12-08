@@ -55,7 +55,5 @@ for(const [width,height] of [[320,568],[375,812],[430,932]])test(`prepare rules 
  assert.equal(t.find('map-mode').label,'固定阵型 · 切换');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'random');
  const seed=t.s.nextTopology.seed;seek('map-reroll');t.tap('map-reroll');t.draw();assert.notEqual(t.s.nextTopology.seed,seed);seek('map-pass');t.tap('map-pass');t.draw();assert.equal(t.s.selectedTemplate,'pass');
  seek('map-mode');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'preset');
- seek('prepare-options');t.tap('prepare-options');t.draw();seek('prepare-rules');t.tap('prepare-rules');t.draw();seek('prepare-rules');assert.equal(t.find('prepare-rules').label,'兵法与军规 · 收起 ▴');
- const seen=new Set<string>();for(let i=0;i<150;i++){t.draw();for(const l of t.c.texts)if(l.visible)seen.add(l.text);t.v.wheel(12);}
- assert.match([...seen].join(''),/城防能力随占领转移/);assert.match([...seen].join(''),/不消耗库存/);assert.equal(JSON.stringify(t.s.profile),before);
+ assert.ok(!t.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));assert.equal(JSON.stringify(t.s.profile),before);
 });

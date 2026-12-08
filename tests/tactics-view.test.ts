@@ -34,11 +34,10 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
   const {s,v,draw,tap,labels}=await harness(width!,height!);s.page='library';draw();const before=JSON.stringify(s.profile);
   const seek=(id:string)=>{v.wheel(-10000);draw();for(let i=0;i<200&&!v.regions.some(r=>r.id===id);i++){v.wheel(12);draw();}assert.ok(v.regions.some(r=>r.id===id),id);};
   for(const id of [...ALL_ACTIVE_IDS,...PASSIVE_IDS]){
-    seek(`library-${id}`);tap(`library-${id}`);draw();seek('library-detail');tap('library-detail');draw();
-    assert.ok(labels.includes(CARDS[id].name));assert.ok(!labels.join('').includes('任选其二'));assert.ok(v.regions.some(r=>r.id==='card-sheet-done'));
-    seek('card-rules');tap('card-rules');draw();
-    if(CARDS[id].kind==='active'){assert.ok(labels.includes('六策皆备，可自由施用。'));assert.ok(labels.join('').includes(TACTICS[id as keyof typeof TACTICS].description));}
-    tap('card-sheet-done');draw();assert.equal(s.page,'library');assert.equal(JSON.stringify(s.profile),before);
+    seek(`library-${id}`);tap(`library-${id}`);draw();
+    assert.ok(labels.includes(CARDS[id].name));assert.ok(!labels.join('').includes('任选其二'));assert.ok(v.regions.some(r=>r.id==='card-sheet-close'));assert.ok(!v.regions.some(r=>r.id==='card-rules'));
+    if(CARDS[id].kind==='active'){assert.ok(labels.join('').includes(`冷却 ${TACTICS[id as keyof typeof TACTICS].cooldown/1000} 秒 · 开战即可用`));}
+    tap('card-sheet-close');draw();assert.equal(s.page,'library');assert.equal(JSON.stringify(s.profile),before);
   }
 });
 

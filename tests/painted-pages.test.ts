@@ -59,7 +59,7 @@ function find(h:Harness,id:string){
 }
 const DISPLAY_IDS=[...ALL_ACTIVE_IDS,...PASSIVE_IDS];
 function description(id:CardId){return CARDS[id].kind==='active'?TACTICS[id as keyof typeof TACTICS].description:CARDS[id].description;}
-function open(h:Harness,id:CardId){find(h,`library-${id}`);tap(h,`library-${id}`);h.draw();find(h,'library-detail');tap(h,'library-detail');h.draw();}
+function open(h:Harness,id:CardId){find(h,`library-${id}`);tap(h,`library-${id}`);h.draw();}
 function select(h:Harness,id:CardId){find(h,`choice-${id}`);tap(h,`choice-${id}`);h.draw();if(h.v.regions.some(r=>r.id==='card-sheet-done')){tap(h,'card-sheet-done');h.draw();}}
 function baseline(h:Harness){return {profile:JSON.stringify(h.s.profile),storage:[...h.data]};}
 function unchanged(h:Harness,b:ReturnType<typeof baseline>){assert.equal(JSON.stringify(h.s.profile),b.profile);assert.deepEqual([...h.data],b.storage);assert.equal(h.s.match,null);}
@@ -89,40 +89,14 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   }
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
-  for(const id of ['settings','rank-card','primary','lessons','library','leaderboard'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
+  for(const id of ['settings','primary','lessons','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
   if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('旧锦囊、兵法、待选已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
   if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 55'));}
   unchanged(h,before);
   find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
 });
 
-for(const [width,height]of SIZES)for(const maximum of [false,true])test(`painted library ${width}×${height}: nine cards, full same-page details and close restores scroll (maximum=${maximum})`,async()=>{
-  const h=await harness(width,height),p=h.s.profile!;
-  if(maximum){for(const id of Object.keys(p.activeInventory))p.activeInventory[id as keyof typeof p.activeInventory]=Number.MAX_SAFE_INTEGER;for(const id of Object.keys(p.passiveLevels))p.passiveLevels[id as keyof typeof p.passiveLevels]=Number.MAX_SAFE_INTEGER;}
-  h.s.page='library';h.s.returnPage='prepare';h.draw();const before=baseline(h),seen=scan(h);
-  for(const id of DISPLAY_IDS)assert.ok(seen.ids.has(`library-${id}`),`unreachable card ${id}`);
-  assert.ok(!/持有|累计|已解锁 \d/.test(seen.text),'the catalogue does not expose personal holdings');
-  if(maximum){assert.ok(!seen.text.includes('999+'));assert.ok(!seen.text.includes(String(Number.MAX_SAFE_INTEGER)),'personal counts belong to preparation, not the catalogue');}
-  assert.ok(h.d.images.includes(ART_SOURCES.cards),'the catalogue uses painted military objects');
-  for(const id of DISPLAY_IDS){
-    const r=find(h,`library-${id}`),staleOther=h.v.regions.find(r=>r.id.startsWith('library-')&&r.id!==`library-${id}`);
-    assert.equal(r.label,`选择${CARDS[id].name}，已解锁`);
-    open(h,id);const gridScroll=(h.v as unknown as {scroll:number}).scroll;
-    staleOther?.run();h.draw();assert.equal(h.s.page,'library');assert.equal((h.v as unknown as {librarySelection:CardId|null}).librarySelection,id,'old grid region cannot replace selected details');
-    assert.ok(!h.v.regions.some(r=>r.id.startsWith('library-')),'detail shows no grid touch targets');
-    find(h,'card-rules');tap(h,'card-rules');h.draw();
-    const detail=scan(h);assert.ok(detail.text.includes(description(id)),`${id} full description must be reachable`);
-    assert.ok(detail.text.includes(CARDS[id].kind==='active'?'可自由施用':'到期'),'the full sheet retains the applicable usage rule');
-    assert.ok(!/持有|本周累计|当前增益|一级容量|999\+/.test(detail.text),`${id}: a catalogue opened from preparation still contains no personal state`);
-    assert.ok(!detail.text.includes(String(Number.MAX_SAFE_INTEGER)));
-    assert.match(detail.text,CARDS[id].kind==='active'?/六策皆备/:/通关.*解锁/);
-    assert.equal((h.v as unknown as {scroll:number}).scroll,gridScroll,'sheet scrolling cannot move the catalogue');
-    const staleClose=h.v.regions.find(r=>r.id==='card-sheet-close')!;tap(h,'card-sheet-close');h.draw();assert.equal(h.s.page,'library');assert.ok(h.v.regions.some(r=>r.id.startsWith('library-')));
-    assert.equal((h.v as unknown as {scroll:number}).scroll,gridScroll,'closing restores the catalogue position');
-    staleClose.run();assert.equal(h.s.page,'library','a stale detail close cannot leave the new grid');
-  }
-  tap(h,'back');h.draw();assert.equal(h.s.page,'prepare');unchanged(h,before);
-});
+
 
 for(const [width,height]of SIZES)test(`painted page ${width}×${height}: stale home actions and an interrupted card press cannot act on a later page`,async()=>{
   const h=await harness(width,height);const oldPrimary=find(h,'primary');find(h,'library');tap(h,'library');h.draw();const before=baseline(h);
@@ -149,7 +123,7 @@ for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum
   h.v.present({kind:'passive-claim',choiceId:'max-painted-reward',cardId:'fortification',before:maximum-1,after:maximum});h.s.weekNotice=true;
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(seen.text.includes(`当前生效 ${maximum} 层`));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
-  for(const id of ['primary','library','rank-card','dismiss-week'])assert.ok(seen.ids.has(id));
+  for(const id of ['primary','library','dismiss-week'])assert.ok(seen.ids.has(id));
   h.v.wheel(-100000);h.draw();
   for(let i=0;i<30;i++){
     for(const mark of h.d.texts)if(mark.visible&&mark.y>=16&&mark.y<=height-12)assert.ok(mark.left>=0&&mark.right<=width,`text clips horizontally: ${mark.text} (${mark.left},${mark.right})`);
@@ -162,8 +136,8 @@ for(const [width,height]of SIZES)test(`painted library ${width}×${height}: lock
   const h=await harness(width,height),p=h.s.profile!;p.unlockedCardIds=['mobilize'];
   p.choice={choiceId:'pending-painted',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
   h.s.page='library';h.s.returnPage='home';h.draw();const before=baseline(h),seen=scan(h);assert.ok(!seen.ids.has('library-claim'));
-  open(h,'fortification');find(h,'card-rules');tap(h,'card-rules');h.draw();const detail=scan(h);
-  assert.ok(detail.text.includes('通关「'));assert.ok(detail.text.includes('」解锁'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes(CARDS.fortification.description));
+  open(h,'fortification');h.draw();const detail=scan(h);
+  assert.ok(detail.text.includes('解锁条件：通关'));assert.ok(detail.text.includes('塔营与升级'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes('首张容量 +4%'));assert.ok(detail.text.includes('不补兵、不减伤'));
   tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'home-result').label,'待领战赏');tap(h,'home-result');h.draw();assert.equal(h.s.page,'choice');unchanged(h,before);
 });
 
@@ -184,8 +158,8 @@ for(const [width,height]of SIZES)for(const count of [0,1,2,3])test(`painted choi
   if(count){assert.ok(h.d.images.includes(ART_SOURCES.cards));assert.ok(regions.every(r=>r.y<Math.min(...regions.map(r=>r.y+r.h))),'center and side cards are visible together');}
   for(const r of regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x>=0&&r.x+r.w<=width);assert.ok(r.y>=h.v.viewport.top&&r.y+r.h<=height-h.v.viewport.bottom-114);}
   for(let i=1;i<regions.length;i++)assert.ok(regions[i-1]!.x+regions[i-1]!.w<regions[i]!.x,'cards do not overlap');
-  assert.ok(!h.v.regions.some(r=>r.id==='claim'));await idle();assert.deepEqual(claims,[],'unselected or empty choices cannot claim');unchanged(h,before);
-  const seen=scan(h);assert.ok(!seen.ids.has('claim'));assert.ok(seen.ids.has('abandon-choice'));
+  assert.equal(h.v.regions.some(r=>r.id==='claim'),count>0);await idle();assert.deepEqual(claims,[],'default selection alone never grants a reward');unchanged(h,before);
+  const seen=scan(h);assert.equal(seen.ids.has('claim'),count>0);assert.ok(seen.ids.has('abandon-choice'));
   tap(h,'abandon-choice');h.draw();assert.ok(h.v.modal);assert.ok(h.v.regions.some(r=>r.id==='modal-cancel'&&r.h>=44));tap(h,'modal-cancel');h.draw();assert.equal(h.v.modal,null);unchanged(h,before);
 });
 
@@ -247,7 +221,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: an im
   const before=baseline(h);h.v.down(11,x,y);
   await loadArt(factory());h.draw();
   assert.equal(h.v.regions.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)?.id,'choice-farming','recovery preserves the candidate geometry');
-  h.v.up(11,x,y);h.draw();assert.equal(h.v.selectedChoice,null,'release cannot invoke a press from an obsolete artwork revision');
+  h.v.up(11,x,y);h.draw();assert.equal(h.v.selectedChoice,'farming','release preserves the default selection');assert.ok(!(h.v as unknown as {librarySelection:CardId|null}).librarySelection,'obsolete press cannot open details');
   assert.deepEqual(claims,[]);unchanged(h,before);tap(h,'choice-farming');h.draw();assert.equal(h.v.selectedChoice,'farming');
 });
 
@@ -267,4 +241,9 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: callb
   h.draw();fallbackSelect.run();fallbackConfirm.run();paintedConfirm.run();await idle();
   assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);unchanged(h,before);
   assert.equal(h.v.regions.find(r=>r.id==='claim')?.label,'领赏 · 屯田 ×1');tap(h,'claim');await idle();assert.deepEqual(claims,['farming'],'freshly rendered confirmation still works');unchanged(h,before);
+});
+
+for(const count of [1,2,3])test(`choice ${count}: default centered candidate can be claimed without selecting a card`,async()=>{
+  const h=await harness(375,812),ids=(['mobilize','supply','farming'] as CardId[]).slice(0,count),claims=choice(h,ids);
+  assert.equal(h.v.selectedChoice,ids[Math.floor(count/2)]);tap(h,'claim');await idle();assert.deepEqual(claims,[ids[Math.floor(count/2)]]);
 });

@@ -62,7 +62,7 @@ export class DecisiveAtmosphere {
   reset():void{this.previous=null;this.entered=null;}
   update(b:Readonly<Battle>):void{
     const start=decisiveStart(b);
-    if(this.previous!==null&&start!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=start;
+    if(this.previous!==null&&start!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=b.gameMs;
     this.previous=b.gameMs;
   }
   bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<2200?clock-this.entered:null;}
@@ -72,9 +72,9 @@ export class DecisiveAtmosphere {
     // Four broad strokes with fading nested alpha: constant work, no per-frame gradients.
     c.strokeStyle='#b75e30';for(let i=0;i<5;i++){c.lineWidth=12;c.strokeRect(i*8-6,i*8-6,w-i*16+12,h-i*16+12);c.globalAlpha*=.7;}
     c.restore();const age=this.bannerAge(b.gameMs);if(age===null)return;
-    const fade=reduced?1:Math.min(1,age/160,(2200-age)/350),y=top+88-(reduced?0:6*(1-Math.min(1,age/220)));
+    const fade=reduced?1:Math.min(1,(2200-age)/350),y=top+88-(reduced?0:6*(1-Math.min(1,age/220)));
     c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,31);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,30);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?11:13}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('决战时刻 · 产兵×1.5 · 移速×1.25',w/2,y+15.5);c.restore();
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('决战时刻 · 产兵×1.5 · 新出征移速×1.25',w/2,y+15.5);c.restore();
   }
 }
 

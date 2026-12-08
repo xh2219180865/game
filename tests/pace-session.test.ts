@@ -34,9 +34,18 @@ for(const width of [280,375,430])test(`UI ${width}: duration selector and phase 
   for(let i=0;i<8&&!v.regions.some(r=>r.id==='prepare-duration');i++){v.wheel(120);v.draw(i+1);}
   const r=v.regions.find(r=>r.id==='prepare-duration');assert.ok(r);r.run();v.draw(10);assert.equal(h.s.matchDuration,240000);
   h.s.selectDuration(180000);await h.s.startFormal();const b=h.s.match!.battle;b.gameMs=134999;v.draw(19);b.gameMs=135000;for(const f of b.factions)f.nextAiAtMs=180001;
-  const before=JSON.stringify(b);d.texts.length=0;v.draw(20);const text=d.texts.find(t=>t.text.includes('决战时刻'));assert.ok(text);assert.ok(text.left>=12&&text.right<=width-12);assert.equal(JSON.stringify(b),before);assert.ok(d.texts.some(t=>t.text==='00:45'));
+  let bannerAlpha=0;const fill=d.ctx.fillText.bind(d.ctx);d.ctx.fillText=(text,x,y)=>{if(text.includes('决战时刻'))bannerAlpha=d.ctx.globalAlpha;fill(text,x,y);};
+  const before=JSON.stringify(b);d.texts.length=0;v.draw(20);assert.ok(bannerAlpha>0,'entry frame must visibly paint the banner');const text=d.texts.find(t=>t.text.includes('决战时刻'));assert.ok(text);assert.ok(text.left>=12&&text.right<=width-12);assert.equal(JSON.stringify(b),before);assert.ok(d.texts.some(t=>t.text==='00:45'));
   b.gameMs=180000;b.status='finished';b.result={reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1},stats:[],atMs:180000};assert.ok(resultExplanation(b.result).startsWith('三分钟截止'));
 });
 test('reduced-motion decisive clock remains static and preserves canvas state',()=>{
   const d=canvasRecorder();drawFieldHeader(d.ctx,280,44,'00:45','','',false,[],false,{clock:135000,reduced:true});assert.equal(d.depth(),0);assert.ok(d.texts.some(t=>t.text==='00:45'));
+});
+
+for(const map of ['L01','L02','L03'] as const)test(`lesson ${map}: header shows lesson instead of an unlimited timer`,async()=>{
+  const {s}=await setup();assert.ok(await s.start(map,true));
+  const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:280,height:508,top:44,bottom:28};
+  for(const elapsed of [0,1000]){s.match!.battle.gameMs=elapsed;const before=JSON.stringify(s.match!.battle);d.texts.length=0;v.draw(elapsed);
+    assert.ok(d.texts.some(t=>t.text===`练兵 · 第 ${Number(map.slice(1))} 课`&&t.visible));assert.ok(!d.texts.some(t=>/^00:0[01]$/.test(t.text)));assert.equal(JSON.stringify(s.match!.battle),before);
+  }
 });

@@ -10,7 +10,7 @@ export function firstLessonCue(b:Battle):{id:string;message:string}|null{
     return {id:'defend',message:'敌军来了！从后城拖向前城，用半数援兵守住阵地。'};
   if(front.owner==='P'){
     const ready=b.camps.find(c=>c.owner==='P'&&c.tier<3&&c.garrison>=UPGRADE[c.tier as 1|2].threshold);
-    if(ready)return {id:`upgrade-${ready.id}-${ready.tier}`,message:'金箭头亮了！双击己城升级，提升产兵能力。'};
+    if(ready)return {id:`upgrade-${ready.id}-${ready.tier}`,message:'金箭头亮了！轻点军徽升级，提升产兵能力。'};
     return {id:'expand',message:'夺城成功！多一城就多一处产兵，从新城继续进攻。'};
   }
   if(b.armies.some(a=>a.faction==='P'&&a.targetId===front.id))

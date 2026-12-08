@@ -17,7 +17,7 @@ import type { BattleAction, BattleEvent, CardId, MapId, PassiveCardId, TopologyS
 import { SaveStore } from './storage.ts';
 import type { Envelope, StoragePort } from './storage.ts';
 
-export type Page='loading'|'home'|'battle'|'pause'|'result'|'lessons'|'prepare'|'loadout'|'choice'|'library'|'ranks'|'settings'|'about'|'leaderboard'|'wardrobe'|'recovery';
+export type Page='loading'|'home'|'battle'|'pause'|'result'|'lessons'|'prepare'|'choice'|'library'|'ranks'|'settings'|'about'|'leaderboard'|'wardrobe'|'recovery';
 export type PlayerAction=BattleAction extends infer A ? A extends BattleAction ? Omit<A,'faction'|'sequence'> : never : never;
 export type SessionPresentation={kind:'passive-start';matchId:string}|{kind:'passive-claim';choiceId:string;cardId:PassiveCardId;before:number;after:number};
 export interface SessionOptions {storage:StoragePort;now:()=>number;random:()=>number;notify:(message:string)=>void;events:(events:BattleEvent[])=>void;present?:(event:SessionPresentation)=>void;ads?:AdService;rewardsEnabled?:boolean}

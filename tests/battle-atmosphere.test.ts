@@ -115,3 +115,9 @@ test('hostile contact brightens only the building for 130 game ms; quiet and fri
     for(const age of [0,129,130]){flashes=0;b.gameMs=age;const before=JSON.stringify(b);v.draw(age);assert.equal(flashes>0,!reduced&&reason==='enemy'&&age<130);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);}
   }
 });
+
+test('decisive: a delayed render still shows the full notice once',()=>{
+  const b=createBattle('A01',{id:'late-phase',ruleRevision:'1.8',pace:{version:1,durationMs:180000}}),phase=new DecisiveAtmosphere();
+  b.gameMs=134999;phase.update(b);b.gameMs=138000;phase.update(b);assert.equal(phase.bannerAge(b.gameMs),0);
+  phase.update(b);assert.equal(phase.bannerAge(140199),2199);assert.equal(phase.bannerAge(140200),null);
+});

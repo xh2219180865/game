@@ -1,5 +1,5 @@
 import {canvasRecorder} from './canvas-recorder.ts';
-import {ALL_ACTIVE_IDS,TACTICS} from '../src/core/tactics.ts';
+import {ALL_ACTIVE_IDS} from '../src/core/tactics.ts';
 import {PASSIVE_IDS} from '../src/core/progress.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,19 +58,15 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
-  test(`scheme A strategies ${width}: nine effects, full rules, one-tap return and stale disclosure protection`,()=>{
+  test(`scheme A strategies ${width}: nine compact effects, one-tap return and stale close protection`,()=>{
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='library';draw();
     const before=JSON.stringify(session.profile);
     for(const id of [...ALL_ACTIVE_IDS,...PASSIVE_IDS]){
-      seek(`library-${id}`).run();draw();seek('library-detail').run();draw();
-      const description=CARDS[id].kind==='active'?TACTICS[id as keyof typeof TACTICS].description:CARDS[id].description;
-      assert.ok(!h.labels.map(l=>l.text).join('').includes(description),'long prose starts collapsed');
-      seek('card-rules').run();draw();
-      assert.ok(scan().includes(description),`${id} complete prose must be readable via actual scrolling`);
-      const expanded=seek('card-rules');assert.equal(expanded.label,'收起细则');expanded.run();draw();
-      expanded.run();draw();assert.equal(seek('card-rules').label,'施策细则 ›','callback from the expanded state is rejected');
-      const returnControl=seek('card-sheet-close');assert.equal(returnControl.label,'返回');returnControl.run();draw();assert.equal(session.page,'library');
-      expanded.run();draw();assert.ok(!view.regions.some(r=>r.id==='card-rules'),'old detail callback cannot reopen the returned catalogue');
+      seek(`library-${id}`).run();draw();assert.ok(!view.regions.some(r=>r.id==='card-rules'));
+      assert.ok(h.labels.some(l=>l.text===CARDS[id].name));
+      const close=seek('card-sheet-close');close.run();draw();assert.equal(session.page,'library');
+      seek(`library-${id}`).run();draw();close.run();assert.ok(view.regions.some(r=>r.id==='card-surface'),'old close cannot dismiss a later card');
+      seek('card-sheet-close').run();draw();
     }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);
   });
@@ -88,10 +84,10 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
     assert.equal(h.labels.some(l=>l.text==='3 策 · 择一领赏'),won);
     if(won){
-      assert.ok(!h.view.regions.some(r=>r.id==='choose-reward'),'selection required before claiming');
-      assert.ok(h.labels.some(l=>l.text==='请先择一策'&&l.visible),'fixed action requires explicit choice');
+      assert.ok(h.view.regions.some(r=>r.id==='choose-reward'),'centered candidate is ready to claim');
+      assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');
     }
-    assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),false);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
+    assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`本周 ${result.winsAfter} 胜`));
     seek('result-details').run();draw();const full=scan(height-12-128);
     assert.ok(full.includes(`本周 ${result.winsAfter} 胜`));

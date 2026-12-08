@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { GameView } from '../src/render/game.ts';
 import { GameSession } from '../src/app/session.ts';
 import { freshProfile } from '../src/core/progress.ts';
-import { createBattle, applyBattleAction } from '../src/core/battle.ts';
+import { createBattle } from '../src/core/battle.ts';
 
 const NOW=Date.parse('2026-09-12T12:00:00+08:00');
 function harness(width=320,height=568){
@@ -31,13 +31,13 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   const before=JSON.stringify(session.profile),beforeWrites=writes();
   const seek=(id:string)=>{view.wheel(-10000);view.draw(10);for(let i=0;i<160;i++){if(view.regions.some(r=>r.id===id))return find(id);view.wheel(12);view.draw(20+i*200);}assert.fail(`unreachable ${id}`);};
   assert.ok(!labels.some(l=>/持有|累计|已解锁 \d/.test(l.text)));
-  assert.equal(seek('library-mobilize').label,'选择鸣鼓征兵，已解锁');
-  assert.equal(seek('library-march').label,'选择倍道兼行，已解锁');
+  assert.equal(seek('library-mobilize').label,'查看鸣鼓征兵，已解锁');
+  assert.equal(seek('library-march').label,'查看倍道兼行，已解锁');
   assert.ok(seek('library-farming').label.endsWith('未解锁'));
   for(const id of ['farming','mobilize']){
-    seek(`library-${id}`).run();view.draw(400);seek('library-detail').run();labels.length=0;view.draw(600);
+    seek(`library-${id}`).run();view.draw(400);labels.length=0;view.draw(600);
     const offset=(view as unknown as {scroll:number}).scroll;
-    assert.match(labels.map(l=>l.text).join(''),id==='farming'?/通关.*解锁/:/再施间隔 36 秒/);
+    assert.match(labels.map(l=>l.text).join(''),id==='farming'?/解锁条件.*通关/:/冷却 36 秒/);
     assert.ok(!view.regions.some(r=>r.id.startsWith('library-')),'detail owns the whole scene');
     assert.ok(!labels.some(l=>/持有|累计|当前增益/.test(l.text)));
     find('card-sheet-close').run();view.draw(800);assert.equal((view as unknown as {scroll:number}).scroll,offset);
@@ -45,11 +45,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),beforeWrites);
 });
 
-for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: clipped cards have no tiny touch target, while all nine remain reachable`,()=>{
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map and match controls remain reachable without strategy cards`,()=>{
   const {session,view,find,writes}=harness(width,height);session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
-  for(let i=0;i<80&&!view.regions.some(r=>r.id==='prepare-rules');i++){view.wheel(10);view.draw(i+1);}
-  find('prepare-rules').run();view.draw(1);
+  find('prepare-options').run();view.draw(1);
   view.wheel(10);view.draw(2);
   assert.ok(view.regions.every(r=>r.h>=44&&r.w>=44),'the original 320 px regression left four 6 px card strips clickable');
   const reached=new Set<string>();
@@ -57,12 +56,12 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
     for(const r of view.regions){
       assert.ok(r.h>=44&&r.w>=44,`${r.id} must retain a usable touch region`);
       assert.ok(r.y>=view.viewport.top&&r.y+r.h<=height-12);
-      if(r.id.startsWith('prepare-card-'))reached.add(r.id);
+      if(['map-radial','map-pass','map-poisson','map-mode','map-reroll','prepare-duration','prepare-difficulty','campaign-import','campaign-copy'].includes(r.id))reached.add(r.id);assert.ok(!r.id.startsWith('prepare-card-')&&r.id!=='prepare-rules');
     }
     const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
     view.wheel(10);view.draw(i+3);
   }
-  assert.equal(reached.size,9,'filtering clipped strips cannot make a strategy permanently unreachable');
+  assert.equal(reached.size,9,'all nine map and match controls remain reachable');
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
@@ -73,29 +72,14 @@ test('switching an expanded about section keeps its new heading and opening expl
   clicked.run();labels.length=0;view.draw(3);
   const selected=find('about-section-1');assert.ok(selected.label.endsWith('−'));
   assert.ok(selected.y>=80&&selected.y+selected.h<=556,'a newly opened heading must not jump underneath the header');
-  const opening=labels.find(line=>line.text.startsWith('一级基础产速：步营每秒'));
+  const opening=labels.find(line=>line.text.startsWith('步营产兵快'));
   assert.ok(opening&&opening.y>selected.y+selected.h&&opening.y<556,'the beginning of the selected explanation remains visible');
   selected.run();view.draw(4);assert.ok(find('about-section-1').label.endsWith('+'));
   clicked.run();view.draw(5);assert.ok(find('about-section-1').label.endsWith('+'),'an old collapsed/expanded callback cannot reopen a different UI state');
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
-test('paused army query opens its target read only, and a closed query rejects its stale army callback',()=>{
-  const {session,view,find,writes}=harness();
-  const battle=createBattle('A01',{id:'paused-army-query',firstDragCompleted:true});
-  session.profile!.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:session.profile!.weekId};
-  assert.ok(applyBattleAction(battle,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-N2'}).ok);
-  session.page='pause';view.draw(0);view.wheel(10000);view.draw(1);
-  const before=JSON.stringify(session.profile);
-  find('pause-details').run();view.draw(2);view.wheel(10000);view.draw(2);
-  find('army-list').run();view.draw(2);
-  const target=view.regions.find(r=>r.id.startsWith('army-target-'));assert.ok(target);assert.ok(target.h>=44);
-  target.run();view.draw(3);assert.equal(view.selected,'A01-N2');assert.ok(view.regions.some(r=>r.id==='camp-details'));
-  assert.ok(!view.regions.some(r=>r.id==='upgrade'),'a paused query must not expose an upgrade operation');
-  find('back').run();view.draw(4);assert.ok(view.regions.some(r=>r.id==='resume'));
-  target.run();view.draw(5);assert.ok(!view.regions.some(r=>r.id==='camp-details'));
-  assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
-});
+
 
 test('scroll clipping retains 44 px targets and required entries across pause, settings, ranks and library at three widths',async()=>{
   const {loadArt}=await import('../src/render/assets.ts');
@@ -104,7 +88,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
     Object.defineProperty(image,'src',{set(){queueMicrotask(()=>image.onload?.(new Event('load')));}});return image;
   });
   const required={
-    pause:['back','resume','save-home','forfeit','pause-settings','pause-details','army-list'],
+    pause:['back','resume','save-home','forfeit','pause-settings','pause-details'],
     settings:['back','setting-sound','setting-vibration','setting-reducedMotion','about','reset'],
     ranks:['back','rank-rules'],
     library:['back',...['mobilize','march','supply','feint','farming','logistics','fortification'].map(id=>`library-${id}`)],
@@ -113,7 +97,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
     const {session,view,find,writes}=harness(width,height);
     const battle=createBattle('A01',{id:`scroll-${page}-${width}`,firstDragCompleted:true});
     session.profile!.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:session.profile!.weekId};
-    session.page=page;view.draw(0);if(page==='ranks'){find('rank-rules').run();view.draw(1);}
+    session.page=page;view.draw(0);if(page==='ranks'){view.wheel(10000);view.draw(1);find('rank-rules').run();view.draw(1);}
     const before=JSON.stringify(session.profile),seen=new Set<string>();let opened=false;
     for(let frame=0;frame<155;frame++){
       for(const r of view.regions){
@@ -127,4 +111,11 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
     for(const id of required[page])assert.ok(seen.has(id),`${page} ${width}: ${id} must remain reachable by scrolling`);
     assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
   }
+});
+
+for(const expired of [false,true])test(`pause ${expired}: one primary action and an explicit close affordance`,()=>{
+  const {session,view,labels,find}=harness();const battle=createBattle('A01',{id:'pause-close',firstDragCompleted:true});battle.status='paused';
+  session.profile!.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW-(expired?86400001:0),startWeekId:session.profile!.weekId};session.page='pause';view.draw(0);
+  assert.ok(labels.some(l=>l.text==='×'));assert.ok(!labels.some(l=>l.text==='继续'||l.text==='返回'));
+  assert.equal(view.regions.filter(r=>r.id==='resume').length,expired?0:1);assert.ok(find('back').label.startsWith('关闭暂停面板'));
 });

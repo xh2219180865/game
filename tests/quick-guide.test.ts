@@ -70,13 +70,13 @@ for(const [width,height]of SIZES){
     assert.deepEqual(['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);return {id,x,y,w,h:rh};}),fixed);
     h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'about');assert.deepEqual(h.snapshot(),before);
   });
-  test(`quick guide ${width}×${height}: all nine detailed sections remain accessible and switching resets their expansion and scroll`,async()=>{
+  test(`quick guide ${width}×${height}: all three core questions remain accessible and switching resets their expansion and scroll`,async()=>{
     const h=await harness(width,height),before=h.snapshot();h.v.wheel(10000);h.draw();h.tap(h.find('about-rules'));h.draw();
     const scroll=h.v as unknown as {scroll:number};assert.equal(scroll.scroll,0);h.find('about-section-0');
-    for(let i=0;i<9;i++){const r=h.seek(`about-section-${i}`);assert.ok(r.w>=44&&r.h>=44);h.tap(r);h.draw();assert.equal(h.s.page,'about');}
+    for(let i=0;i<3;i++){const r=h.seek(`about-section-${i}`);assert.ok(r.w>=44&&r.h>=44);h.tap(r);h.draw();assert.equal(h.s.page,'about');}
     h.v.wheel(10000);h.draw();h.tap(h.find('about-guide'));h.draw();assert.equal(scroll.scroll,0);assert.ok(!h.v.regions.some(r=>r.id.startsWith('about-section-')));
     h.tap(h.find('about-rules'));h.draw();assert.equal(scroll.scroll,0);assert.match(h.find('about-section-0').label,/\+$/);
-    for(let i=0;i<9;i++)assert.match(h.seek(`about-section-${i}`).label,/\+$/,'returning to details clears the old expanded section');
+    for(let i=0;i<3;i++)assert.match(h.seek(`about-section-${i}`).label,/\+$/,'returning to details clears the old expanded section');
     assert.deepEqual(h.snapshot(),before);
   });
 }

@@ -16,7 +16,8 @@
     "visual": "node scripts/visual.mjs",
     "runtime": "node scripts/runtime.mjs",
     "test": "node --test tests/*.test.ts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "visual:catalog": "node scripts/ui-catalog.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

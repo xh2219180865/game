@@ -44,7 +44,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   const result=h.session.profile!.latestResult!;assert.equal(result.result!.playerRank,4);assert.equal(result.rankDeltaRequested,0);assert.equal(result.rankDeltaApplied,0);
   assert.ok(!h.labels.some(t=>t.includes('军功最低为 0')),'the zero-floor explanation belongs to the optional war report');assert.ok(h.labels.includes('各方战绩 ›'));
   const report=h.find('result-details'),action=h.find('again'),before=h.snapshot();
-  assert.equal(report.h,44);assert.ok(report.y>=48+72-8&&report.y+report.h<=height-12-128,'the first paint exposes the complete report control inside its clip');
+  assert.equal(report.h,44);assert.ok(report.y>=action.y+action.h&&report.y+report.h<=height-12,'the fixed report control is fully visible below the primary action');
   h.tap('result-details');h.draw();assert.equal(h.find('result-details').label,'收起详情 ‹');assert.ok(h.labels.join('').includes('最后一城失守'));assert.equal(h.find('again').y,action.y);assert.deepEqual(h.snapshot(),before);
   h.view.wheel(10000);h.draw();h.tap('result-details');h.draw();
   assert.equal((h.view as unknown as {scroll:number}).scroll,0,'collapsing a scrolled report returns to its summary instead of leaving blank space');
@@ -61,7 +61,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   h.session.tick(1);await idle(h.session);h.draw();
   assert.equal(h.session.page,'result');assert.equal(h.session.profile!.latestResult!.result!.reason,'deadline');
   const before=h.snapshot(),report=h.find('result-details'),again=h.find('again');
-  assert.equal(report.h,44);assert.ok(report.y>=60&&report.y+report.h<=height-34-128,'entire report target remains above the fixed footer');
+  assert.equal(report.h,44);assert.ok(report.y>=again.y+again.h&&report.y+report.h<=height-34,'the footer keeps a separate complete report target');
   assert.ok(h.labels.join('').includes('四分钟截止：城数相同，你有 1 兵，领先方 40 兵；含有效在途兵力。'),'summary retains the complete defeat reason');
   h.tap('result-details');h.draw();h.view.wheel(10000);h.draw();assert.equal(h.find('again').y,again.y);assert.deepEqual(h.snapshot(),before);
   h.view.wheel(-10000);h.draw();h.tap('result-details');h.draw();assert.equal((h.view as unknown as {scroll:number}).scroll,0);assert.deepEqual(h.snapshot(),before);
@@ -72,7 +72,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const h=await harness(width,height);await h.session.start('L02');
     const b=h.session.match!.battle;advanceSimulation(b,15000);
     const c=b.camps.find(c=>c.id==='L02-P1')!;c.garrison=29;h.draw();
-    const hasCue=()=>h.labels.some(label=>label.includes('双击城池升级'));
+    const hasCue=()=>h.labels.some(label=>label.includes('轻点军徽升级'));
     assert.equal(hasCue(),false);
     c.garrison=30;const saved=h.snapshot();h.draw();assert.equal(hasCue(),true);assert.deepEqual(h.snapshot(),saved);
     c.owner='E';h.draw();assert.equal(hasCue(),false);c.owner='P';h.draw();
@@ -84,7 +84,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     for(const map of ['A01','L03'] as const){
       const other=await harness(width,height);await other.session.start(map);other.session.match!.battle.gameMs=15000;
       const own=other.session.match!.battle.camps.find(camp=>camp.owner==='P')!;own.tier=1;own.garrison=30;other.draw();
-      assert.ok(!other.labels.some(label=>label.includes('双击城池升级')),'the lesson-specific cue stays out of other maps');
+      assert.ok(!other.labels.some(label=>label.includes('轻点军徽升级')),'the lesson-specific cue stays out of other maps');
     }
   });
   test(`mobile about ${width}: section alignment is bounded before a single-move swipe and every section remains reachable`,async()=>{
@@ -94,7 +94,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     assert.ok(state.scroll<=state.maxScroll,'opening must not create an overscroll that rebounds on the next swipe');
     const before=state.scroll;h.view.down(1,width/2,height-150);h.view.move(1,width/2,height-350);h.view.up(1,width/2,height-350);h.draw();
     assert.ok(state.scroll>=before,'an upward single-move swipe cannot move content back downward');
-    for(let i=0;i<9;i++){
+    for(let i=0;i<3;i++){
       h.view.wheel(-10000);h.draw();
       for(let step=0;step<100&&!h.view.regions.some(r=>r.id===`about-section-${i}`);step++){h.view.wheel(12);h.draw();}
       h.tap(`about-section-${i}`);h.draw();
@@ -109,7 +109,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
   });
   test(`mobile home ${width}: departure starts with all orders and duplicate taps cannot create a second match`,async()=>{
     const h=await harness(width,height);await art();h.draw();
-    for(const id of ['settings','lessons','library','leaderboard','rank-card']){const r=h.find(id);assert.ok(r.h>=44&&r.w>=44&&r.x>=0&&r.x+r.w<=width&&r.y>=16&&r.y+r.h<=height-12,'usable home entry within safe bounds');}
+    for(const id of ['settings','lessons','library','mansion']){const r=h.find(id);assert.ok(r.h>=44&&r.w>=44&&r.x>=0&&r.x+r.w<=width&&r.y>=16&&r.y+r.h<=height-12,'usable home entry within safe bounds');}
     h.tap('primary');h.tap('primary');await idle(h.session);h.draw();assert.equal(h.session.page,'battle');assert.equal(h.session.match!.battle.ruleRevision,'1.8');assert.equal(h.session.profile!.nextMatchSequence,2);
   });
   test(`mobile card ${width}: card drag never targets; tapping supply then its city commits once`,async()=>{
@@ -137,8 +137,8 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     assert.equal(h.session.page,'battle');
   });
   test(`mobile detail ${width}: focused card opens a detail scene and closes to the same catalogue position`,async()=>{
-    const h=await harness(width,height);await art();h.session.page='library';h.draw();const source=h.find('library-focus-mobilize'),snap=h.snapshot();h.tap('library-focus-mobilize');h.draw();
+    const h=await harness(width,height);await art();h.session.page='library';h.draw();const source=h.find('library-mobilize'),snap=h.snapshot();h.tap('library-mobilize');h.draw();
     assert.equal(h.session.page,'library');assert.ok(h.view.regions.some(r=>r.id==='card-sheet-close'));assert.ok(!h.view.regions.some(r=>r.id==='card-return'));assert.ok(!h.view.regions.some(r=>r.id==='library-mobilize'));
-    h.tap('card-sheet-close');h.draw();const {run:beforeRun,...beforeRect}=source;const {run:afterRun,...afterRect}=h.find('library-focus-mobilize');assert.deepEqual(afterRect,beforeRect);assert.deepEqual(h.snapshot(),snap);
+    h.tap('card-sheet-close');h.draw();const {run:beforeRun,...beforeRect}=source;const {run:afterRun,...afterRect}=h.find('library-mobilize');assert.deepEqual(afterRect,beforeRect);assert.deepEqual(h.snapshot(),snap);
   });
 }

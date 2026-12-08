@@ -20,7 +20,7 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
   drawMobileIcon(c,33,y+16,16,'pause','#E6D3AA');
   c.fillStyle='#EAE0C8';c.textAlign='center';c.textBaseline='middle';
   if(decisive){const pulse=decisive.reduced?.5:(Math.sin(decisive.clock/320)+1)/2;c.fillStyle=`rgb(${Math.round(217+23*pulse)},${Math.round(124+72*pulse)},${Math.round(87+38*pulse)})`;c.shadowColor='#BB6F2E';c.shadowBlur=decisive.reduced?0:2+pulse*4;}
-  c.font='500 29px Georgia, "Songti SC", serif';c.fillText(clock,w/2,top+24);c.shadowBlur=0;
+  c.font=`500 ${clock.startsWith('练兵')?(w<340?14:17):29}px Georgia, "Songti SC", serif`;c.fillText(clock,w/2,top+24);c.shadowBlur=0;
   c.textAlign='right';c.font=`400 11px ${displayFont()}`;c.fillStyle=ending?'#FFE09A':'#F0E3C5';c.fillText(ending?'城多者胜':'城数优先',w-12,top+24);
   const total=stats.reduce((n,s)=>n+s.camps,0),barWidth=Math.min(240,w-40),left=(w-barWidth)/2;
   c.fillStyle='#15191F';c.fillRect(left-1,top+42,barWidth+2,7);
