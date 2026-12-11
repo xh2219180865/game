@@ -8,11 +8,11 @@ export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
 export type MapId = 'L01' | 'L02' | 'L03' | 'A01' | 'A02' | 'A03';
 export type LegacyActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint';
-export type ActiveCardId = LegacyActiveCardId | 'barrage' | 'rampart';
+export type ActiveCardId = LegacyActiveCardId | 'barrage' | 'rampart' | 'recall' | 'ambush';
 export type PassiveCardId = 'farming' | 'logistics' | 'fortification';
 export type CardId = ActiveCardId | PassiveCardId;
 export type PassiveLevels = Record<PassiveCardId, number>;
-export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Record<'barrage'|'rampart',number>>;
+export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Record<'barrage'|'rampart'|'recall'|'ambush',number>>;
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
@@ -29,7 +29,7 @@ export interface CampSeed extends Point {
 export interface Camp extends CampSeed {
   /** Only v1.8 camps have an ability. Identity survives capture. */
   ability?: CityAbility;
-  /** Damage remainder: fifths in legacy battles, hundredths with engagementVersion 1. */
+  /** v1.8 damage remainder in ten-thousandths, preserving multiplicative percentage accuracy. */
   defenseCredit?: number;
   rampartUntil?: number;
   credit: Fraction;
@@ -59,13 +59,14 @@ export interface Faction {
   rank: number | null;
   passives: PassiveLevels;
   inventory: ActiveInventory;
-  orders?: { loadout: [ActiveCardId, ActiveCardId]; readyAt: ActiveInventory };
+  orders?: { equipped?: ActiveCardId[]; loadout: [ActiveCardId, ActiveCardId]; readyAt: ActiveInventory };
   nextAiAtMs: number;
   aiLastUpgradeAt?: number;
   lastActionSequence: number;
 }
 
 export interface Army {
+  maneuver?: { homeId:string; returning:boolean; segments:MotionSegment[] };
   /** One queued dispatch after friendly arrival; never a through-moving army. */
   relayTargetId?: string;
   /** Snapshot of the source drum at departure; never free extra soldiers. */
@@ -98,7 +99,11 @@ export interface BattleResult {
 
 export interface BattlePace { version:1; durationMs:180000|240000 }
 
+export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
+export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number }
 export interface Battle {
+  maneuverVersion?:1;
+  ambushes?:RoadAmbush[];
   id: string;
   rulesetId: 'tc-v1';
   ruleRevision: '1.5' | '1.6' | '1.7' | '1.8';
@@ -108,6 +113,8 @@ export interface Battle {
   pace?: BattlePace;
   /** Opt-in combat rules; absence preserves an existing battle exactly. */
   engagementVersion?:1;
+  /** New formal battles only; absent in legacy snapshots. */
+  passiveMilestoneVersion?:1;
   gameMs: number;
   deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';

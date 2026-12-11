@@ -31,7 +31,6 @@ export class BattleParticles {
         this.burst(p.x,p.y,e.atMs+(e.type==='volley'?240:e.ability==='stone'?425:380),e.ability==='fire'?12:6,e.id,false,e.ability==='stone'?'#b4a48a':'#efad57',e.ability==='stone');
         if(e.ability==='fire')this.burst(p.x,p.y-8,e.atMs,3,e.id,true,'#473b32');
       }
-      else if(e.type==='card'&&e.reason==='barrage')this.burst(p.x,p.y,e.atMs+380,16,e.id);
     }
   }
   draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,ox:number,oy:number,k:number,reduced:boolean):void{
@@ -68,10 +67,7 @@ export class DecisiveAtmosphere {
   bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<2200?clock-this.entered:null;}
   draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean):void{
     if(!isDecisive(b))return;
-    c.save();const pulse=reduced?.5:(Math.sin(b.gameMs/700)+1)/2;c.globalAlpha*=.055+pulse*.035;
-    // Four broad strokes with fading nested alpha: constant work, no per-frame gradients.
-    c.strokeStyle='#b75e30';for(let i=0;i<5;i++){c.lineWidth=12;c.strokeRect(i*8-6,i*8-6,w-i*16+12,h-i*16+12);c.globalAlpha*=.7;}
-    c.restore();const age=this.bannerAge(b.gameMs);if(age===null)return;
+    const age=this.bannerAge(b.gameMs);if(age===null)return;
     const fade=reduced?1:Math.min(1,(2200-age)/350),y=top+88-(reduced?0:6*(1-Math.min(1,age/220)));
     c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,31);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,30);
     c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('决战时刻 · 产兵×1.5 · 新出征移速×1.25',w/2,y+15.5);c.restore();

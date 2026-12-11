@@ -1,4 +1,4 @@
-import {ALL_ACTIVE_IDS} from '../src/core/tactics.ts';
+import {SELECTABLE_ACTIVE_IDS} from '../src/core/tactics.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,15 +23,15 @@ async function harness(width:number,height:number){
   const seek=(id:string)=>{v.wheel(-10000);draw();for(let i=0;i<120;i++){if(v.regions.some(r=>r.id===id))return find(id);v.wheel(12);draw();}assert.fail(`unreachable ${id}`);};
   draw();return {s,v,state:v as unknown as ViewState,d,draw,find,tap,seek,snapshot};
 }
-const DISPLAY_IDS=[...ALL_ACTIVE_IDS,...PASSIVE_IDS];
+const DISPLAY_IDS=[...SELECTABLE_ACTIVE_IDS,...PASSIVE_IDS];
 function open(h:Awaited<ReturnType<typeof harness>>,id:CardId){h.seek(`library-${id}`);h.tap(`library-${id}`);h.draw();}
 const rect=({id,x,y,w,h}:Region)=>({id,x,y,w,h});
 function overlap(a:Region,b:Region){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
-for(const [width,height]of SIZES)test(`compact strategy menu ${width}: six active orders occupy two shelves and three passive scrolls remain reachable`,async()=>{
+for(const [width,height]of SIZES)test(`compact strategy menu ${width}: eight active orders occupy three shelves and three passive scrolls remain reachable`,async()=>{
   const h=await harness(width,height);h.s.profile!.unlockedCardIds=['mobilize'];h.s.profile!.activeInventory.mobilize=0;h.draw();
-  const before=h.snapshot(),cards=DISPLAY_IDS.map(id=>{const r=h.seek(`library-${id}`);return {...r,y:r.y+h.state.scroll};}),active=cards.slice(0,6),passive=cards.slice(6);
-  assert.equal(new Set(active.map(r=>r.y)).size,2);assert.equal(new Set(passive.map(r=>r.y)).size,1);assert.ok(passive[0]!.y>active[0]!.y+active[0]!.h);
+  const before=h.snapshot(),cards=DISPLAY_IDS.map(id=>{const r=h.seek(`library-${id}`);return {...r,y:r.y+h.state.scroll};}),active=cards.slice(0,8),passive=cards.slice(8);
+  assert.equal(new Set(active.map(r=>r.y)).size,3);assert.equal(new Set(passive.map(r=>r.y)).size,1);assert.ok(passive[0]!.y>active[0]!.y+active[0]!.h);
   for(const [i,r]of cards.entries()){
     assert.ok(r.w>=44&&r.h>=44&&r.h<=150);assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=60,`${r.id} fits the shelf`);
     for(const other of cards.slice(i+1))assert.ok(!overlap(r,other));
@@ -64,9 +64,9 @@ test('strategy explanation: surface taps never penetrate, old exits cannot close
   h.tap('card-sheet-close');h.draw();const card=h.seek('library-feint');h.v.down(5,card.x+card.w/2,card.y+card.h/2);h.v.cancel();h.v.up(5,card.x+card.w/2,card.y+card.h/2);h.draw();assert.equal(h.state.librarySelection,null);assert.deepEqual(h.snapshot(),before);
 });
 
-for(const [width,height]of SIZES)test(`library compact card ${width}: all nine readable in five lines, scroll cannot clip the title, and closing restores the grid`,async()=>{
+for(const [width,height]of SIZES)test(`library compact card ${width}: all eleven readable in five lines, scroll cannot clip the title, and closing restores the grid`,async()=>{
   const h=await harness(width,height);h.s.profile!.unlockedCardIds=['mobilize'];h.draw();const before=h.snapshot();
-  const grid=h.v.regions.filter(r=>r.id.startsWith('library-')).map(rect);assert.equal(grid.length,9);assert.ok(!h.v.regions.some(r=>r.id.startsWith('library-focus-')||r.id==='library-detail'));
+  const grid=h.v.regions.filter(r=>r.id.startsWith('library-')).map(rect);assert.equal(grid.length,11);assert.ok(!h.v.regions.some(r=>r.id.startsWith('library-focus-')||r.id==='library-detail'));
   for(const id of DISPLAY_IDS){
     open(h,id);const surface=h.find('card-surface'),close=h.find('card-sheet-close');assert.ok(surface.h<height-88&&surface.y>=60&&surface.y+surface.h<=height-28);
     const title=h.d.marks.findLastIndex(t=>t.text===CARDS[id].name),body=h.d.marks.slice(title+2);

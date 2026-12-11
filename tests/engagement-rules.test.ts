@@ -43,12 +43,12 @@ test('two simultaneous conquests stack, floor at current time and survive restor
  const ready=factionOf(restored,'P')!.orders!.readyAt;rewardCapture(restored,factionOf(restored,'P')!);assert.equal(ready.barrage,h.at);assert.equal(ready.supply,h.at);
 });
 function guard():{b:Battle;c:Camp}{const b=fresh(),c=b.camps.find(c=>c.type==='fort')!;assert.ok(c);c.owner='P';c.garrison=40;c.ability='grain';c.nextShotAtMs=null;return {b,c};}
-test('guard armour has exact split-hit accounting, max stacking, physical suppression and neutral/empty boundaries',()=>{
+test('guard armour has exact split-hit accounting, multiplicative stacking, physical suppression and neutral/empty boundaries',()=>{
  const {b,c}=guard();assert.equal(ENGAGEMENT_V1.guardReductionPercent,10);assert.equal(defendedDamage(b,c,10),9);
  assert.equal(Array.from({length:10},()=>defendedDamage(b,c,1)).reduce((a,z)=>a+z,0),9);assert.equal(c.defenseCredit,0);
- c.ability='wood';assert.equal(defendedDamage(b,c,10),8);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),6);
- c.feintUntil=6000;assert.equal(defendedDamage(b,c,10),9,'suppression removes city armour, not guard identity');
- c.owner=null;assert.equal(defendedDamage(b,c,10),10);c.owner='P';c.garrison=0;assert.equal(defendedDamage(b,c,1),1,'an empty fort cannot defeat the last attacker through rounding');assert.equal(defendedDamage(b,c,10,10),9,'same-timestamp reinforcements can defend an initially empty fort');
+ c.ability='wood';assert.equal(defendedDamage(b,c,10),8);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),5);
+ c.feintUntil=6000;assert.equal(defendedDamage(b,c,10),6,'suppression weakens rampart and keeps guard identity');
+ c.owner=null;assert.equal(defendedDamage(b,c,10),10);c.owner='P';c.garrison=0;assert.equal(defendedDamage(b,c,1),1,'an empty fort cannot defeat the last attacker through rounding');assert.equal(defendedDamage(b,c,10,10),7,'same-timestamp reinforcements can defend an initially empty fort');
  c.garrison=20;c.feintUntil=0;c.ability='grain';c.rampartUntil=0;delete b.engagementVersion;assert.equal(defendedDamage(b,c,10),10);
 });
 test('guard remainder survives rampart expiry and is cleared on capture; unknown versions are rejected',()=>{

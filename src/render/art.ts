@@ -117,6 +117,10 @@ export function cardSymbol(ctx:CanvasRenderingContext2D,x:number,y:number,size:n
     artFace(ctx,'#B99458',[[0,-1],[4,3],[4,10],[0,12],[-2,11],[0,7]]);ctx.strokeStyle='#F4DBA0';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(-7,1);ctx.quadraticCurveTo(-10,5,-7,9);ctx.stroke();
     ctx.fillStyle='#BA5338';ctx.beginPath();ctx.moveTo(8,-15);ctx.bezierCurveTo(12,-10,9,-8,13,-4);ctx.bezierCurveTo(18,3,5,6,5,-2);ctx.bezierCurveTo(3,-7,7,-10,8,-15);ctx.fill();ctx.fillStyle='#ECB258';ctx.beginPath();ctx.moveTo(10,-9);ctx.quadraticCurveTo(9,-4,12,-2);ctx.quadraticCurveTo(10,3,8,0);ctx.quadraticCurveTo(6,-3,10,-9);ctx.fill();
     ctx.strokeStyle='#344340';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-9,6);ctx.lineTo(1,6);ctx.stroke();
+  }else if(id==='recall'){const r=16;
+    ctx.beginPath();ctx.arc(0,0,r*.65,.4,Math.PI*1.7);ctx.stroke();ctx.beginPath();ctx.moveTo(r*.2,-r*.8);ctx.lineTo(r*.55,-r*.45);ctx.lineTo(r*.65,-r*.9);ctx.stroke();
+  }else if(id==='ambush'){const r=16;
+    for(let i=-1;i<=1;i++){ctx.beginPath();ctx.moveTo(i*r*.55-r*.2,r*.65);ctx.lineTo(i*r*.55+r*.2,-r*.65);ctx.moveTo(i*r*.55+r*.2,r*.65);ctx.lineTo(i*r*.55-r*.2,-r*.65);ctx.stroke();}
   }else if(id==='barrage'){
     for(const dx of [-9,0,9]){ctx.strokeStyle='#68513A';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(dx-4,-14);ctx.lineTo(dx+3,13);ctx.stroke();ctx.strokeStyle='#D7CBB1';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(dx-6,-10);ctx.lineTo(dx-4,-14);ctx.lineTo(dx,-12);ctx.moveTo(dx-1,8);ctx.lineTo(dx+3,13);ctx.lineTo(dx+5,6);ctx.stroke();}
   }else if(id==='farming'){

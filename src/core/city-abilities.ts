@@ -74,16 +74,13 @@ export function guardReduction(b:Pick<Battle,'engagementVersion'|'ruleRevision'>
 export function defendedDamage(b:Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'>, c:Camp, raw:number, defenders=c.garrison):number {
   if(raw<=0)return 0;
   if(b.ruleRevision!=='1.8'||!c.owner)return raw;
-  if(b.engagementVersion===1){
-    if(defenders<=0)return raw;
-    const ability=c.feintUntil>b.gameMs?0:(c.rampartUntil??0)>b.gameMs?40:abilityOf(b,c)==='wood'?20:0;
-    const reduction=Math.max(guardReduction(b,c),ability);if(!reduction)return raw;
-    const scaled=raw*(100-reduction)+(c.defenseCredit??0);c.defenseCredit=scaled%100;return Math.floor(scaled/100);
-  }
-  if(c.feintUntil>b.gameMs)return raw;
-  const factor=(c.rampartUntil??0)>b.gameMs?3:abilityOf(b,c)==='wood'?4:5;
-  if(factor===5)return raw;
-  const scaled=raw*factor+(c.defenseCredit??0);
-  c.defenseCredit=scaled%5;
-  return Math.floor(scaled/5);
+  if(b.engagementVersion===1&&defenders<=0)return raw;
+  const suppressed=c.feintUntil>b.gameMs;
+  const innate=Math.max(guardReduction(b,c),!suppressed&&abilityOf(b,c)==='wood'?20:0);
+  const rampart=(c.rampartUntil??0)>b.gameMs?(suppressed?25:40):0;
+  const multiplier=Math.max(5000,(100-innate)*(100-rampart));
+  if(multiplier===10000)return raw;
+  const scaled=raw*multiplier+(c.defenseCredit??0);
+  c.defenseCredit=scaled%10000;
+  return Math.floor(scaled/10000);
 }

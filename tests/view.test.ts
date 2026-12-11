@@ -1097,7 +1097,7 @@ test('K27: compact camp details show effective production and capacity while sup
   }
 });
 test('A01: the preparation page discloses computer stock and each enemy camp identifies its computer faction',async()=>{
-  const {s,v,d,point}=await readyCards();s.page='prepare';d.labels.length=0;d.statuses.length=0;v.draw(0);assert.ok(d.labels.join('').includes('电脑 · 六策皆备'));assert.ok(!d.labels.join('').includes('六策独立冷却，不消耗库存'));assert.ok(!v.regions.some(r=>r.id==='prepare-rules'));
+  const {s,v,d,point}=await readyCards();s.page='prepare';d.labels.length=0;d.statuses.length=0;v.draw(0);assert.ok(d.labels.join('').includes('电脑 · 自选六策'));assert.ok(!d.labels.join('').includes('六策独立冷却，不消耗库存'));assert.ok(!v.regions.some(r=>r.id==='prepare-rules'));
   s.page='battle';v.draw(0);const before=JSON.stringify(s.profile);
   for(const [id,label]of [['A01-E1','电脑甲'],['A01-E2','电脑乙'],['A01-E3','电脑丙']] as const){v.down(1,...point(id));v.up(1,...point(id));d.labels.length=0;d.statuses.length=0;renderCampDetailsFixture(v);assert.ok(d.labels.join('').includes(label));v.escape();v.draw(0);v.selected=null;}
   assert.equal(JSON.stringify(s.profile),before);

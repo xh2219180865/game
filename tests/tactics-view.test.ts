@@ -26,8 +26,8 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
   for(const r of v.regions.filter(r=>r.id.startsWith('card-')))assert.ok(r.w>=44&&r.h>=44&&r.x>=0&&r.x+r.w<=width!&&r.y+r.h<=height!-24);
   assert.ok(!labels.includes('就绪'));
   tap('card-rampart');draw();assert.equal(v.card,'rampart');assert.ok(labels.includes('已选'));v.cancel();draw();
-  const city=s.match!.battle.camps.find(c=>c.owner==='P')!;assert.equal(await s.action({kind:'card',cardId:'supply',targetId:city.id}),true);draw();assert.ok(labels.includes('28秒'));assert.ok(!labels.includes('就绪'));
-  tap('card-supply');draw();assert.equal(v.card,null);assert.equal(factionOf(s.match!.battle,'P')!.orders!.readyAt.supply,28000);
+  const city=s.match!.battle.camps.find(c=>c.owner==='P')!;assert.equal(await s.action({kind:'card',cardId:'supply',targetId:city.id}),true);draw();assert.ok(labels.includes('24秒'));assert.ok(!labels.includes('就绪'));
+  tap('card-supply');draw();assert.equal(v.card,null);assert.equal(factionOf(s.match!.battle,'P')!.orders!.readyAt.supply,24000);
 });
 
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open strategy catalogue ${width}: every card and current rule remain reachable without writes`,async()=>{

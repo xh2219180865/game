@@ -35,7 +35,7 @@ test('committed supply floats once, repeated rendering is pure, and restored fee
   const v=new GameView(d.ctx,s);v.viewport={width:375,height:812,top:44,bottom:24};v.draw(0);
   const target=b.camps.find(c=>c.owner==='P')!;
   const r=applyBattleAction(b,{kind:'card',cardId:'supply',targetId:target.id,faction:'P',sequence:1});assert.ok(r.ok);v.events(r.events);v.events(r.events);
-  const before=JSON.stringify(b);d.texts.length=0;v.draw(100);assert.equal(d.texts.filter(t=>t.text==='乡勇 +12').length,1);assert.equal(JSON.stringify(b),before);
+  const before=JSON.stringify(b);d.texts.length=0;v.draw(100);assert.equal(d.texts.filter(t=>t.text==='乡勇 +10').length,1);assert.equal(JSON.stringify(b),before);
   s.profile.settings.reducedMotion=true;v.draw(10000);assert.equal(JSON.stringify(b),before);
-  s.restorationVersion++;d.texts.length=0;v.draw(10001);assert.ok(!d.texts.some(t=>t.text==='乡勇 +12'));
+  s.restorationVersion++;d.texts.length=0;v.draw(10001);assert.ok(!d.texts.some(t=>t.text==='乡勇 +10'));
 });

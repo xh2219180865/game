@@ -1,7 +1,7 @@
 import { weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { orderReady } from '../core/tactics.ts';
 import { battleStats, factionOf } from '../core/battle.ts';
-import { CAMP_CONFIG, CAMP_RADIUS, campCapacity, movementSpeed } from '../core/config.ts';
+import { CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed } from '../core/config.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
 import { armyPosition, distance, travelTime } from '../core/geometry.ts';
@@ -65,6 +65,7 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     volleyDamage:source.type==='archery'?Math.floor(sent*3/10):null};
 }
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
+  if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'请选择己方在途部队':'请选择道路中段'};
   const actor=factionOf(b,'P')!,room=campCapacity(target,actor)-target.garrison;
   if(b.status!=='running'||actor.eliminated)return {valid:false,message:'当前不能施策'};
   if(!orderReady(b,actor,id))return {valid:false,message:'策略不可用，不消耗'};
@@ -72,17 +73,17 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
     if(b.ruleRevision!=='1.8')return {valid:false,message:'本局不支持此策略'};
     const support=b.camps.some(c=>c.owner==='P'&&c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id));
     if(target.owner&&target.owner!=='P'&&support&&target.garrison===0&&!b.armies.some(a=>a.faction!=='P'&&a.remainingCount>0&&distance(armyPosition(a,b.gameMs),target)<=38))return {valid:false,message:'此处没有可打击的敌军'};
-    return target.owner&&target.owner!=='P'&&support?{valid:true,message:'箭雨 · 敌营最多 −6，附近三队各 −2'}:{valid:false,message:'选择有相邻己城接应的敌营'};
+    return target.owner&&target.owner!=='P'&&support?{valid:true,message:'箭雨 · 敌营最多 −6，附近三队各 −3（穿透）'}:{valid:false,message:'选择有相邻己城接应的敌营'};
   }
   if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:'坚壁 6 秒 · 本城驻军减伤 40%'}:{valid:false,message:'选择未受火袭、未在坚壁中的己城'};
   if(id==='feint')return target.owner&&target.owner!=='P'
     ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?6:4)).toFixed(1)} 秒${b.ruleRevision==='1.8'?'，同时压制城池能力':target.type==='fort'?'，同时停射':''}`}
     :{valid:false,message:'请选择敌方营地，不消耗'};
   if(target.owner!=='P')return {valid:false,message:'请选择己方营地，不消耗'};
-  if(room<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
-  if(id==='supply'){const added=Math.min((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?12:6,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
+  if((id==='mobilize'&&b.ruleRevision==='1.8'?mobilizeCapacity(campCapacity(target,actor))-target.garrison:room)<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
+  if(id==='supply'){const added=Math.min(b.ruleRevision==='1.8'?10:b.ruleRevision==='1.7'?12:6,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
   if(target.feintUntil>b.gameMs)return {valid:false,message:'停产中不能征兵，不消耗'};
-  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+6).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?18:8)).toFixed(1)}`};
+  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+6).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+(b.ruleRevision==='1.8'?24:b.ruleRevision==='1.7'?18:8)).toFixed(1)}`};
 }
 export function isMarching(b:Battle,a:Army):boolean {
   const source=b.camps.find(c=>c.id===a.sourceId),f=factionOf(b,a.faction);

@@ -83,15 +83,19 @@ function grayCamp(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,tie
 
 /** Close military subjects share the battlefield's camps, troops and material palette. */
 export function drawStrategyIllustration(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:CardId,muted=false):void{
-  if(![x,y,w,h,x+w,y+h].every(Number.isFinite)||w<=0||h<=0||!['mobilize','march','supply','feint','barrage','rampart','farming','logistics','fortification'].includes(id))return;
+  if(![x,y,w,h,x+w,y+h].every(Number.isFinite)||w<=0||h<=0||!['mobilize','march','supply','feint','barrage','rampart','recall','ambush','farming','logistics','fortification'].includes(id))return;
   const field=h<=48&&w/h>1.4,k=Math.min(w*(field?.7:.94)/48,h*.94/40),p=muted?GRAY:COLOR;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.translate(x+w*(field?.36:.5),y+h*.5);ctx.scale(k,k);ctx.setLineDash([]);
   // All seven full-colour subjects share the homepage's painted materials; names and stock remain live text.
-  if(id!=='barrage'&&id!=='rampart'&&!muted&&drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain')){ctx.restore();return;}
+  if(id!=='recall'&&id!=='ambush'&&id!=='barrage'&&id!=='rampart'&&!muted&&drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain')){ctx.restore();return;}
   ctx.lineCap='round';ctx.lineJoin='round';ctx.fillStyle=muted?'#77777725':'#82796925';ctx.beginPath();ctx.ellipse(0,14,21,4,0,0,Math.PI*2);ctx.fill();
   const troop=(x:number,y:number,s:number,cavalry=false,walking=false)=>muted?grayTroop(ctx,x,y,s,cavalry,walking):soldier(ctx,x,y,cavalry?'cavalry':'infantry','P',s,0,0,1,walking?2:0);
   const camp=(x:number,y:number,s:number,tier:number)=>muted?grayCamp(ctx,x,y,s,tier):building(ctx,x,y,s,'barracks',tier,id==='feint'?'E1':'P');
-  if(id==='barrage'){
+  if(id==='recall'){
+    camp(-8,5,16,1);troop(13,6,.7);ctx.strokeStyle=p.light;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(15,-10);ctx.quadraticCurveTo(-10,-24,-13,-3);ctx.lineTo(-18,-9);ctx.moveTo(-13,-3);ctx.lineTo(-6,-7);ctx.stroke();
+  }else if(id==='ambush'){
+    ctx.strokeStyle=p.mid;ctx.lineWidth=3;for(let i=0;i<5;i++){const xx=-18+i*9;ctx.beginPath();ctx.moveTo(xx-3,12);ctx.lineTo(xx+3,-9);ctx.moveTo(xx+4,12);ctx.lineTo(xx-3,-9);ctx.stroke();}ctx.beginPath();ctx.moveTo(-22,0);ctx.lineTo(23,0);ctx.stroke();
+  }else if(id==='barrage'){
     camp(6,7,14,2);ctx.strokeStyle=p.mid;ctx.lineWidth=1.6;
     for(let i=0;i<5;i++){const xx=-18+i*7,yy=-15+(i%2)*5;ctx.beginPath();ctx.moveTo(xx,yy);ctx.lineTo(xx+8,yy+15);ctx.moveTo(xx+8,yy+15);ctx.lineTo(xx+3,yy+12);ctx.moveTo(xx+8,yy+15);ctx.lineTo(xx+8,yy+9);ctx.stroke();}
   }else if(id==='rampart'){

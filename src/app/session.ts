@@ -5,7 +5,7 @@ import {newBattleReview,observeReview} from '../core/battle-review.ts';
 import {bonusAvailable,syncCosmetics,type TitleId,type SkinId} from '../core/cosmetics.ts';
 import type {AdService,AdPlacement} from '../platform/ads.ts';
 import { AI_CONFIG, type AiDifficulty } from '../core/ai-config.ts';
-import { DEFAULT_LOADOUT, validLoadout } from '../core/tactics.ts';
+import { strategyLoadoutOf, validStrategyLoadout, DEFAULT_LOADOUT, validLoadout } from '../core/tactics.ts';
 import type { ActiveCardId } from '../core/types.ts';
 import { generateTopology, PRESET_SEEDS, TEMPLATE_MAPS } from '../core/topology.ts';
 import { advanceSimulation } from '../core/ai.ts';
@@ -109,6 +109,11 @@ export class GameSession {
   }
   rerollMap():void{if(this.busy||this.match)return;const previous=this.nextTopology.seed;this.challenge=null;this.mapMode='random';this.mapSeed=(previous+0x9e3779b9)>>>0;}
   async startFormal():Promise<boolean>{if(this.busy)return false;const topology=this.nextTopology,code=this.challenge?encodeCampaign(this.challenge):undefined;const ok=await this.start(TEMPLATE_MAPS[topology.template],false,topology,undefined,true,code);if(ok){this.mapSeed=null;this.challenge=null;}return ok;}
+  get strategyLoadout():ActiveCardId[]{return strategyLoadoutOf(this.profile??{});}
+  async selectStrategies(ids:ActiveCardId[]):Promise<boolean>{
+    if(!validStrategyLoadout(ids)||this.match||this.busy)return false;
+    return this.transaction(p=>{if(p.activeMatch)throw new ActionRejected('对局已开始');p.strategyLoadout=[...ids];});
+  }
   get loadout():[ActiveCardId,ActiveCardId]{return [...(this.profile?.tacticLoadout??DEFAULT_LOADOUT)];}
   async selectLoadout(loadout:[ActiveCardId,ActiveCardId]):Promise<boolean>{
     if(!validLoadout(loadout)||this.match||this.busy)return false;
@@ -225,8 +230,8 @@ export class GameSession {
     const ok=await this.transaction(d=>{
       if(d.activeMatch)throw new ActionRejected('已有对局，请先继续或放弃');
       const id=`${d.generation}:${d.nextMatchSequence++}`,now=d.maxObservedTime;
-      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,...(openStrategies?{ruleRevision:'1.8' as const,...(!campaign||campaign.engagementVersion?{engagementVersion:1 as const}:{}),ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},pace:{version:1 as const,durationMs:this.matchDuration}}:loadout?{ruleRevision:'1.7' as const,loadout}:{})}),
-        modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,meritPolicy:'tiered-v1',realStartedAt:now,startWeekId:d.weekId};
+      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,...(openStrategies?{ruleRevision:'1.8' as const,strategyLoadout:strategyLoadoutOf(d),passiveMilestoneVersion:1 as const,...(!campaign||campaign.engagementVersion?{engagementVersion:1 as const}:{}),ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},pace:{version:1 as const,durationMs:this.matchDuration}}:loadout?{ruleRevision:'1.7' as const,loadout}:{})}),
+        modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,meritPolicy:'tiered-v2',realStartedAt:now,startWeekId:d.weekId};
       if(openStrategies)d.activeMatch.review=newBattleReview(d.activeMatch.battle);
       if(challengeCode)d.activeMatch.challengeCode=challengeCode;
     });

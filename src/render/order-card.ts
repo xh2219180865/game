@@ -29,7 +29,7 @@ export function drawOrderMount(ctx:CanvasRenderingContext2D,x:number,y:number,w:
  * The caller owns text, inventory and input; the upper silk strip and lower-right corner are kept for them.
  */
 export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,clock=0,reduced=true):void{
-  if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint','barrage','rampart'].includes(id))return;
+  if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint','barrage','rampart','recall','ambush'].includes(id))return;
   const top=y+(pressed&&!reduced?2:0),titleHeight=22;
   ctx.save();
   if(pressed&&!reduced){ctx.translate(x+w/2,y+h/2);ctx.scale(.975,.975);ctx.translate(-x-w/2,-y-h/2);}

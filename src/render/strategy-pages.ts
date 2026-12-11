@@ -9,17 +9,19 @@ import {fraction} from '../core/fraction.ts';
 import {CARDS} from '../core/progress.ts';
 import type {CardId,ActiveCardId} from '../core/types.ts';
 
-export const STRATEGY_CAPTIONS:Record<CardId,string>={barrage:'箭落敌阵，截断援势',rampart:'立木固守，护住城中兵',mobilize:'鸣鼓聚兵，短时加速增募',march:'疾行赴战，抢先抵达',supply:'召集乡勇，立即补充驻军',feint:'焚其粮秣，断其援势',farming:'积谷备战，持续增产',logistics:'兵行贵速，疾赴战场',fortification:'增筑营垒，扩充驻军'};
+export const STRATEGY_CAPTIONS:Record<CardId,string>={recall:'鸣金止战，回师守城',ambush:'伏兵据道，迟滞敌军',barrage:'箭落敌阵，截断援势',rampart:'立木固守，护住城中兵',mobilize:'鸣鼓聚兵，短时加速增募',march:'疾行赴战，抢先抵达',supply:'召集乡勇，立即补充驻军',feint:'焚其粮秣，断其援势',farming:'积谷备战，持续增产',logistics:'兵行贵速，疾赴战场',fortification:'增筑营垒，扩充驻军'};
 export const STRATEGY_DETAILS:Record<CardId,{target:string;stats:string[];note:string;sceneLabel:string}>={
- barrage:{target:'军令 · 须有邻城接应',stats:['守军伤害','最多 6','附近敌军','三队各 2'],note:'守备／木垒可减伤，仍须夺城',sceneLabel:'邻城齐射'},
- rampart:{target:'军令 · 己城',stats:['驻军减伤','40%','持续','6 秒'],note:'与守备／木垒取强者，木障受火袭压制',sceneLabel:'列木固守'},
- mobilize:{target:'军令 · 己城',stats:['持续增募','6 秒','额外额度','最多 18'],note:'每秒增募 3 兵',sceneLabel:'鸣鼓聚兵'},
- march:{target:'军令 · 下次出征',stats:['本队速度','最高×1.6','作用范围','本次出征'],note:'移速上限 48，不增伤害',sceneLabel:'倍道兼行'},
- supply:{target:'军令 · 己城',stats:['立即补兵','最多 12 兵','容量示例','48 → 50'],note:'满营不可施策',sceneLabel:'乡勇入营 · 此例补 2 兵'},
+ recall:{target:'军令 · 己方在途部队',stats:['原路返回','原速','冷却','24 秒'],note:'出发城失守或已在返程时不可用',sceneLabel:'鸣金回师'},
+ ambush:{target:'军令 · 连接道路中段',stats:['敌军减速','45%','持续','8 秒'],note:'己军无影响；重复施放延长持续时间',sceneLabel:'据道设伏'},
+ barrage:{target:'军令 · 须有邻城接应',stats:['守军伤害','最多 6','附近敌军','三队各 3'],note:'穿透减伤，合计最多 15 兵',sceneLabel:'邻城齐射'},
+ rampart:{target:'军令 · 己城',stats:['驻军减伤','40%','持续','6 秒'],note:'乘算减伤最多 50%，火袭下木障为 25%',sceneLabel:'列木固守'},
+ mobilize:{target:'军令 · 己城',stats:['持续增募','6 秒','额外额度','最多 24'],note:'每秒增募 4 兵，可达容量 120%',sceneLabel:'鸣鼓聚兵'},
+ march:{target:'军令 · 下次出征',stats:['本队速度','最高×1.6','作用范围','本次出征'],note:'临时移速上限 64，不增伤害',sceneLabel:'倍道兼行'},
+ supply:{target:'军令 · 己城',stats:['立即补兵','最多 10 兵','容量示例','48 → 50'],note:'满营不可施策',sceneLabel:'乡勇入营 · 此例补 2 兵'},
  feint:{target:'军令 · 敌城',stats:['停产','6 秒','城池能力','同时压制'],note:'断其兵源，不伤现有守军',sceneLabel:'焚粮断援'},
- farming:{target:'兵法 · 己方诸城',stats:['首张产速','+4%','生效方式','每局自动'],note:'本周新战生效，叠加收益递减',sceneLabel:'首卷示例 · 屯田养兵'},
- logistics:{target:'兵法 · 新出征部队',stats:['首张速度','+3%','生效方式','每局自动'],note:'不改变已在途部队，仍受速度上限',sceneLabel:'首卷示例 · 兵贵神速'},
- fortification:{target:'兵法 · 己方诸城',stats:['首张容量','+4%','一级示例','50 → 52'],note:'不补兵、不减伤；容量向下取整',sceneLabel:'首卷示例 · 扩营不增兵'},
+ farming:{target:'兵法 · 己方诸城',stats:['首张产速','+4%','生效方式','每局自动'],note:'满 3 层额外效果：夺城补 2 兵',sceneLabel:'首卷示例 · 屯田养兵'},
+ logistics:{target:'兵法 · 新出征部队',stats:['首张速度','+3%','生效方式','每局自动'],note:'满 3 层额外效果：基础上限 52',sceneLabel:'首卷示例 · 兵贵神速'},
+ fortification:{target:'兵法 · 己方诸城',stats:['首张容量','+4%','一级示例','50 → 52'],note:'不补兵、不减伤；满 3 层额外效果：门槛 −3',sceneLabel:'首卷示例 · 扩营不增兵'},
 };
 
 /** Shared painted cards and read-only effect scenes. No DOM, storage or live battle mutations. */

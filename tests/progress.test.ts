@@ -102,3 +102,21 @@ test('tiered merit: 60-second boundary, no-dispatch, ties, forfeits, legacy poli
   for(const kind of ['forfeit','technical_void'] as const){const p=unlocked(),id=ended(p,'A01',2);p.activeMatch!.meritPolicy='tiered-v1';p.activeMatch!.battle.result=null;p.activeMatch!.battle.gameMs=240000;assert.equal(settleMatch(p,id,NOW,kind,()=>0).rankDeltaApplied,0);}
   for(const rank of [1,2,3]){const p=unlocked(),id=ended(p,'A01',rank,true,false);p.activeMatch!.meritPolicy='tiered-v1';p.activeMatch!.battle.result!.atMs=240000;assert.equal(settleMatch(p,id,NOW,'natural',()=>0).rankDeltaApplied,rank===1?0:rank===2?15:5);assert.equal(p.choice,null);}
 });
+
+test('new tied-first rewards require dispatch and 60 seconds; choices are passive, fixed and claimed once',()=>{
+ for(const elapsed of [59999,60000,240000])for(const dispatched of [false,true])for(const unlockedCount of [1,3]){
+  const p=unlocked();if(unlockedCount===3){p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];}
+  const id=ended(p,'A01',1,dispatched,false);p.activeMatch!.meritPolicy='tiered-v2';p.activeMatch!.battle.result!.atMs=elapsed;
+  const r=settleMatch(p,id,NOW,'natural',()=>0),eligible=dispatched&&elapsed>=60000;
+  assert.equal(r.rankDeltaApplied,eligible?20:0);assert.equal(p.qualifiedArenaWins,0);assert.equal(r.qualified,false);
+  assert.equal(r.fixedChoices.length,eligible?Math.min(2,unlockedCount):0);assert.ok(r.fixedChoices.every(id=>['farming','logistics','fortification'].includes(id)));
+  const saved=JSON.stringify(p);assert.equal(settleMatch(p,id,NOW,'natural',()=>.9),r);assert.equal(JSON.stringify(p),saved);
+  if(eligible){const restored=JSON.parse(saved);assert.ok(claimChoice(restored,p.choice!.choiceId,'farming',NOW));assert.equal(claimChoice(restored,p.choice!.choiceId,'farming',NOW),false);assert.equal(restored.passiveLevels.farming,1);}
+ }
+});
+test('new second-place merit remains separate from choice rewards, including ties',()=>{
+ for(const independent of [false,true])for(const elapsed of [59999,60000]){
+  const p=unlocked(),id=ended(p,'A01',2,true,independent);p.activeMatch!.meritPolicy='tiered-v2';p.activeMatch!.battle.result!.atMs=elapsed;
+  assert.equal(settleMatch(p,id,NOW,'natural',()=>0).rankDeltaApplied,elapsed>=60000?15:0);assert.equal(p.choice,null);assert.equal(p.qualifiedArenaWins,0);
+ }
+});

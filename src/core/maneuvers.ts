@@ -1,0 +1,73 @@
+import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
+import { armyPosition, distance } from './geometry.ts';
+import { battleMap } from './maps.ts';
+import { CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
+
+export function roadId(a:string,b:string):string{return [a,b].sort().join('|');}
+export function roadEndpoints(b:Battle,id:string):readonly [string,string]|undefined{return battleMap(b).roads.find(([a,z])=>roadId(a,z)===id);}
+export function ambushRadius(length:number):number{return Math.min(24,Math.max(0,(length-2*CAMP_RADIUS)/4));}
+export function recallReason(b:Battle,id:string,faction:FactionId):string|null{
+ const a=b.armies.find(a=>a.id===id);
+ if(!a||a.faction!==faction||a.remainingCount<=0||a.arrivalAtMs<=b.gameMs)return '请选择正在行军的己方部队';
+ if(a.maneuver?.returning)return '该部队已经在返程';
+ if(b.camps.find(c=>c.id===a.sourceId)?.owner!==faction)return '出发城已失守，无法收兵';
+ return null;
+}
+/** Plan immutable, integer-time legs at road entry/exit and expiry boundaries. Replanned only on orders. */
+export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
+ const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;
+ const finish=length-CAMP_RADIUS,mid=length/2,r=ambushRadius(length),lo=mid-r,hi=mid+r;
+ let pos=Math.max(CAMP_RADIUS,Math.min(finish,(start.x-a.from.x)*ux+(start.y-a.from.y)*uy)),clock=b.gameMs;
+ const segments:MotionSegment[]=[],zones=(b.ambushes??[]).filter(z=>z.roadId===roadId(a.sourceId,a.targetId)&&z.faction!==a.faction&&z.untilMs>clock);
+ const at=(v:number):Point=>({x:a.from.x+ux*v,y:a.from.y+uy*v});
+ while(pos<finish-1e-9){
+   const active=zones.some(z=>z.untilMs>clock),slowed=active&&pos>=lo-1e-9&&pos<hi-1e-9,speed=a.speed*(slowed?.55:1);
+   const edge=active&&pos<lo-1e-9?lo:active&&pos<hi-1e-9?hi:finish;
+   const expiry=zones.reduce((n,z)=>z.untilMs>clock?Math.min(n,z.untilMs):n,Infinity);
+   const travel=Math.max(1,Math.ceil((edge-pos)*1000/speed-1e-9)),end=Math.min(clock+travel,expiry);
+   const next=end===clock+travel?edge:Math.min(edge,pos+(end-clock)*speed/1000);
+   segments.push({atMs:clock,untilMs:end,from:at(pos),to:at(next)});clock=end;pos=next;
+ }
+ if(!segments.length){segments.push({atMs:clock,untilMs:clock+1,from:{...start},to:at(finish)});clock++;}
+ a.maneuver={homeId:a.maneuver?.homeId??a.sourceId,returning,segments};a.arrivalAtMs=clock;
+ if(returning){a.volleyState=null;a.volleyCheckAtMs=null;a.volleySkipReason=null;delete a.relayTargetId;}
+ else if(a.volleyState==='pending'){
+   const threshold=length-VOLLEY_RANGE;
+   let due=clock;
+   for(const leg of segments){const x=(leg.from.x-a.from.x)*ux+(leg.from.y-a.from.y)*uy,y=(leg.to.x-a.from.x)*ux+(leg.to.y-a.from.y)*uy;
+     if(y>=threshold){due=x>=threshold?leg.atMs:leg.atMs+Math.ceil((threshold-x)/(y-x)*(leg.untilMs-leg.atMs));break;}}
+   a.volleyCheckAtMs=Math.max(b.gameMs+1,a.departedAtMs+VOLLEY_PREPARATION_MS,due);
+ }
+}
+export function recallArmy(b:Battle,a:Army):void{
+ const p=armyPosition(a,b.gameMs),home=a.sourceId;a.sourceId=a.targetId;a.targetId=home;
+ const from=a.from;a.from=a.to;a.to=from;
+ a.maneuver={homeId:home,returning:true,segments:[]};planMovement(b,a,p,true);
+}
+export function placeAmbush(b:Battle,id:string,faction:FactionId):void{
+ const zones=b.ambushes??(b.ambushes=[]);const old=zones.find(z=>z.roadId===id&&z.faction===faction);
+ if(old)old.untilMs=Math.max(b.gameMs,old.untilMs)+8000;else zones.push({roadId:id,faction,untilMs:b.gameMs+8000});
+ for(const a of b.armies)if(a.faction!==faction&&roadId(a.sourceId,a.targetId)===id)planMovement(b,a,armyPosition(a,b.gameMs),!!a.maneuver?.returning);
+}
+/** Save validation stays in core with the movement rules; old snapshots may not carry these fields. */
+export function validManeuverState(b:Battle):boolean{
+ if(b.maneuverVersion===undefined)return b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined)&&b.factions.every(f=>f.orders?.equipped===undefined);
+ if(b.maneuverVersion!==1||b.ruleRevision!=='1.8'||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
+ if(b.ambushes.length>battleMap(b).roads.length*b.factions.length)return false;
+ const keys=new Set<string>();for(const z of b.ambushes){if(!z||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
+ for(const a of b.armies){const m=a.maneuver;if(!m)continue;
+   if(!m||typeof m.returning!=='boolean'||!b.camps.some(c=>c.id===m.homeId)||m.homeId!==(m.returning?a.targetId:a.sourceId)||!Array.isArray(m.segments)||!m.segments.length||m.segments.length>20)return false;
+   const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;
+   let last:MotionSegment|undefined;for(const s of m.segments){if(!s||!Number.isSafeInteger(s.atMs)||!Number.isSafeInteger(s.untilMs)||s.atMs<0||s.untilMs<=s.atMs||!s.from||!s.to||![s.from.x,s.from.y,s.to.x,s.to.y].every(Number.isFinite))return false;
+     const x=(s.from.x-a.from.x)*ux+(s.from.y-a.from.y)*uy,y=(s.to.x-a.from.x)*ux+(s.to.y-a.from.y)*uy;
+     if(x<CAMP_RADIUS-1e-6||y>length-CAMP_RADIUS+1e-6||y<x||Math.abs((s.from.x-a.from.x)*uy-(s.from.y-a.from.y)*ux)>1e-6||Math.abs((s.to.x-a.from.x)*uy-(s.to.y-a.from.y)*ux)>1e-6)return false;
+     if(last&&(last.untilMs!==s.atMs||distance(last.to,s.from)>1e-6))return false;last=s;
+   }
+   const first=m.segments[0]!;
+   const expected:Army={...a,maneuver:{...m,segments:[]}};planMovement({...b,gameMs:first.atMs},expected,first.from,m.returning);
+   const planned=expected.maneuver!.segments;
+   if(planned.length!==m.segments.length||planned.some((s,i)=>{const v=m.segments[i]!;return s.atMs!==v.atMs||s.untilMs!==v.untilMs||distance(s.from,v.from)>1e-6||distance(s.to,v.to)>1e-6;})||expected.arrivalAtMs!==a.arrivalAtMs||a.volleyState==='pending'&&expected.volleyCheckAtMs!==a.volleyCheckAtMs)return false;
+   if(m.segments[0]!.atMs<a.departedAtMs||m.segments[0]!.atMs>b.gameMs||last!.untilMs!==a.arrivalAtMs||distance(last!.to,a.to)<CAMP_RADIUS-1e-6||Math.abs(distance(last!.to,a.to)-CAMP_RADIUS)>1e-6)return false;
+ }
+ return true;
+}

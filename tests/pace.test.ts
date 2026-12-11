@@ -27,23 +27,23 @@ test('event integration splits exactly at the phase boundary, invalidates cached
 test('only natural production accelerates: mobilize budget, capacity and fire suppression remain authoritative',()=>{
   const b=quiet(fixture(),135000),c=b.camps[0]!,p=factionOf(b,'P')!;c.garrison=0;
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'mobilize',targetId:c.id,faction:'P',sequence:1}).ok);advanceBattle(b,141000);
-  assert.equal(c.garrison,28);assert.deepEqual(c.credit,fraction(53,100));assert.deepEqual(c.bonusBudget,ZERO);
+  assert.equal(c.garrison,34);assert.deepEqual(c.credit,fraction(53,100));assert.deepEqual(c.bonusBudget,ZERO);
   c.garrison=49;c.credit=ZERO;advanceBattle(b,142000);assert.equal(c.garrison,50);assert.deepEqual(c.credit,ZERO);
   c.garrison=0;c.feintUntil=144000;assert.equal(asNumber(productionRate(b,c,p,143000)),0);advanceBattle(b,144000);assert.equal(c.garrison,0);advanceBattle(b,145000);assert.equal(c.garrison,1);
   const neutral=b.camps.find(c=>c.owner===null)!;assert.equal(asNumber(productionRate(b,neutral,undefined,b.gameMs)),0);
 });
-test('departure snapshots new speed; phase entry never reschedules existing troops, cap stays 48',()=>{
+test('departure snapshots new speed; phase entry never reschedules existing troops, normal cap stays 48 and march cap becomes 64',()=>{
   const b=quiet(fixture(),134999),source=b.camps[0]!,target=b.camps.find(c=>c.id==='A01-N4')!,p=factionOf(b,'P')!;source.garrison=40;
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id}).ok);const first=structuredClone(b.armies[0]!);assert.equal(first.speed,24);
   advanceBattle(b,135000);assert.deepEqual(b.armies[0],first);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:source.id,targetId:target.id}).ok);assert.equal(b.armies[1]!.speed,30);
-  assert.ok(applyBattleAction(b,{kind:'dispatch',march:true,faction:'P',sequence:3,sourceId:source.id,targetId:target.id}).ok);assert.equal(b.armies[2]!.speed,48);
-  assert.ok(Math.abs(movementSpeed(b,{...source,type:'relay'},p)-42)<1e-10);p.passives.logistics=100000;assert.equal(movementSpeed(b,{...source,type:'relay'},p,true),48);validateBattle(b);
+  assert.ok(applyBattleAction(b,{kind:'dispatch',march:true,faction:'P',sequence:3,sourceId:source.id,targetId:target.id}).ok);assert.ok(Math.abs(b.armies[2]!.speed-48)<1e-10);
+  assert.ok(Math.abs(movementSpeed(b,{...source,type:'relay'},p)-42)<1e-10);p.passives.logistics=100000;assert.equal(movementSpeed(b,{...source,type:'relay'},p,true),64);validateBattle(b);
 });
-test('six strategy cooldowns are not multiplied, and repeated terminal ticks neither produce nor dispatch',()=>{
+test('eight strategy cooldowns are not multiplied, and repeated terminal ticks neither produce nor dispatch',()=>{
   const b=quiet(fixture(),135000),p=factionOf(b,'P')!,c=b.camps[0]!;c.garrison=1;
-  assert.deepEqual(Object.values(TACTICS).map(t=>t.cooldown),[32000,26000,36000,28000,22000,30000]);
-  assert.ok(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:1}).ok);assert.equal(p.orders!.readyAt.supply,163000);b.gameMs=162999;assert.equal(orderReady(b,p,'supply'),false);b.gameMs=163000;assert.equal(orderReady(b,p,'supply'),true);
+  assert.deepEqual(Object.values(TACTICS).map(t=>t.cooldown),[24000,30000,28000,26000,34000,24000,22000,30000]);
+  assert.ok(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:1}).ok);assert.equal(p.orders!.readyAt.supply,159000);b.gameMs=158999;assert.equal(orderReady(b,p,'supply'),false);b.gameMs=159000;assert.equal(orderReady(b,p,'supply'),true);
   advanceBattle(b,180000);assert.equal(b.result!.reason,'deadline');assert.equal(b.result!.atMs,180000);const before=JSON.stringify(b);assert.deepEqual(advanceBattle(b,240000),[]);assert.equal(JSON.stringify(b),before);validateBattle(b);
 });
 test('pause, serialization and partitioned simulation preserve phase timing, results and event stream',()=>{

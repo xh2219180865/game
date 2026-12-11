@@ -37,7 +37,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   for(const id of ['farming','mobilize']){
     seek(`library-${id}`).run();view.draw(400);labels.length=0;view.draw(600);
     const offset=(view as unknown as {scroll:number}).scroll;
-    assert.match(labels.map(l=>l.text).join(''),id==='farming'?/解锁条件.*通关/:/冷却 36 秒/);
+    assert.match(labels.map(l=>l.text).join(''),id==='farming'?/解锁条件.*通关/:/冷却 34 秒/);
     assert.ok(!view.regions.some(r=>r.id.startsWith('library-')),'detail owns the whole scene');
     assert.ok(!labels.some(l=>/持有|累计|当前增益/.test(l.text)));
     find('card-sheet-close').run();view.draw(800);assert.equal((view as unknown as {scroll:number}).scroll,offset);
