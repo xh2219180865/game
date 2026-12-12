@@ -1,3 +1,5 @@
+import { ART_SOURCES } from '../src/render/assets.ts';
+import { loadPaintedFixture } from './painted-fixture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BattleParticles,DecisiveAtmosphere,drawRiverFlow} from '../src/render/battle-atmosphere.ts';
@@ -10,6 +12,11 @@ import {drawCityWeaponHit,drawArrowRain} from '../src/render/city-abilities.ts';
 import {GameSession} from '../src/app/session.ts';
 import {GameView} from '../src/render/game.ts';
 import {freshProfile} from '../src/core/progress.ts';
+import { CrossScreenFeedback } from '../src/render/cross-screen-feedback.ts';
+import { StrategyFeedback } from '../src/render/strategy-feedback.ts';
+import { VFX_LIMITS } from '../src/render/vfx-budget.ts';
+
+await loadPaintedFixture();
 
 test('particle pool is bounded, idempotent, immutable, pause-stable and resettable',()=>{
   const b=createBattle('A01',{id:'pool',ruleRevision:'1.8'}),pool=new BattleParticles(),c=b.camps[0]!;
@@ -17,12 +24,36 @@ test('particle pool is bounded, idempotent, immutable, pause-stable and resettab
   const before=JSON.stringify(b),slots=(pool as unknown as {pool:unknown[]}).pool.slice();
   pool.consume(b,[event],false);assert.equal(pool.active(0),12);pool.consume(b,[event],false);assert.equal(pool.active(0),12);
   for(let id=2;id<100;id++)pool.consume(b,[{...event,id}],false);
-  assert.ok(pool.active(0)<=128);assert.equal(pool.capacity,128);
+  assert.equal(pool.active(0),pool.capacity);assert.equal(pool.capacity,24);
   const d=canvasRecorder();for(let frame=0;frame<100;frame++)pool.draw(d.ctx,b,0,0,1,false);
   assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);assert.equal(pool.active(900),0);
   assert.ok(slots.every((p,i)=>p===(pool as unknown as {pool:unknown[]}).pool[i]));
   pool.reset();assert.equal(pool.active(0),0);pool.consume(b,[event],true);assert.equal(pool.active(0),0);
   pool.consume(b,[{...event,id:2,atMs:100}],false);assert.equal(pool.active(0),0,'future events cannot flash');
+});
+
+test('simultaneous bursts saturate fixed slots without consuming the field allowance',()=>{
+  const b=createBattle('A01',{id:'budget',ruleRevision:'1.8',engagementVersion:1}),target=b.camps[0]!;
+  const impacts=new BattleParticles(),shots=new CrossScreenFeedback(),strategy=new StrategyFeedback();
+  const player=b.factions.find(f=>f.id==='P')!;
+  for(const id of Object.keys(player.orders!.readyAt))player.orders!.readyAt[id]=5000;
+  strategy.observe(b);
+  const before=JSON.stringify(b);
+  for(let i=0;i<240;i++){
+    const base={atMs:0,targetId:target.id,faction:'P' as const};
+    const capture={...base,type:'capture' as const,id:i*3+1,cooldownRefundMs:4000};
+    impacts.consume(b,[capture],false);strategy.consume(b,capture,false);
+    strategy.consume(b,{...base,id:i*3+2,type:'card',reason:'supply',amount:5},false);
+    shots.consume(b,{...base,id:i*3+3,type:'card',reason:'barrage',sourceId:b.camps[1]!.id},false);
+  }
+  const active=()=>{
+    const arrows=(shots as unknown as {shots:{life:number}[]}).shots.filter(p=>p.life>0).length;
+    const sparks=(strategy as unknown as {pool:{active:boolean}[]}).pool.filter(p=>p.active).length;
+    return [impacts.active(b.gameMs),arrows,sparks];
+  };
+  assert.deepEqual(active(),[VFX_LIMITS.impacts,VFX_LIMITS.projectiles,VFX_LIMITS.strategy]);
+  assert.ok(active().reduce((sum,n)=>sum+n,VFX_LIMITS.field)<=100);assert.equal(JSON.stringify(b),before);
+  impacts.reset();shots.reset();strategy.reset();assert.deepEqual(active(),[0,0,0]);
 });
 for(const durationMs of [180000,240000] as const)test(`decisive ${durationMs}: crossing shows one 2.2s banner, restore is silent`,()=>{
   const b=createBattle('A01',{id:'phase',ruleRevision:'1.8',pace:{version:1,durationMs}}),phase=new DecisiveAtmosphere(),at=durationMs*.75;
@@ -104,15 +135,19 @@ test('late delivery uses event timestamp and hostile arrival alone emits contact
   pool.reset();assert.equal(pool.active(600),0);
 });
 
-test('hostile contact brightens only the building for 130 game ms; quiet and friendly frames do not flash',()=>{
+test('hostile contact brightens only the building for 150 game ms; quiet and friendly frames do not flash',()=>{
   for(const reduced of [false,true])for(const reason of ['enemy','friendly']){
     const s=new GameSession({storage:{async read(){return null;},async write(){throw Error('no writes');},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
     const p=freshProfile(0,'flash'),b=createBattle('A01',{id:'flash',ruleRevision:'1.8'});p.settings.reducedMotion=reduced;
     p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
     const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);
     v.events([{id:1,type:'arrival',atMs:0,targetId:b.camps[0]!.id,reason,defenderLoss:0}]);
-    let flashes=0;const fill=d.ctx.fill;d.ctx.fill=(...args:any[])=>{if(d.ctx.globalCompositeOperation==='screen')flashes++;(fill as any)(...args);};
-    for(const age of [0,129,130]){flashes=0;b.gameMs=age;const before=JSON.stringify(b);v.draw(age);assert.equal(flashes>0,!reduced&&reason==='enemy'&&age<130);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);}
+    let flashes=0;const draw=d.ctx.drawImage;
+    d.ctx.drawImage=(img,...args:number[])=>{
+      if(d.ctx.globalCompositeOperation==='screen'){assert.equal((img as HTMLImageElement).src,ART_SOURCES.battlefield);flashes++;}
+      Reflect.apply(draw,d.ctx,[img,...args]);
+    };
+    for(const age of [0,149,150]){flashes=0;b.gameMs=age;const before=JSON.stringify(b);v.draw(age);assert.equal(flashes>0,!reduced&&reason==='enemy'&&age<150);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);}
   }
 });
 

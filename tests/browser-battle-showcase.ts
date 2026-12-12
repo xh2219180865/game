@@ -41,7 +41,7 @@ async function show(scene:string){
     else if(scene==='muster')await session.action({kind:'card',cardId:'mobilize',targetId:'A01-P1'});
     else if(scene==='supply')await session.action({kind:'card',cardId:'supply',targetId:'A01-P1'});
     else if(scene!=='reset')await session.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4',march:scene==='march'});
-    label.textContent=({fire:'粮仓火袭',muster:'营门征兵',supply:'乡勇入营',march:'兼行急进',clash:'攻城受阻',capture:'行军与夺城',reset:'自由试玩'} as Record<string,string>)[scene]??'自由试玩';
+    label.textContent=({fire:'火烧连营',muster:'营门征兵',supply:'奇兵驰援',march:'急行强袭',clash:'攻城受阻',capture:'行军与夺城',reset:'自由试玩'} as Record<string,string>)[scene]??'自由试玩';
     view.draw(performance.now());
   }finally{working=false;last=performance.now();}
 }

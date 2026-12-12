@@ -1,7 +1,8 @@
 /** Scene-only motion: mountain mist, two braziers and three leaves, beneath all home controls. */
 export function drawHomeAtmosphere(ctx:CanvasRenderingContext2D,w:number,h:number,time:number,reduced:boolean):void{
   if(![w,h,time].every(Number.isFinite)||w<=0||h<=0)return;
-  const t=reduced?0:Math.max(0,time),scale=Math.max(w/853,h/1844),ox=(w-853*scale)/2,oy=(h-1844*scale)/2;
+  // Match the centred cover crop of warfront-home.jpg.
+  const t=reduced?0:Math.max(0,time),scale=Math.max(w/700,h/1400),ox=(w-700*scale)/2,oy=(h-1400*scale)/2;
   const haze=(x:number,y:number,rx:number,ry:number,color:string,opacity:number)=>{
     ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);
     const light=ctx.createRadialGradient(0,0,.12,0,0,1);light.addColorStop(0,color);light.addColorStop(.45,color);light.addColorStop(1,'#FFFFFF00');
@@ -14,10 +15,10 @@ export function drawHomeAtmosphere(ctx:CanvasRenderingContext2D,w:number,h:numbe
     haze(x*w+drift,y*h,rx*w,ry*h,'#FDFBF0',.12+i*.015);
   }
   const warmth=.32+.13*Math.sin(t/1150)+.04*Math.sin(t/370);
-  for(const x of [301,554]){
-    const px=ox+x*scale,py=oy+847*scale;
+  for(const [x,y] of [[368,620],[653,613]] as const){
+    const px=ox+x*scale,py=oy+y*scale;
     haze(px,py,32*scale,44*scale,'#FFD58B',warmth);
-    haze(px,py,10*scale,15*scale,'#FFF2B4',.60+.16*Math.sin(t/1150));
+    haze(px,py,10*scale,15*scale,'#FFF2B4',.24+.10*Math.sin(t/1150));
   }
   // A few olive leaves cross the left foreground. Their full lifecycle fades at both ends.
   for(let i=0;i<3;i++){

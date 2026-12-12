@@ -39,6 +39,7 @@ function resize():void{
   const style=getComputedStyle(canvas),safeTop=parseFloat(style.getPropertyValue('--safe-area-top'))||0,safeBottom=parseFloat(style.getPropertyValue('--safe-area-bottom'))||0;
   const top=Math.max(16,safeTop-rect.top),bottom=Math.max(12,rect.bottom-window.innerHeight+safeBottom);
   canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);ctx!.setTransform(ratio,0,0,ratio,0,0);
+  view.pixelRatio=ratio;
   view.viewport={width:rect.width,height:rect.height,top,bottom};controls.style.top=`${top}px`;view.cancel();
 }
 const point=(e:PointerEvent)=>{const rect=canvas.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top};};
@@ -51,7 +52,13 @@ window.addEventListener('resize',resize);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){view.cancel();audio.suspend();void session.suspend();}else{void retryArt().then(reportArt);}last=performance.now();});
 window.addEventListener('pagehide',()=>{view.cancel();audio.suspend();void session.suspend();});
 window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();void session.pause('recovery');session.error='其他窗口修改了本地记录，请重新读取后继续。';}});
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}});
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
+  if(session.page==='settings'&&!view.modal&&view.viewportUsable&&(e.key==='PageDown'||e.key==='PageUp')){
+    e.preventDefault();
+    view.wheel(e.key==='PageDown'?view.viewport.height:-view.viewport.height);
+  }
+});
 const controls=document.querySelector<HTMLElement>('#controls')!;
 let controlSignature='';
 let controlModal:GameView['modal']=null,returnFocusAction:string|undefined;
@@ -60,7 +67,16 @@ function accessibleControls():void{
   if(signature===controlSignature&&!modalChanged)return;controlSignature=signature;
   const focused=controls.contains(document.activeElement)?(document.activeElement as HTMLButtonElement).dataset.action:undefined,previousModal=controlModal;
   if(!previousModal&&view.modal)returnFocusAction=focused;controlModal=view.modal;
-  const buttons=view.regions.map(r=>{const button=document.createElement('button');button.textContent=r.label;button.dataset.action=r.id;button.onclick=()=>{if(!controls.contains(button))return;audio.unlock();audio.click(session.profile?.settings.sound??false);view.regions.find(current=>current.id===r.id)?.run();};return button;});
+  const buttons=view.regions.map(r=>{
+    const button=document.createElement('button');button.textContent=r.label;button.dataset.action=r.id;
+    if(r.toggle){
+      button.setAttribute('role','switch');
+      button.setAttribute('aria-label',r.toggle.name);
+      button.setAttribute('aria-checked',String(r.toggle.enabled));
+    }
+    button.onclick=()=>{if(!controls.contains(button))return;audio.unlock();audio.click(session.profile?.settings.sound??false);view.regions.find(current=>current.id===r.id)?.run();};
+    return button;
+  });
   controls.replaceChildren(...buttons);
   if(focused){
     const target=view.modal?(modalChanged?'modal-cancel':focused):previousModal?returnFocusAction:focused;

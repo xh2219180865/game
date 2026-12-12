@@ -1,3 +1,4 @@
+import type { CampType, CityAbility } from '../core/types.ts';
 import { BATTLE_SPRITE_CROPS, type BattleSpriteId } from './battle-sprite-regions.ts';
 import { SAMPLE_SPRITE_CROPS, type SampleSpriteId } from './sample-sprite-regions.ts';
 import { TROOP_MOTION_CROPS, type MotionSpriteId } from './troop-motion-regions.ts';
@@ -14,6 +15,7 @@ export const ART_SOURCES = {
   'terrain-snow':'assets/art/field-snow.jpg',
   'terrain-desert':'assets/art/field-desert.jpg',
   cards:'assets/art/strategy-props.png',
+  orders:'assets/art/strategy-orders.png',
   battlefield:'assets/art/siege-camps.png',
   sample:'assets/art/warfront-infantry.png',
   motion:'assets/art/warfront-foot.png',
@@ -21,7 +23,37 @@ export const ART_SOURCES = {
   landforms:'assets/art/warfront-landforms.png',
   'plaque-frame':'assets/art/plaque-frame.png',
   'panel-frame':'assets/art/panel-frame.png',
+  'upgrade-arrow':'assets/art/upgrade-arrow.png',
+  bridges:'assets/art/warfront-bridges.png',
+  'home-nav':'assets/art/home-nav.png',
 } as const;
+// Transparent PNGs, bottom-centred within each side of the existing city box.
+export const CITY_ART_SLOTS={
+  barracks:'assets/art/city-camp-infantry.png',
+  archery:'assets/art/city-camp-archer.png',
+  relay:'assets/art/city-camp-cavalry.png',
+  fort:'assets/art/city-camp-guard.png',
+  tower:'assets/props/prop_tower.png',
+  stone:'assets/props/prop_stone.png',
+  fire:'assets/props/prop_fire.png',
+  wood:'assets/props/prop_wood.png',
+  drum:'assets/props/prop_drum.png',
+  grain:'assets/props/prop_grain.png',
+} as const satisfies Record<CampType|CityAbility,string>;
+// The detail panel can display an independent defence badge.
+export const CITY_BADGE_SLOTS={
+  'badge-tower':'assets/art/ability_tower.png',
+  'badge-stone':'assets/art/ability_stone.png',
+  'badge-fire':'assets/art/ability_fire.png',
+  'badge-wood':'assets/art/ability_wood.png',
+  'badge-drum':'assets/art/ability_drum.png',
+  'badge-grain':'assets/art/ability_grain.png',
+} as const satisfies Record<`badge-${CityAbility}`,string>;
+export const CITY_SLOTS={...CITY_ART_SLOTS,...CITY_BADGE_SLOTS};
+type CitySlot=keyof typeof CITY_SLOTS;
+declare const __CITY_ART__:Partial<Record<CitySlot,string>>;
+const sources={...ART_SOURCES,...(typeof __CITY_ART__==='undefined'?{}:__CITY_ART__)};
+
 export const LANDFORM_SPRITE_CROPS={
   "landform-plains-0": [
     0.001953125,
@@ -61,14 +93,23 @@ export const LANDFORM_SPRITE_CROPS={
   ]
 } as const;
 export type LandformSpriteId=keyof typeof LANDFORM_SPRITE_CROPS;
-type SourceId=keyof typeof ART_SOURCES;
+const BRIDGE_ROWS={'bridge-plains':0,'bridge-snow':1,'bridge-desert':2} as const;
+const NAV_COLUMNS={'nav-lessons':0,'nav-library':1,'nav-mansion':2} as const;
+type SourceId=keyof typeof sources;
 type CardKind='mobilize'|'march'|'supply'|'feint'|'farming'|'logistics'|'fortification';
-export type ArtId=SourceId|`card-${CardKind}`|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|'silk-texture';
+export type ArtId=SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|'silk-texture';
 export type ArtImage=Pick<HTMLImageElement,'src'|'width'|'height'|'onload'|'onerror'>;
 export type ArtImageFactory=()=>ArtImage;
 type SourceState={image:ArtImage|null;loading:Promise<void>|null;failed:boolean};
-const states=new Map<SourceId,SourceState>(Object.keys(ART_SOURCES).map(id=>[id as SourceId,{image:null,loading:null,failed:false}]));
+const states=new Map<SourceId,SourceState>(Object.keys(sources).map(id=>[id as SourceId,{image:null,loading:null,failed:false}]));
 const cardKinds:CardKind[]=['mobilize','march','supply','feint','farming','logistics','fortification'];
+// Optical bounds in the 320px release sheet, including transparent gutters for interpolation.
+const ORDER_CROPS={
+  'card-barrage':[21/320,10/320,136/320,147/320],
+  'card-rampart':[162/320,21/320,155/320,130/320],
+  'card-recall':[5/320,167/320,147/320,146/320],
+  'card-ambush':[161/320,166/320,156/320,144/320],
+} as const;
 let imageFactory:ArtImageFactory|undefined;
 let artRevision=0;
 /** Changes only when available artwork changes, so held input cannot cross layouts. */
@@ -81,7 +122,12 @@ export function getArtStatus():{ready:number;loading:number;failed:number;total:
 
 export function loadArt(createImage:ArtImageFactory):Promise<void>{
   imageFactory=createImage;
-  const pending=[...states].map(([id,state])=>{
+  return loadSources(createImage,states.keys());
+}
+
+function loadSources(createImage:ArtImageFactory,ids:Iterable<SourceId>):Promise<void>{
+  const pending=Array.from(ids,id=>{
+    const state=states.get(id)!;
     if(state.image)return Promise.resolve();
     if(state.loading)return state.loading;
     state.failed=false;
@@ -91,6 +137,7 @@ export function loadArt(createImage:ArtImageFactory):Promise<void>{
         if(settled)return;settled=true;
         if(timer!==undefined)clearTimeout(timer);
         if(image){image.onload=null;image.onerror=null;}
+        if(states.get(id)!==state){resolve();return;}
         const next=success&&image?image:null;if(next!==state.image)artRevision++;
         state.image=next;state.failed=!success;resolve();
       };
@@ -99,12 +146,32 @@ export function loadArt(createImage:ArtImageFactory):Promise<void>{
         image.onload=()=>finish(Number.isFinite(image!.width)&&Number.isFinite(image!.height)&&image!.width>0&&image!.height>0);
         image.onerror=()=>finish(false);
         timer=setTimeout(()=>finish(false),15000);
-        image.src=ART_SOURCES[id];
+        image.src=sources[id]!;
       }catch{finish(false);}
     })).finally(()=>{state.loading=null;});
     return state.loading;
   });
   return Promise.all(pending).then(()=>{});
+}
+
+/** Local previews only. Version changes invalidate just that bitmap, including in-flight decodes. */
+export async function refreshCityArt(versions:Partial<Record<CitySlot,string>>):Promise<boolean>{
+  if(!imageFactory)return false;
+  const pending:CitySlot[]=[];
+  let changed=false;
+  for(const id of Object.keys(CITY_SLOTS) as CitySlot[]){
+    const stamp=versions[id];
+    const url=stamp?CITY_SLOTS[id]+'?v='+encodeURIComponent(stamp):undefined;
+    if(sources[id]===url)continue;
+    changed=true;
+    if(states.get(id)?.image)artRevision++;
+    if(!url){states.delete(id);delete sources[id];continue;}
+    sources[id]=url;
+    states.set(id,{image:null,loading:null,failed:false});
+    pending.push(id);
+  }
+  await loadSources(imageFactory,pending);
+  return changed;
 }
 
 /** Explicit retry and foreground recovery reuse the platform's last image factory. */
@@ -144,8 +211,39 @@ export function drawPlaqueFrame(ctx:CanvasRenderingContext2D,x:number,y:number,w
   }catch{state.image=null;state.failed=true;artRevision++;return false;}
 }
 
+const contactShadows=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+function drawContactShadow(ctx:CanvasRenderingContext2D,x:number,y:number,radius:number):void{
+  let shadow=contactShadows.get(ctx);
+  if(!shadow){
+    shadow=ctx.createRadialGradient(0,0,0,0,0,1);
+    shadow.addColorStop(0,'#281909AB');shadow.addColorStop(.55,'#31220F64');shadow.addColorStop(1,'#38260F00');
+    contactShadows.set(ctx,shadow);
+  }
+  ctx.save();ctx.translate(x,y);ctx.scale(radius,radius*.32);
+  ctx.fillStyle=shadow;ctx.fillRect(-1,-1,2,2);ctx.restore();
+}
+
+export function drawCityAttachment(ctx:CanvasRenderingContext2D,kind:CampType|CityAbility,x:number,bottom:number,size:number):boolean{
+  if(!states.get(kind)?.image)return false;
+  ctx.save();
+  if(kind==='wood'){
+    // Follow the curved foot of the continuous stockade.
+    drawContactShadow(ctx,x-size*.30,bottom-size*.45,size*.18);
+    drawContactShadow(ctx,x,bottom-size*.414,size*.27);
+    drawContactShadow(ctx,x+size*.30,bottom-size*.45,size*.18);
+  }else{
+    drawContactShadow(ctx,x+size*.04,bottom-size*.1,size*(kind==='tower'?.34:.50));
+  }
+  ctx.globalAlpha*=.96;
+  ctx.shadowColor='#27190788';ctx.shadowBlur=2;ctx.shadowOffsetX=1;ctx.shadowOffsetY=1.5;
+  const drawn=drawArt(ctx,kind,x-size/2,bottom-size,size,size,'bottom');
+  ctx.restore();return drawn;
+}
+
 function region(id:ArtId):{source:SourceId;column:number;row:number;columns:number;rows:number}|null{
-  if(Object.prototype.hasOwnProperty.call(ART_SOURCES,id))return {source:id as SourceId,column:0,row:0,columns:1,rows:1};
+  if(states.has(id as SourceId))return {source:id as SourceId,column:0,row:0,columns:1,rows:1};
+  if(Object.prototype.hasOwnProperty.call(NAV_COLUMNS,id))return {source:'home-nav',column:NAV_COLUMNS[id as keyof typeof NAV_COLUMNS],row:0,columns:3,rows:1};
+  if(Object.prototype.hasOwnProperty.call(BRIDGE_ROWS,id))return {source:'bridges',column:0,row:BRIDGE_ROWS[id as keyof typeof BRIDGE_ROWS],columns:1,rows:3};
   if(id.startsWith('card-')){
     const index=cardKinds.indexOf(id.slice(5) as CardKind);
     if(index>=0)return {source:'cards',column:index%4,row:Math.floor(index/4),columns:4,rows:2};
@@ -158,10 +256,11 @@ export function drawArt(ctx:CanvasRenderingContext2D,id:ArtId,x:number,y:number,
   const sample=Object.prototype.hasOwnProperty.call(SAMPLE_SPRITE_CROPS,id)?SAMPLE_SPRITE_CROPS[id as SampleSpriteId]:undefined;
   const motion=Object.prototype.hasOwnProperty.call(TROOP_MOTION_CROPS,id)?TROOP_MOTION_CROPS[id as MotionSpriteId]:undefined;
   const landform=Object.prototype.hasOwnProperty.call(LANDFORM_SPRITE_CROPS,id)?LANDFORM_SPRITE_CROPS[id as LandformSpriteId]:undefined;
+  const order=Object.prototype.hasOwnProperty.call(ORDER_CROPS,id)?ORDER_CROPS[id as keyof typeof ORDER_CROPS]:undefined;
   // Reuse the unmarked centre of the silk map; no extra bitmap or baked text.
   const silk=id==='silk-texture';
-  const sprite=silk?[.16,.25,.60,.43]:landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
-  const crop=sprite?{source:silk?'war-table' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
+  const sprite=silk?[.16,.25,.60,.43]:order??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
+  const crop=sprite?{source:silk?'war-table' as const:order?'orders' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
   const state=states.get(crop.source),image=state?.image;if(!image)return false;
   let sw=image.width/crop.columns,sh=image.height/crop.rows,sx=crop.column*sw,sy=crop.row*sh;
   if(sprite){[sx,sy,sw,sh]=[sprite[0]*image.width,sprite[1]*image.height,sprite[2]*image.width,sprite[3]*image.height];}

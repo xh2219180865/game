@@ -4,6 +4,7 @@ import { drawArrowRain, drawCityWeaponHit, drawCityFitting, CityAbilityFeedback,
 import { TroopGains } from '../src/render/battle-polish.ts';
 import { createBattle, applyBattleAction, advanceBattle } from '../src/core/battle.ts';
 import { battleAccentCost, selectBattleAccents } from '../src/render/battle-presentation.ts';
+import { VFX_LIMITS } from '../src/render/vfx-budget.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 
 function record(draw:(c:CanvasRenderingContext2D)=>void){
@@ -19,7 +20,7 @@ for(const kind of ['tower','stone','fire','barrage'] as const)test(`city feedbac
 test('city fittings follow real ability, suppression and rampart expiry without changing state',()=>{
   const b=createBattle('A01',{id:'fittings',ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101}});
   for(const camp of b.camps){camp.owner='P';const before=structuredClone(camp);const render=(clock:number,reduced=true)=>record(c=>drawCityFitting(c,{x:100,y:200},camp,1,clock,reduced));assert.deepEqual(render(100),render(900));assert.deepEqual(camp,before);}
-  const c=b.camps[0]!;c.rampartUntil=6000;
+  const c=b.camps[0]!;c.ability='wood';c.rampartUntil=6000;
   const render=(clock:number)=>record(ctx=>drawCityFitting(ctx,{x:100,y:200},c,1,clock,true));
   assert.deepEqual(render(100),render(5999));assert.notDeepEqual(render(5999),render(6000));
 });
@@ -27,7 +28,7 @@ test('city fittings follow real ability, suppression and rampart expiry without 
 test('city feedback shares the existing particle budget even with simultaneous new weapons and orders',()=>{
   const events:BattleEvent[]=Array.from({length:40},(_,i)=>({id:i+1,atMs:0,type:i%2?'card':'tower-shot',targetId:`city-${i}`,reason:i%2?'barrage':undefined,ability:i%2?undefined:'fire'}));
   const selected=selectBattleAccents(events);assert.ok(selected.size>0&&selected.size<40);
-  assert.ok(events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+battleAccentCost(e),0)<=80);
+  assert.ok(events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+battleAccentCost(e),0)<=VFX_LIMITS.field);
 });
 
 
@@ -66,10 +67,14 @@ test('wood shows a blocked single-point volley without inventing a loss receipt'
   assert.equal(block?.ability,'wood');assert.equal(block?.amount,0);const gains=new TroopGains();gains.consume(block!,target.owner,b.gameMs);assert.deepEqual(gains.frames(target.id,target.owner,b.gameMs),[]);const feedback=new CityAbilityFeedback();feedback.consume(b,events);assert.equal(feedback.frame(target,b.gameMs)?.kind,'wood');
 });
 
-test('neutral oil fittings retain orange flames; reduced motion is static and invalid coordinates are rejected',()=>{
-  const b=createBattle('A01',{id:'oil',ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101}}),camp=b.camps.find(c=>c.ability==='fire')!,before=structuredClone(camp);
-  const draw=(time:number,reduced:boolean)=>record(c=>drawCityFitting(c,{x:50,y:80},camp,1,time,reduced));
-  assert.equal(camp.owner,null);assert.ok(JSON.stringify(draw(100,true)).includes('#D86B2BD9'));assert.ok(JSON.stringify(draw(100,true)).includes('#E8C68DB0'));
-  assert.deepEqual(draw(100,true),draw(800,true));assert.notDeepEqual(draw(100,false),draw(800,false));assert.deepEqual(camp,before);
+test('a missing oil prop never synthesizes flames, including after suppression',()=>{
+  const b=createBattle('A01',{id:'oil',ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101}}),camp=b.camps.find(c=>c.ability==='fire')!;
+  assert.equal(camp.owner,null);camp.feintUntil=800;
+  const before=structuredClone(camp);
+  for(const reduced of [true,false])for(const clock of [0,799,800,1200]){
+    const ops=record(c=>drawCityFitting(c,{x:50,y:80},camp,1,clock,reduced));
+    assert.deepEqual(ops.map(([name])=>name),['save','translate','scale','restore']);
+  }
+  assert.deepEqual(camp,before);
   for(const value of [NaN,Infinity])assert.deepEqual(record(c=>drawCityFitting(c,{x:value,y:80},camp,1,100,false)),[]);
 });

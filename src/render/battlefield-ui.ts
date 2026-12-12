@@ -12,7 +12,7 @@ export function fieldOrderLift(height:number,top:number,bottom:number):number{
 export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,clock:string,standing:string,mapName:string,pressed:boolean,stats:readonly {faction:FactionId;camps:number;troops?:number}[]=[],ending=false,decisive?:{clock:number;reduced:boolean}):void{
   c.save();c.setLineDash([]);c.lineJoin='round';
   const shade=c.createLinearGradient(0,0,0,top+92);
-  shade.addColorStop(0,'#181D1CD9');shade.addColorStop(.55,'#202721A0');shade.addColorStop(1,'#20272100');
+  shade.addColorStop(0,'#181D1CD9');shade.addColorStop(.55,'#181C1AC9');shade.addColorStop((top+78)/(top+92),'#1B1A15B9');shade.addColorStop(1,'#20272100');
   c.fillStyle=shade;c.fillRect(0,0,w,top+92);
   const y=top+8+(pressed?1:0);
   c.fillStyle='#251F18';c.beginPath();c.moveTo(18,y);c.lineTo(47,y-1);c.lineTo(50,y+30);c.lineTo(16,y+32);c.closePath();c.fill();

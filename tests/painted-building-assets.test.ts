@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { building, flag } from '../src/render/art.ts';
+import { CAMP_ART_BOX } from '../src/render/camp-architecture.ts';
 import { loadArt, type ArtImage } from '../src/render/assets.ts';
 import { BATTLE_SPRITE_CROPS } from '../src/render/battle-sprite-regions.ts';
 import { SAMPLE_SPRITE_CROPS } from '../src/render/sample-sprite-regions.ts';
@@ -24,7 +25,7 @@ async function loaded(){
   });
 }
 
-test('twelve painted camps use independent crops inside the original label clearance and retain geometry across factions',async()=>{
+test('twelve painted camps use independent crops inside tier bounds and retain geometry across factions',async()=>{
   await loaded();const crops=new Set<string>();
   for(const type of kinds)for(const tier of tiers){
     const source=BATTLE_SPRITE_CROPS[`camp-${type}-${tier}`];
@@ -40,11 +41,11 @@ test('twelve painted camps use independent crops inside the original label clear
       assert.deepEqual(d.calls.find(c=>c.op==='translate')?.args,[80,90]);
       assert.deepEqual(d.calls.find(c=>c.op==='scale')?.args,[k,k]);
       const x=80+localX!*k,y=90+localY!*k,w=localW!*k,h=localH!*k;
-      const halfWidth=33;
+      const {width,height}=CAMP_ART_BOX[tier],halfWidth=width/2;
       assert.ok(x!>=80-halfWidth*k-1e-10&&x!+w!<=80+halfWidth*k+1e-10,'architecture stays inside horizontal clearance');
-      assert.ok(y!>=90-34*k-1e-10&&y!+h!<=90+22*k+1e-10,'architecture stays above the troop label');
+      assert.ok(y!>=90+(22-height)*k-1e-10&&y!+h!<=90+22*k+1e-10,'architecture stays above the troop label');
       assert.ok(Math.abs(y!+h!-(90+22*k))<1e-10,'sprite bottom remains anchored to the camp');
-      assert.ok(w!<=([52,60,66][tier-1]!)*k+1e-10,'the complete painted courtyard fits this tier’s width budget');
+      assert.ok(Math.abs(w!-2*halfWidth*k)<1e-10||Math.abs(h!-height*k)<1e-10,'each crop fills its limiting dimension');
       assert.ok(!d.calls.some(c=>c.op==='fillText'||c.op==='strokeText'),'buildings never paint troop counts');
       const enemy=canvas();building(enemy.ctx,80,90,size,type,tier,'E2');enemy.balanced();
       assert.deepEqual(enemy.calls,d.calls,'ownership colours never change the painting crop or architecture geometry');
@@ -70,21 +71,17 @@ test('painted towers keep the actual aim endpoint and restore state at every lev
   }
 });
 
-test('a failed camp draw falls back immediately to twelve distinct Canvas buildings without touching labels or state',async()=>{
+test('a failed preview draw uses twelve distinct captions and restores state',async()=>{
   const silhouettes=new Set<string>();
   for(const type of kinds)for(const tier of tiers){
     await loaded();const d=canvas(true);building(d.ctx,80,90,28,type,tier,'P');d.balanced();
     assert.equal(d.calls.filter(c=>c.op==='drawImage').length,1);
     const fallback=canvas();building(fallback.ctx,80,90,28,type,tier,'P');fallback.balanced();
-    assert.deepEqual(d.calls.slice(d.calls.findLastIndex(c=>c.op==='translate')),fallback.calls.slice(fallback.calls.findLastIndex(c=>c.op==='translate')),'the same frame renders the complete Canvas core after the failed sprite restores its clip');
-    assert.ok(!fallback.calls.some(c=>c.op==='fillText'||c.op==='strokeText'));
-    const geometry=fallback.calls.filter(c=>['moveTo','lineTo','fillRect','ellipse'].includes(c.op));
-    silhouettes.add(JSON.stringify(geometry));assert.ok(geometry.length>0);
-    for(const c of geometry){
-      const [x,y,w,h]=c.args as number[];
-      const points=c.op==='ellipse'?[[x!-w!,y!-h!],[x!+w!,y!+h!]]:c.op==='fillRect'?[[x!,y!],[x!+w!,y!+h!]]:[[x!,y!]];
-      for(const [px,py]of points){assert.ok(px!>=-33&&px!<=33);assert.ok(py!>=-34&&py!<=26);}
-    }
+    assert.deepEqual(d.calls.filter(c=>c.op!=='drawImage'),fallback.calls);
+    assert.ok(!fallback.calls.some(c=>['lineTo','moveTo','stroke','fill','fillRect','ellipse'].includes(c.op)));
+    const caption=fallback.calls.find(c=>c.op==='fillText')!;
+    assert.deepEqual(caption.args.slice(1),[0,4,44]);
+    silhouettes.add(String(caption.args[0]));
   }
   assert.equal(silhouettes.size,12);
 });

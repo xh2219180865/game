@@ -64,10 +64,13 @@ test('new combat simulation is deterministic across frame partitions and a seria
  advanceSimulation(a,60000);for(let at=17;at<60000;at+=17)advanceSimulation(b,at);advanceSimulation(b,60000);
  advanceSimulation(c,30000);validateBattle(c);const resumed=JSON.parse(JSON.stringify(c)) as Battle;advanceSimulation(resumed,60000);assert.deepEqual(a,b);assert.deepEqual(a,resumed);validateBattle(a);
 });
-test('MD2 records combat version while MD1 replays old rules; invalid MD2 versions fail closed',async()=>{
+test('MD3 records tuning, MD1 and MD2 keep their own combat rules and fail closed on invalid versions',async()=>{
  const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await s.load();s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.firstDragCompleted=true;s.profile!.unlockedCardIds=[...CARD_IDS];
- const code=s.preparationCode()!;assert.ok(code.startsWith('MD2.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle),parseCampaign(code));
- const campaign=parseCampaign(code)!;delete campaign.engagementVersion;const legacy=encodeCampaign(campaign);assert.ok(legacy.startsWith('MD1.'));assert.equal(sameCampaign(campaign,s.match!.battle),false);
+ const code=s.preparationCode()!;assert.ok(code.startsWith('MD3.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,1);assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle),parseCampaign(code));
+ const campaign=parseCampaign(code)!;delete campaign.tuningVersion;
+ const md2=encodeCampaign(campaign);assert.ok(md2.startsWith('MD2.'));assert.equal(sameCampaign(campaign,s.match!.battle),false);
+ await s.forfeit();assert.ok(s.importCampaign(md2));assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,undefined);assert.equal(s.match!.battle.engagementVersion,1);
+ delete campaign.engagementVersion;const legacy=encodeCampaign(campaign);assert.ok(legacy.startsWith('MD1.'));assert.equal(sameCampaign(campaign,s.match!.battle),false);
  await s.forfeit();assert.ok(s.importCampaign(legacy));assert.ok(await s.startFormal());assert.equal(s.match!.battle.engagementVersion,undefined);await s.pause();await s.load();assert.equal(s.match!.battle.engagementVersion,undefined);
- assert.throws(()=>encodeCampaign({...campaign,engagementVersion:2 as 1}));assert.equal(parseCampaign(code.replace('MD2.1.','MD2.2.')),null);
+ assert.throws(()=>encodeCampaign({...campaign,engagementVersion:2 as 1}));assert.equal(parseCampaign(md2.replace('MD2.1.','MD2.2.')),null);assert.equal(parseCampaign(code.replace('MD3.1.','MD3.2.')),null);
 });

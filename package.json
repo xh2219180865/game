@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "谋定山河：本地玩家与电脑的轻量策略小游戏",
+  "description": "本地玩家与电脑对战的轻量策略小游戏",
   "engines": {
     "node": ">=24.0.0"
   },

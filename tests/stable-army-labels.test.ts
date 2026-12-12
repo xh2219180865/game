@@ -3,126 +3,116 @@ import assert from 'node:assert/strict';
 import { StableArmyLabels, placeArmyLabels, type Rect } from '../src/render/battle-presentation.ts';
 
 const bounds={x:0,y:0,w:375,h:600};
-const army=(id='a',x=150,y=200,width=36)=>({id,point:{x,y},width});
+const frame=(gameMs=0,reduced=false)=>({gameMs,reduced,compact:false,pixelRatio:2});
+const army=(id='a',x=150,y=200,width=36,routeIndex=1)=>({id,point:{x,y},width,routeIndex});
 const overlap=(a:Rect,b:Rect)=>a.x<b.x+b.w+3&&a.x+a.w+3>b.x&&a.y<b.y+b.h+3&&a.y+a.h+3>b.y;
-function nearby(r:Rect,p:{x:number;y:number}){
-  assert.ok(Math.hypot(Math.max(r.x-p.x-10,0,p.x-10-r.x-r.w),Math.max(r.y-p.y-9,0,p.y-27-r.y-r.h))<=24);
+function assertOverhead(r:Rect,item:ReturnType<typeof army>,lift=0){
+  assert.ok(r,'the marching count stays visible');
+  assert.equal(r.w,item.width);
+  assert.equal(r.x+r.w/2,item.point.x);
+  assert.equal(r.y+r.h/2,item.point.y-48-lift);
 }
 
-test('continuous army motion preserves its local offset without switching sides',()=>{
-  const labels=new StableArmyLabels(),first=labels.layout([army()],bounds,[]).get('a')!;
-  for(let step=1;step<=100;step++){
-    const item=army('a',150+step*.5,200+step*.7),r=labels.layout([item],bounds,[]).get('a')!;
-    assert.ok(Math.abs(r.x-item.point.x-(first.x-150))<1e-8);
-    assert.ok(Math.abs(r.y-item.point.y-(first.y-200))<1e-8);
-    nearby(r,item.point);
+test('one marching count stays centred for both directions, near-vertical turns and changed widths',()=>{
+  const labels=new StableArmyLabels();
+  for(let step=0;step<=100;step++){
+    const item=army('a',150+(step%2)*.5,200+Math.abs(step-50)*.5,[44,60,28,39,36][step%5]!);
+    assertOverhead(labels.layout([item],bounds,frame(step*16)).get('a')!,item);
   }
 });
 
-test('digit width changes retain the near edge on either side of the army',()=>{
-  for(const left of [false,true]){
-    const labels=new StableArmyLabels(),obstacles=left?[{x:163,y:150,w:60,h:70}]:[];
-    const first=labels.layout([army()],bounds,obstacles).get('a')!;
-    assert.equal(first.x<150,left);
-    for(const width of [44,60,28,36]){
-      const r=labels.layout([army('a',150,200,width)],bounds,[]).get('a')!;
-      assert.equal(r.w,width);assert.equal(r.y,first.y);
-      assert.equal(left?r.x+r.w:r.x,left?first.x+first.w:first.x);
-    }
+test('390px gate and 320px compact approach keep a fixed overhead count through the former side detours',()=>{
+  const labels=new StableArmyLabels();
+  for(const [x,y] of [[298,261],[290,267],[284,272],[252,296]] as const){
+    const item=army('yellow',x,y,30);
+    assertOverhead(labels.layout([item],bounds,frame()).get(item.id)!,item);
+  }
+  const item=army('green',171,362,30),field={x:8,y:115,w:304,h:347};
+  assert.deepEqual(labels.layout([item],field,{...frame(),compact:true}).get(item.id),{x:156,y:311,w:30,h:24});
+});
+
+test('unrelated roads never displace each other, even at an exact crossing or in reversed priority order',()=>{
+  const labels=new StableArmyLabels(),original=army();
+  for(let i=0;i<=60;i++){
+    const other=army('crossing',120+i,200,30,2);
+    const result=labels.layout(i%2?[other,original]:[original,other],bounds,frame(i*16));
+    assertOverhead(result.get('a')!,original);assertOverhead(result.get(other.id)!,other);
   }
 });
 
-test('new army priority cannot unnecessarily displace an already visible label',()=>{
-  const labels=new StableArmyLabels(),original=army(),first=labels.layout([original],bounds,[]).get('a')!;
-  const newcomer=army('new',150,230);
-  const result=labels.layout([newcomer,original],bounds,[]);
-  assert.deepEqual(result.get('a'),first);
-  assert.ok(!result.get('new')||!overlap(result.get('new')!,first));
+test('same-road labels ease vertically in game time, hold their rows through a crossing and release with hysteresis',()=>{
+  const labels=new StableArmyLabels(),a=army();
+  function check(ms:number,dx:number,dy:number,lift:number,reverse=false){
+    const b=army('b',a.point.x+dx,a.point.y+dy);
+    const items=reverse?[b,a]:[a,b],result=labels.layout(items,bounds,frame(ms));
+    assertOverhead(result.get('a')!,a);assertOverhead(result.get('b')!,b,lift);
+    assert.deepEqual(labels.layout(items,bounds,frame(ms)),result,'repainting a paused frame cannot advance the offset');
+  }
+  check(0,41,0,0);
+  check(16,39,0,2);
+  check(80,41,0,10,true);
+  check(160,39,0,20);
+  check(240,0,-1,20,true);
+  check(320,0,1,20);
+  check(480,-47,0,20,true);
+  check(496,-48,0,18);
+  check(576,-41,0,8);
+  check(640,-42,0,0);
 });
 
-test('new obstacles trigger a nearby detour, whose side remains stable when obstruction clears',()=>{
-  const labels=new StableArmyLabels(),item=army(),initial=labels.layout([item],bounds,[]).get('a')!;
-  const blocked=labels.layout([item],bounds,[initial]).get('a')!;
-  assert.notDeepEqual(blocked,initial);assert.ok(!overlap(blocked,initial));nearby(blocked,item.point);
-  assert.deepEqual(labels.layout([item],bounds,[]).get('a'),blocked);
-});
-
-test('a nearby city permits a count above the leader’s visible helmet when side space is blocked',()=>{
-  const labels=new StableArmyLabels(),item=army(),city={x:75,y:165,w:160,h:150};
-  const visible=labels.layout([item],bounds,[city]).get('a')!;
-  assert.ok(visible);assert.ok(visible.y+visible.h<=city.y-3);assert.ok(!overlap(visible,city));nearby(visible,item.point);
-  assert.deepEqual(labels.layout([item],bounds,[]).get('a'),visible,'the local overhead count remains stable when the camp clears');
-});
-
-test('ordinary tower approach finds the narrow local roof gap, including collision padding at the side edge',()=>{
-  const labels=new StableArmyLabels(),obstacles=[
-    {x:48.107,y:229.346,w:66,h:70},{x:128,y:242,w:66,h:70},{x:146.077,y:127.867,w:66,h:70},
-  ];
-  for(const point of [{x:130.325,y:271.300},{x:133.065,y:271.734},{x:135.786,y:272.165}]){
-    const item={id:'approaching',point,width:40},rect=labels.layout([item],bounds,obstacles).get(item.id);
-    assert.ok(rect,'one ordinary army must retain its count between nearby camp avoidance boxes');
-    for(const obstacle of obstacles)assert.ok(!overlap(rect,obstacle));
-    nearby(rect,point);
-    assert.deepEqual(labels.layout([item],bounds,obstacles).get(item.id),rect,'redrawing the same rules position preserves the label');
+test('reduced motion follows physical separation without a timed animation or a jump at contact',()=>{
+  const labels=new StableArmyLabels(),lower=army();
+  for(const [ms,gap,lift] of [[0,26,0],[1,23,2],[2,22,4],[200,22,4],[201,14,20],[202,23,2],[203,24,0]] as const){
+    const upper=army('upper',150,200-gap),result=labels.layout([upper,lower],bounds,frame(ms,true));
+    assertOverhead(result.get(upper.id)!,upper,lift);assertOverhead(result.get(lower.id)!,lower);
   }
 });
 
-test('labels stay inside small viewport edges and never move to remote board space',()=>{
+test('completed armies and match reset discard staggered rows even when IDs are reused',()=>{
+  for(const clear of [(l:StableArmyLabels)=>l.reset(),(l:StableArmyLabels)=>l.layout([],bounds,frame(50))]){
+    const labels=new StableArmyLabels(),items=[army(),army('b')];
+    const result=labels.layout(items,bounds,frame());
+    assertOverhead(result.get('a')!,items[0]!);assertOverhead(result.get('b')!,items[1]!,20);
+    clear(labels);
+    assertOverhead(labels.layout([items[1]!],bounds,frame()).get('b')!,items[1]!);
+  }
+});
+
+test('labels clamp continuously to viewport edges, reject invalid input and never seek distant space',()=>{
   for(const size of [{x:8,y:52,w:304,h:420},{x:0,y:0,w:430,h:740}]){
-    for(const point of [{x:size.x+4,y:size.y+4},{x:size.x+size.w-4,y:size.y+4},
-      {x:size.x+4,y:size.y+size.h-4},{x:size.x+size.w-4,y:size.y+size.h-4}]){
-      const labels=new StableArmyLabels(),item={id:'edge',point,width:44},result=labels.layout([item],size,[]);
-      assert.ok(result.size,'a corner has room for a label beside the army');
-      const r=result.get('edge')!;
+    const labels=new StableArmyLabels();
+    for(const x of [size.x+4,size.x+size.w-4])for(const y of [size.y+4,size.y+size.h-4]){
+      const item=army('edge',x,y,44),r=labels.layout([item],size,frame()).get('edge')!;
       assert.ok(r.x>=size.x&&r.y>=size.y&&r.x+r.w<=size.x+size.w&&r.y+r.h<=size.y+size.h);
-      nearby(r,point);
+      assert.ok(Math.abs(r.x+r.w/2-x)<=22);assert.equal(r.y,Math.max(size.y,y-60));
     }
   }
-  const labels=new StableArmyLabels(),item=army();
-  assert.equal(labels.layout([item],bounds,[{x:80,y:110,w:160,h:180}]).size,0,'empty distant space must not attract this label');
-  assert.equal(labels.layout([army('outside',-500,-500)],bounds,[]).size,0);
-  for(const width of [0,-1,NaN,Infinity,400])assert.equal(labels.layout([army('invalid',150,200,width)],bounds,[]).size,0);
+  const labels=new StableArmyLabels();
+  assert.equal(labels.layout([army('outside',-500,-500)],bounds,frame()).size,0);
+  assert.equal(labels.layout([army()],{...bounds,h:23},frame()).size,0);
+  for(const width of [0,-1,NaN,Infinity,400])assert.equal(labels.layout([army('invalid',150,200,width)],bounds,frame()).size,0);
   for(const value of [NaN,Infinity,-Infinity]){
-    assert.equal(labels.layout([army('invalid',value,200)],bounds,[]).size,0);
-    assert.equal(labels.layout([army()],{...bounds,y:value},[]).size,0);
-  }
-});
-
-test('leaving a camp restores a nearby banner without covering the camp garrison or a neighboring army',()=>{
-  const labels=new StableArmyLabels(),camp={x:117,y:165,w:66,h:70};
-  let visible=0;
-  for(let distance=0;distance<=90;distance+=3){
-    const items=[army('leaving',150+distance,200),army('neighbor',210,240)];
-    const result=labels.layout(items,bounds,[camp]);
-    for(const item of items){const r=result.get(item.id);if(r){assert.ok(!overlap(r,camp));nearby(r,item.point);}}
-    if(result.has('leaving'))visible++;
-    if(result.size===2)assert.ok(!overlap(result.get('leaving')!,result.get('neighbor')!));
-  }
-  assert.ok(visible>20,'the army regains its count promptly once the camp no longer occupies nearby space');
-});
-
-test('departure cleans offsets and reset creates a fresh placement for reused IDs',()=>{
-  for(const clear of [(l:StableArmyLabels)=>l.reset(),(l:StableArmyLabels)=>l.layout([],bounds,[])]){
-    const labels=new StableArmyLabels(),item=army(),rightBlock={x:163,y:180,w:60,h:40};
-    const left=labels.layout([item],bounds,[{x:125,y:145,w:55,h:29},rightBlock]).get('a')!;assert.ok(left.x<150);
-    assert.deepEqual(labels.layout([item],bounds,[]).get('a'),left);
-    clear(labels);const fresh=labels.layout([item],bounds,[]).get('a')!;
-    assert.equal(fresh.x,item.point.x+14);assert.equal(fresh.y,item.point.y-26,'new flags stay beside the leader’s shoulder');
+    assert.equal(labels.layout([army('invalid',value,200)],bounds,frame()).size,0);
+    assert.equal(labels.layout([army()],{...bounds,y:value},frame()).size,0);
   }
 });
 
 test('crowded armies retain separate IDs and non-overlapping local labels with bounded cache',()=>{
   const labels=new StableArmyLabels();
-  for(let frame=0;frame<20;frame++){
-    const items=Array.from({length:256},(_,i)=>army(`${frame}-${i}`,60+(i%16)*16,100+Math.floor(i/16)*16));
-    const result=labels.layout(items,bounds,[]),rects=[...result.values()];
-    assert.ok(result.size<items.length,'crowding omits labels instead of merging counts or scanning the map');
-    for(const [id,r] of result){const item=items.find(i=>i.id===id)!;assert.equal(r.w,item.width);nearby(r,item.point);}
-    for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++)assert.ok(!overlap(rects[i]!,rects[j]!));
+  for(let i=0;i<20;i++){
+    const items=Array.from({length:256},(_,j)=>army(`${i}-${j}`,60+(j%16)*16,100+Math.floor(j/16)*16));
+    const result=labels.layout(items,bounds,frame(i*16)),rects=[...result.values()];
+    assert.ok(result.size>0&&result.size<items.length,'crowding omits labels instead of merging counts or scanning the map');
+    for(const [id,r] of result){
+      const item=items.find(a=>a.id===id)!;
+      assert.equal(r.w,item.width);assert.equal(r.x+r.w/2,item.point.x);
+      assert.ok(r.y>=item.point.y-80&&r.y<=item.point.y-60);
+    }
+    for(let j=0;j<rects.length;j++)for(let k=j+1;k<rects.length;k++)assert.ok(!overlap(rects[j]!,rects[k]!));
     const cache=Object.getOwnPropertyDescriptor(labels,'offsets')!.value as Map<string,unknown>;
-    assert.ok(cache.size<=items.length);assert.ok([...cache.keys()].every(id=>id.startsWith(`${frame}-`)));
+    assert.ok(cache.size<=items.length);assert.ok([...cache.keys()].every(id=>id.startsWith(`${i}-`)));
   }
-  labels.layout([],bounds,[]);
+  labels.layout([],bounds,frame(400));
   assert.equal((Object.getOwnPropertyDescriptor(labels,'offsets')!.value as Map<string,unknown>).size,0);
 });
 

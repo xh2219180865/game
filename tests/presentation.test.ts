@@ -2,30 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyBattleAction, createBattle, factionOf, advanceBattle } from '../src/core/battle.ts';
 import { fraction } from '../src/core/fraction.ts';
-import { cardTargetPreview, dispatchPreview, isMarching, LastCampAlerts, placeArmyLabels, selectBattleAccents } from '../src/render/battle-presentation.ts';
+import { resultTitle, battleAccentCost, cardTargetPreview, dispatchPreview, isMarching, LastCampAlerts, placeArmyLabels, selectBattleAccents } from '../src/render/battle-presentation.ts';
+import { VFX_LIMITS } from '../src/render/vfx-budget.ts';
 
 test('H11 H16: one transient accent per camp favors capture, with a bounded decoration budget',()=>{
   const events=[{id:1,atMs:0,type:'card' as const,targetId:'camp'},{id:2,atMs:0,type:'upgrade' as const,targetId:'camp'},{id:3,atMs:0,type:'capture' as const,targetId:'camp'},
     ...Array.from({length:100},(_,i)=>({id:i+4,atMs:0,type:'volley' as const,targetId:`target-${i}`}))];
   const before=JSON.stringify(events),selected=selectBattleAccents(events);assert.ok(selected.has(3));assert.ok(!selected.has(1)&&!selected.has(2));
-  const cost=events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+(e.type==='capture'?11:['volley','card'].includes(e.type)?3:1),0);assert.ok(cost<=80);assert.equal(JSON.stringify(events),before);
+  const cost=events.filter(e=>selected.has(e.id)).reduce((n,e)=>n+battleAccentCost(e),0);assert.ok(cost<=VFX_LIMITS.field);assert.equal(JSON.stringify(events),before);
   const cards=Array.from({length:100},(_,i)=>({id:i+1,atMs:0,type:'card' as const,targetId:`card-${i}`,reason:'supply'}));
-  assert.equal(selectBattleAccents(cards).size,26,'three decorative figures per supply stay within the 80-particle budget');
+  assert.equal(selectBattleAccents(cards).size,Math.floor(VFX_LIMITS.field/3),'three decorative figures per supply stay within the field budget');
 });
 
-test('F02 H16: two departure dust particles consume the eighty-particle budget and yield to a source capture',()=>{
+test('F02 H16: two departure dust particles consume the field budget and yield to a source capture',()=>{
   const events=Array.from({length:100},(_,i)=>({id:i+1,atMs:0,type:'dispatch' as const,sourceId:`source-${i}`,targetId:'shared-target',faction:'P' as const}));
-  const before=structuredClone(events);assert.equal(selectBattleAccents(events).size,40);
+  const before=structuredClone(events);assert.equal(selectBattleAccents(events).size,Math.floor(VFX_LIMITS.field/2));
   const capture={id:101,atMs:0,type:'capture' as const,targetId:'source-99',faction:'E1' as const};
   const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(capture.id));assert.ok(!selected.has(100));
-  assert.ok([...selected].reduce((cost,id)=>cost+(id===101?11:2),0)<=80);assert.deepEqual(events,before);
+  assert.ok([...selected].reduce((cost,id)=>cost+(id===101?11:2),0)<=VFX_LIMITS.field);assert.deepEqual(events,before);
 });
 
-test('F05 H16: enemy arrival sparks and dust shares the eighty-particle budget and yields to capture',()=>{
+test('F05 H16: enemy arrival sparks and dust shares the field budget and yields to capture',()=>{
   const events=Array.from({length:100},(_,i)=>({id:i+1,atMs:0,type:'arrival' as const,targetId:`camp-${i}`,reason:'enemy'}));
-  assert.equal(selectBattleAccents(events).size,10);
+  assert.equal(selectBattleAccents(events).size,Math.floor(VFX_LIMITS.field/8));
   const capture={id:101,atMs:0,type:'capture' as const,targetId:'camp-99'};
-  const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(101)&&!selected.has(100));assert.ok([...selected].reduce((n,id)=>n+(id===101?11:8),0)<=80);
+  const selected=selectBattleAccents([...events,capture]);assert.ok(selected.has(101)&&!selected.has(100));assert.ok([...selected].reduce((n,id)=>n+(id===101?11:8),0)<=VFX_LIMITS.field);
 });
 
 test('U11 H15: last-camp alerts track new threats, rate-limit and do not replay restored warnings',()=>{
@@ -42,7 +43,7 @@ test('U11 H15: last-camp alerts track new threats, rate-limit and do not replay 
 test('N68: previews report conversion and independent volley rounding without mutating state',()=>{
   const b=createBattle('L03',{id:'preview',firstDragCompleted:true,ruleRevision:'1.5'}),s=b.camps.find(c=>c.id==='L03-P2')!,t=b.camps.find(c=>c.type==='fort')!;
   s.garrison=21;const before=JSON.stringify(b),p=dispatchPreview(b,s,t,false);
-  assert.equal(p.sent,10);assert.equal(p.retained,11);assert.equal(p.volleyDamage,3);assert.equal(p.valid,true);assert.match(p.conversion,/弓兵 → 守备兵（占领后）/);assert.equal(JSON.stringify(b),before);
+  assert.equal(p.sent,10);assert.equal(p.retained,11);assert.equal(p.volleyDamage,3);assert.equal(p.valid,true);assert.match(p.conversion,/弓兵 → 铁卫兵（占领后）/);assert.equal(JSON.stringify(b),before);
   t.owner='P';assert.match(dispatchPreview(b,s,t,false).conversion,/到达后/);
 });
 test('v1.5 K04 K05: preview and accepted march agree at the integer-ms minimum',()=>{
@@ -121,4 +122,17 @@ test('major city alerts use aggregate nearby enemy strength, reject distant/weak
   b.status='paused';const before=JSON.stringify(b);assert.equal(alerts.update(b).fresh,false);assert.equal(JSON.stringify(b),before);
   army.remainingCount=23;assert.equal(alerts.update(b).campId,null);
   army.remainingCount=24;army.faction='P';assert.equal(alerts.update(b).campId,null);
+});
+
+test('report titles distinguish tied first, deadline placements and elimination regardless of rank',()=>{
+  const r={reason:'deadline' as const,playerRank:1,independentWinner:null,ranks:{P:1,E1:1},atMs:180000,
+    stats:[{faction:'P' as const,camps:1,troops:10,rank:1},{faction:'E1' as const,camps:1,troops:10,rank:1}]};
+  assert.equal(resultTitle({...r,independentWinner:'P'}),'大胜');
+  assert.equal(resultTitle(r),'平局');
+  for(const [playerRank,title] of [[2,'惜败'],[3,'落败'],[4,'败北']] as const){
+    const loss={...r,playerRank,independentWinner:'E1' as const};
+    assert.equal(resultTitle(loss),title);
+    assert.equal(resultTitle({...loss,reason:'eliminated'}),'败北');
+    assert.equal(resultTitle({...loss,reason:'last-camp',stats:[{...r.stats[0]!,camps:0,troops:0}]}),'败北');
+  }
 });

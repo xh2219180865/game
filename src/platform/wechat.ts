@@ -1,3 +1,4 @@
+import { GAME_TITLE } from '../game-title.ts';
 import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadWechatFont } from './fonts.ts';
 import {wechatSharing,type WechatSharingApi} from './wechat-sharing.ts';
@@ -11,7 +12,7 @@ import { getArtStatus, loadArt, retryArt, type ArtImage } from '../render/assets
 
 interface Touch {identifier:number;clientX:number;clientY:number}
 interface TouchEvent {changedTouches:Touch[]}
-interface WindowInfo {windowWidth:number;windowHeight:number;pixelRatio:number;safeArea?:{top:number;bottom:number}}
+interface WindowInfo {windowWidth:number;windowHeight:number;pixelRatio:number;statusBarHeight?:number;safeArea?:{top:number;bottom:number}}
 interface WechatPort extends WechatSharingApi {
   getLaunchOptionsSync?():{query?:unknown};
   loadFont?(path:string):string|null;
@@ -62,19 +63,23 @@ view=new GameView(ctx,session,()=>{if(!hidden){audio.warning(session.profile?.se
 view.soundPreview=()=>audio.preview();
 view.sharing=wechatSharing(wx,()=>{
   const record=session.profile?.latestResult;
-  if(session.page==='result'&&record?.campaignCode){const own=record.result?.stats.find(s=>s.faction==='P');return {title:own?`谋定山河 · 挑战 ${own.camps} 城／${own.troops} 兵`:'谋定山河 · 同图挑战',code:record.campaignCode};}
-  return {title:'谋定山河 · 邀友同图一战',code:session.page==='prepare'?session.preparationCode()??undefined:undefined};
+  if(session.page==='result'&&record?.campaignCode){const own=record.result?.stats.find(s=>s.faction==='P');return {title:own?`${GAME_TITLE} · 挑战 ${own.camps} 城／${own.troops} 兵`:`${GAME_TITLE} · 同图挑战`,code:record.campaignCode};}
+  return {title:`${GAME_TITLE} · 邀友同图一战`,code:session.page==='prepare'?session.preparationCode()??undefined:undefined};
 });
 let loaded=false,incoming:string|null=null,lastIncoming:string|null=null;
 try{incoming=launchCampaign(typeof wx.getLaunchOptionsSync==='function'?wx.getLaunchOptionsSync().query:undefined);}catch{/* Launch metadata is optional on old runtimes. */}
 function receiveCampaign(code:string|null):void{if(code===null)return;if(!loaded){incoming=code;return;}if(code===lastIncoming)return;lastIncoming=code;if(session.receiveChallenge(code)&&session.page==='battle')void session.suspend();}
 function resize():void{
-  const info=(typeof wx.getWindowInfo==='function'?wx.getWindowInfo():wx.getSystemInfoSync()),ratio=Math.min(info.pixelRatio,3),safeTop=info.safeArea?.top??16;
+  const info=(typeof wx.getWindowInfo==='function'?wx.getWindowInfo():wx.getSystemInfoSync()),ratio=Math.min(info.pixelRatio,3);
+  const validY=(y?:number):y is number=>typeof y==='number'&&Number.isFinite(y)&&y>=0&&y<=info.windowHeight;
+  const safeTop=Math.max(validY(info.safeArea?.top)?info.safeArea.top:16,validY(info.statusBarHeight)?info.statusBarHeight:0);
   let menuBottom:number|undefined;
   try{menuBottom=(typeof wx.getMenuButtonBoundingClientRect==='function'?wx.getMenuButtonBoundingClientRect():undefined)?.bottom;}catch{/* Some runtimes cannot report menu geometry. */}
-  const top=typeof menuBottom==='number'&&Number.isFinite(menuBottom)&&menuBottom>safeTop&&menuBottom<=info.windowHeight?menuBottom+6:safeTop+44;
+  const top=validY(menuBottom)&&menuBottom>safeTop?menuBottom+6:safeTop+44;
+  const bottom=validY(info.safeArea?.bottom)&&info.safeArea.bottom>safeTop?info.windowHeight-info.safeArea.bottom:0;
   canvas.width=Math.round(info.windowWidth*ratio);canvas.height=Math.round(info.windowHeight*ratio);ctx!.setTransform(ratio,0,0,ratio,0,0);
-  view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom:Math.max(12,info.windowHeight-(info.safeArea?.bottom??info.windowHeight))};
+  view.pixelRatio=ratio;
+  view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom:Math.max(12,bottom)};
   view.cancel();
 }
 wx.onTouchStart(e=>{if(hidden)return;if(session.profile?.settings.sound){audio.unlock();audio.click(true);}for(const t of e.changedTouches)view.down(t.identifier,t.clientX,t.clientY);});

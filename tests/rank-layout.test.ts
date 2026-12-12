@@ -33,7 +33,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`rank 
     // Scroll to the actual action; expansion and collapse are presentation-only.
     v.wheel(10000);render();const open=v.regions.find(r=>r.id==='rank-rules')!;assert.ok(open);open.run();render();
     const seen=new Set<string>();for(let step=0;step<14;step++){render();for(const t of d.texts)if(t.visible&&t.y>126&&t.y<height!-34)seen.add(t.text);v.wheel(90);}
-    assert.ok([...seen].join('').includes('大将军'));assert.ok([...seen].join('').includes('旧局仍按开局时约定计分。'));
+    assert.ok([...seen].join('').includes('大将军'));assert.ok([...seen].join('').includes('第四或放弃不扣军功。'));
     v.wheel(-10000);render();
     for(let i=0;i<25&&!v.regions.some(r=>r.id==='rank-rules');i++){v.wheel(50);render();}
     const close=v.regions.find(r=>r.id==='rank-rules')!;assert.ok(close);close.run();

@@ -43,7 +43,7 @@ test('Delaunay handles triangles, cocircular and collinear points; invalid geome
   assert.equal(delaunayEdges([{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]).length,5);
   assert.equal(delaunayEdges([{x:0,y:0},{x:1,y:0},{x:2,y:0},{x:3,y:0}]).length,3);
   assert.throws(()=>delaunayEdges([{x:0,y:0},{x:0,y:0},{x:0,y:1}]));
-  for(const spec of [{version:4,template:'radial',seed:0},{version:1,template:'unknown',seed:0},{version:1,template:'poisson',seed:-1},{version:1,template:'poisson',seed:NaN},{version:1,template:'poisson',seed:2**32}])assert.throws(()=>generateTopology(spec as never));
+  for(const spec of [{version:5,template:'radial',seed:0},{version:1,template:'unknown',seed:0},{version:1,template:'poisson',seed:-1},{version:1,template:'poisson',seed:NaN},{version:1,template:'poisson',seed:2**32}])assert.throws(()=>generateTopology(spec as never));
   assert.throws(()=>poissonPoints(0,13,[]));assert.throws(()=>sampleBezier([{x:0,y:NaN}]));
 });
 
@@ -76,7 +76,7 @@ for(const template of ['radial','pass','poisson'] as const)test(`${template}: re
   }
   advanceSimulation(b,12000);validateBattle(b);
   const wrong=JSON.parse(JSON.stringify(b));wrong.topology.seed++;assert.throws(()=>validateBattle(wrong));
-  const bad=JSON.parse(JSON.stringify(b));bad.topology.version=4;assert.throws(()=>validateBattle(bad));
+  const bad=JSON.parse(JSON.stringify(b));bad.topology.version=5;assert.throws(()=>validateBattle(bad));
   const old=createBattle(map.id,{id:'old'});assert.equal(battleMap(old),MAPS[map.id]);validateBattle(old);
 });
 

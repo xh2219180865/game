@@ -28,7 +28,9 @@ export function bronzeMeritCoin(c:CanvasRenderingContext2D,x:number,y:number,r:n
   for(const [radius,color]of [[r-1,'#D2AE66'],[r-3,'#4F3B20'],[r-4,'#B99B5D']] as const){c.strokeStyle=color;c.lineWidth=.8;c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.stroke();}
   c.strokeStyle='#D0B37766';for(let i=0;i<28;i++){const a=i*Math.PI/14;c.beginPath();c.moveTo(Math.cos(a)*(r-3),Math.sin(a)*(r-3));c.lineTo(Math.cos(a)*(r-1),Math.sin(a)*(r-1));c.stroke();}
   c.fillStyle='#4C665241';for(let i=0;i<12;i++){c.beginPath();c.arc(Math.sin(i*3.7)*r*.72,Math.cos(i*7.9)*r*.72,1+i%2,0,Math.PI*2);c.fill();}
-  c.font=`700 ${r*1.08}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#DEBE7D';c.fillText(label,.5,1);c.fillStyle='#463A22';c.fillText(label,0,0);c.restore();
+  c.font=`700 ${r*1.08}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';
+  c.lineJoin='round';c.lineWidth=2.2;c.strokeStyle='#321D0D';c.strokeText(label,0,0);
+  c.fillStyle='#FFF2BD';c.fillText(label,0,0);c.restore();
 }
 
 export function recordTag(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,kind:'city'|'troops'|'time'):void{

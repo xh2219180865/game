@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { ART_SOURCES, loadArt, type ArtImage } from '../src/render/assets.ts';
 import { building, soldier } from '../src/render/art.ts';
+import { CAMP_ART_BOX } from '../src/render/camp-architecture.ts';
 import { infantryWalkFrame, infantryDistanceFrame, SAMPLE_SPRITE_CROPS } from '../src/render/sample-sprite-regions.ts';
 
 type Call={op:string;args:unknown[]};
@@ -87,20 +88,21 @@ test('three sample camp silhouettes use progressively wider footprints and the s
     crops.add(JSON.stringify(image.args.slice(1,5)));const [x,y,w,h]=image.args.slice(5) as number[];widths.push(w!);
     assert.deepEqual(d.calls.find(c=>c.op==='translate')?.args,[90,120]);
     assert.deepEqual(d.calls.find(c=>c.op==='scale')?.args,[1,1]);
-    assert.ok(Math.abs(x!+w!/2)<1e-10);assert.ok(Math.abs(y!+h!-22)<1e-10);assert.ok(h!<=56);
+    assert.ok(Math.abs(x!+w!/2)<1e-10);assert.ok(Math.abs(y!+h!-22)<1e-10);
+    assert.ok(h!<=CAMP_ART_BOX[tier].height+1e-10);
+    assert.ok(Math.abs(w!-CAMP_ART_BOX[tier].width)<1e-10);
   }
-  assert.ok(widths[0]!<widths[1]!&&widths[1]!<widths[2]!&&widths[2]!<=66);assert.equal(crops.size,3);
+  assert.ok(widths[0]!<widths[1]!&&widths[1]!<widths[2]!&&widths[2]!<=widths[1]!*1.08);assert.equal(crops.size,3);
 });
 
-test('missing infantry motion falls back to the new static sprite, while a missing city atlas uses complete Canvas architecture',async()=>{
+test('missing infantry motion falls back to the new static sprite, while a missing city atlas uses a text caption',async()=>{
   for(const kind of ['camp','troop'] as const)for(const fail of ['sample','all'] as const){
     await loaded();const d=drawing(fail);
     if(kind==='camp')building(d.ctx,90,120,28,'barracks',3,'P');else soldier(d.ctx,90,120,'infantry','P',1,.8,0,-1,5);
     d.balanced();const images=d.calls.filter(c=>c.op==='drawImage');assert.equal(images.length,kind==='camp'?1:2);
     assert.deepEqual(images.map(c=>(c.args[0] as ArtImage).src),kind==='camp'?[ART_SOURCES.battlefield]:[ART_SOURCES.sample,ART_SOURCES.battlefield]);
-    if(fail==='all')assert.ok(d.calls.some(c=>c.op==='fillRect'),'unavailable atlases still produce a complete visible fallback');
-    else assert.ok(!d.calls.some(c=>c.op==='ellipse'),'one motion failure retains the painted identity');
-    assert.ok(!d.calls.some(c=>c.op==='fillText'),'fallback never invents troop counts');
+    assert.deepEqual(d.calls.filter(c=>c.op==='fillText').map(c=>c.args[0]),fail==='all'?[kind==='camp'?'步 3级':'步']:[]);
+    assert.ok(!d.calls.some(c=>['ellipse','fillRect','lineTo','stroke'].includes(c.op)),'no vector substitutes');
   }
 });
 

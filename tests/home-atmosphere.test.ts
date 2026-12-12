@@ -30,6 +30,16 @@ for(const [w,h]of [[320,568],[375,812],[430,932]])test(`home atmosphere ${w}: vi
   }
 });
 
+test('home firelight follows the painted braziers through horizontal and vertical cover crops',()=>{
+  for(const [w,h] of [[390,844],[320,568]] as const){
+    const centers=scene(w,h,1500).filter(call=>call.op==='translate');
+    const scale=Math.max(w/700,h/1400);
+    for(const [x,y] of [[368,620],[653,613]] as const){
+      const px=w/2+(x-350)*scale,py=h/2+(y-700)*scale;
+      assert.equal(centers.filter(({args})=>Math.hypot(Number(args[0])-px,Number(args[1])-py)<4).length,2);
+    }
+  }
+});
 test('home atmosphere: reduced motion is identical across time, with a stable lit scene instead of flicker',()=>{
   assert.deepEqual(scene(375,812,0,true),scene(375,812,98233,true));
   assert.ok(scene(375,812,0,true).filter(c=>c.op==='fill').length>=7);
@@ -51,7 +61,8 @@ test('animated home preserves every click region, authoritative profile and stor
 });
 for(const width of [320,375,430])test(`sound preview ${width}: one tap auditions without toggling or saving and is unavailable when sound is off`,()=>{
   const h=home();h.v.viewport={width,height:812,top:48,bottom:12};h.s.page='settings';h.s.profile!.settings.sound=true;h.v.draw(0);
-  const r=h.v.regions.find(r=>r.id==='test-sound')!;assert.ok(r);assert.ok(r.w>=44&&r.h>=44);const sound=h.v.regions.find(region=>region.id==='setting-sound')!;assert.ok(r.y+r.h<=sound.y,'preview has its own header row and cannot toggle sound');assert.ok(r.x>=24&&r.x+r.w<=width-24);
+  const r=h.v.regions.find(r=>r.id==='test-sound')!;assert.ok(r);assert.ok(r.w>=44&&r.h>=44);const sound=h.v.regions.find(region=>region.id==='setting-sound')!;assert.equal(r.y,sound.y);assert.equal(r.h,sound.h);
+  assert.ok(r.x+r.w<=sound.x&&sound.hint!.x+sound.hint!.w+3<=r.x,'preview is separated from both switch tap areas');assert.ok(r.x>=24&&r.x+r.w<=width-24);
   const before=JSON.stringify(h.s.profile);h.v.down(1,r.x+r.w/2,r.y+r.h/2);h.v.up(1,r.x+r.w/2,r.y+r.h/2);
   assert.equal(h.previews(),1);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.writes(),0);
   h.s.profile!.settings.sound=false;h.v.draw(1);assert.ok(!h.v.regions.some(region=>region.id==='test-sound'));r.run();assert.equal(h.previews(),1,'a stale preview cannot play after sound is disabled');

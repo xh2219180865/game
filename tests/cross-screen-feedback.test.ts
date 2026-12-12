@@ -4,19 +4,44 @@ import { CrossScreenFeedback,CROSS_SCREEN_LIMIT } from '../src/render/cross-scre
 import { createBattle,applyBattleAction,advanceBattle } from '../src/core/battle.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 import type { BattleEvent } from '../src/core/types.ts';
+import { GameView } from '../src/render/game.ts';
+import { GameSession } from '../src/app/session.ts';
+import { freshProfile } from '../src/core/progress.ts';
 const battle=()=>createBattle('A01',{id:'cross',ruleRevision:'1.8',engagementVersion:1,pace:{version:1,durationMs:180000},firstDragCompleted:true});
 function pool(f:CrossScreenFeedback){return (f as unknown as {shots:{kind:string;at:number;life:number;x:number;y:number;tx:number;ty:number}[]}).shots;}
-test('real barrage uses committed nearest support and damage without waiting for the 30-arrow volley',()=>{
+test('real barrage uses committed nearest support and damage without waiting for the 15-arrow volley',()=>{
  const b=battle(),fx=new CrossScreenFeedback(),target=b.camps.find(c=>c.id==='A01-N4')!;target.owner='E1';target.garrison=20;
  const r=applyBattleAction(b,{kind:'card',faction:'P',sequence:1,cardId:'barrage',targetId:target.id});assert.ok(r.ok);assert.equal(target.garrison,14);
  for(const e of r.events)fx.consume(b,e,false);const event=r.events.find(e=>e.type==='card')!,source=b.camps.find(c=>c.id===event.sourceId)!;
- const arrows=pool(fx).filter(p=>p.life&&p.kind==='arrow');assert.equal(arrows.length,30);assert.ok(arrows.every(p=>p.x===source.x&&p.y===source.y-18&&Math.hypot(p.tx-target.x,p.ty-target.y)<=38.0001));
+ const arrows=pool(fx).filter(p=>p.life&&p.kind==='arrow');assert.equal(arrows.length,15);assert.ok(arrows.every(p=>p.x===source.x&&p.y===source.y-18&&Math.hypot(p.tx-target.x,p.ty-target.y)<=38.0001));
  const before=JSON.stringify(b),d=canvasRecorder();for(const t of [0,100,280,350,449,450]){b.gameMs=t;fx.drawProjectiles(d.ctx,b,0,0,1,390,0,760,false);}b.gameMs=0;assert.equal(JSON.stringify(b),before);assert.equal(pool(fx).filter(p=>p.life).length,0);assert.equal(d.depth(),0);
+});
+
+test('arrows and actual damage meet at the recorded position even if the last soldier fell',()=>{
+ const b=battle(),target=b.camps.find(c=>c.id==='A01-N4')!,home=b.camps.find(c=>c.owner==='P')!;
+ target.owner='E1';target.garrison=4;
+ const move=applyBattleAction(b,{kind:'dispatch',sourceId:target.id,targetId:home.id,faction:'E1',sequence:1});
+ assert.ok(move.ok);
+ const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
+ const profile=freshProfile(0,'barrage');s.profile=profile;s.page='battle';profile.settings.reducedMotion=false;
+ profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
+ const view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};view.draw(0);
+ const shot=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});
+ assert.ok(shot.ok);assert.equal(b.armies.length,0);
+ const loss=shot.events.find(e=>e.type==='army-loss')!;assert.equal(loss.amount,2);assert.ok(loss.position);
+ const before=JSON.stringify(b);view.events(shot.events);
+ const fx=(view as unknown as {crossScreen:CrossScreenFeedback}).crossScreen;
+ assert.ok(pool(fx).some(a=>a.life&&a.tx===loss.position!.x&&a.ty===loss.position!.y));
+ d.texts.length=0;view.draw(9999);assert.ok(!d.texts.some(t=>t.text==='-2'));
+ assert.equal(JSON.stringify(b),before);
+ b.gameMs=355;d.texts.length=0;view.draw(10000);
+ assert.equal(d.texts.filter(t=>t.text==='-2').length,2,'one receipt each for city and army');
+ assert.equal(d.depth(),0);
 });
 test('bounded slots reuse identities; duplicate, stale, future and invalid events cannot create bursts',()=>{
  const b=battle(),fx=new CrossScreenFeedback(),slots=pool(fx).slice();const e:BattleEvent={id:1,type:'card',reason:'barrage',sourceId:b.camps[0]!.id,targetId:b.camps[1]!.id,atMs:0};
- fx.consume(b,e,false);fx.consume(b,e,false);assert.equal(pool(fx).filter(p=>p.life).length,30);
- for(const atMs of [NaN,-1,10])fx.consume(b,{...e,id:2,atMs},false);assert.equal(pool(fx).filter(p=>p.life).length,30);
+ fx.consume(b,e,false);fx.consume(b,e,false);assert.equal(pool(fx).filter(p=>p.life).length,15);
+ for(const atMs of [NaN,-1,10])fx.consume(b,{...e,id:2,atMs},false);assert.equal(pool(fx).filter(p=>p.life).length,15);
  for(let id=2;id<200;id++)fx.consume(b,{...e,id},false);assert.equal(pool(fx).length,CROSS_SCREEN_LIMIT);assert.ok(slots.every((p,i)=>p===pool(fx)[i]));fx.reset();assert.ok(pool(fx).every(p=>!p.life));
 });
 test('reduced barrage stays static and quiet mode suppresses shake, wind and ember loops',()=>{
@@ -30,8 +55,14 @@ test('heat starts at 250ms, lasts 250ms and real march leaves no trail after arr
  const b=battle(),fx=new CrossScreenFeedback(),d=canvasRecorder(),target=b.camps[1]!;
  fx.consume(b,{id:0,type:'card',reason:'feint',atMs:0,targetId:target.id,faction:'P'},false);assert.equal(fx.shake(249,false),0);assert.notEqual(fx.shake(280,false),0);assert.equal(fx.shake(500,false),0);
  const source=b.camps.find(c=>c.owner==='P')!;source.garrison=40;const r=applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:'A01-N2',march:true});assert.ok(r.ok);for(const e of r.events)fx.consume(b,e,false);
- let marks=0;d.ctx.ellipse=()=>{marks++;};b.gameMs=100;fx.drawTrails(d.ctx,b,0,0,1,false);assert.ok(marks>0);marks=0;fx.drawTrails(d.ctx,b,0,0,1,true);assert.equal(marks,0);
- advanceBattle(b,b.armies[0]!.arrivalAtMs);fx.drawTrails(d.ctx,b,0,0,1,false);assert.equal(marks,0);
+ const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
+ const profile=freshProfile(0,'march');s.profile=profile;s.page='battle';
+ profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
+ const view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};view.events(r.events);
+ let marks=0;const stroke=d.ctx.stroke;d.ctx.stroke=()=>{if(d.ctx.strokeStyle==='#FFE5A1')marks++;stroke.call(d.ctx);};
+ b.gameMs=100;profile.settings.reducedMotion=false;view.draw(100);assert.equal(marks,3);
+ marks=0;profile.settings.reducedMotion=true;view.draw(100);assert.equal(marks,0);
+ advanceBattle(b,b.armies[0]!.arrivalAtMs);profile.settings.reducedMotion=false;view.draw(200);assert.equal(marks,0);
 });
 test('edges use only 24px bands and cache radial gradients; both decisive durations are supported',()=>{
  for(const durationMs of [180000,240000] as const){const b=battle();b.pace!.durationMs=durationMs;b.deadlineMs=durationMs;b.gameMs=durationMs*.75;

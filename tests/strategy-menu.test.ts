@@ -73,6 +73,16 @@ for(const [width,height]of SIZES)test(`library compact card ${width}: all eleven
     assert.ok(body.length>=3&&body.length<=5,`${id}: ${body.length} lines`);
     for(const line of body)assert.ok(line.visible&&line.left>=surface.x+12&&line.right<=surface.x+surface.w-12,line.text);
     const text=body.map(t=>t.text).join('');assert.ok(text.includes(CARDS[id].kind==='active'?'冷却':'通关'));
+    assert.doesNotMatch(text,/不增伤害|不伤现有守军|不补兵|不免费补兵|不减伤/);
+    const scene=h.d.marks.slice(0,title).filter(m=>m.visible&&m.y>surface.y&&m.y<surface.y+surface.h).map(m=>m.text);
+    if(id==='recall'||id==='ambush'){
+      assert.ok(scene.includes(id==='recall'?'原路回援':'敌军减速'));
+      assert.match(text,/前往战前布阵/);assert.doesNotMatch(text,/开战即可用/);
+      assert.doesNotMatch(scene.join(''),/领取前|首张扩军|20 \/ 5[02]/);
+      assert.match(text,id==='recall'?/1\.3 倍速.*出发城.*上限 64/:/折兵 25%.*8 兵.*10 秒.*减速 45%/);
+    }
+    if(id==='fortification')assert.ok(scene.includes('20 / 50')&&scene.includes('20 / 55'));
+    if(id==='supply')assert.match(text,/10 兵/);
     assert.ok(!h.v.regions.some(r=>r.id==='card-rules'||r.id==='card-sheet-done'));
     const geometry=rect(close);h.v.wheel(10000);h.draw();assert.deepEqual(rect(h.find('card-sheet-close')),geometry);h.v.wheel(-10000);h.draw();assert.deepEqual(rect(h.find('card-sheet-close')),geometry);
     h.tap('card-sheet-close');h.draw();assert.deepEqual(h.v.regions.filter(r=>r.id.startsWith('library-')).map(rect),grid);assert.deepEqual(h.snapshot(),before);

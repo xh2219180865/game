@@ -20,7 +20,7 @@ for(const id of ['farming','logistics','fortification'] as const)for(const fail 
   if(fail)h.fail();await h.s.claim(id);const text=h.draw();
   if(fail){assert.equal(h.s.page,'recovery');assert.equal(h.s.profile!.passiveLevels[id],0);assert.ok(!text.includes('当前生效 1 层'));return;}
   assert.equal(h.s.page,'home');assert.equal(h.s.profile!.passiveLevels[id],1);assert.ok(text.includes('当前生效 1 层'));
-  assert.ok(text.includes(id==='logistics'?'当前移速加成 +3.00%':id==='farming'?'当前产兵加成 +4.00%':'当前容量加成 +4.00%'));
+  assert.ok(text.includes(id==='logistics'?'当前普通移速加成 +7.50%':id==='farming'?'当前产兵加成 +5.00%':'当前容量加成 +10.00%'));
   assert.ok(!text.includes('→'));const saved=[...h.data];await h.s.claim(id);assert.equal(h.s.profile!.passiveLevels[id],1);assert.deepEqual([...h.data],saved);
   await h.s.load();assert.equal(h.s.profile!.passiveLevels[id],1);
 });

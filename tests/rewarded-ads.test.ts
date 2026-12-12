@@ -24,9 +24,13 @@ test('duplicate clicks, late completion after new match, failed save and overflo
  const full=await harness();await finish(full.s);full.s.profile!.rankPoints=Number.MAX_SAFE_INTEGER;full.s.profile!.highestRankPoints=Number.MAX_SAFE_INTEGER;assert.equal(await full.s.watchReward('merit-double'),false);assert.equal(full.s.profile!.latestResult!.bonusMerit,undefined);
 });
 test('map demo changes only preparation topology, preserves assets, rejects stale map and active challenge',async()=>{
- const h=await harness();h.s.page='prepare';const seed=h.s.nextTopology.seed,before=structuredClone(h.s.profile);assert.equal(await h.s.watchReward('map-reroll'),true);assert.notEqual(h.s.nextTopology.seed,seed);assert.deepEqual(h.s.profile,before);
+ const h=await harness();h.s.page='prepare';const fixed=h.s.nextTopology,before=structuredClone(h.s.profile);
+ assert.equal(await h.s.watchReward('map-reroll'),false);assert.deepEqual(h.s.nextTopology,fixed);
+ h.s.selectMap('radial','random');const seed=h.s.nextTopology.seed;
+ assert.equal(await h.s.watchReward('map-reroll'),true);assert.notEqual(h.s.nextTopology.seed,seed);assert.deepEqual(h.s.profile,before);
  const code=h.s.preparationCode()!;h.s.importCampaign(code);assert.equal(await h.s.watchReward('map-reroll'),false);
- let complete!:(o:AdOutcome)=>void;const delayed=await harness({mode:'mock',watch(){return new Promise(r=>complete=r);}});delayed.s.page='prepare';const pending=delayed.s.watchReward('map-reroll');delayed.s.selectMap('pass','random');const chosen=structuredClone(delayed.s.nextTopology);complete('completed');assert.equal(await pending,false);assert.deepEqual(delayed.s.nextTopology,chosen);
+ let complete!:(o:AdOutcome)=>void;const delayed=await harness({mode:'mock',watch(){return new Promise(r=>complete=r);}});delayed.s.page='prepare';delayed.s.selectMap('radial','random');
+ const pending=delayed.s.watchReward('map-reroll');delayed.s.selectMap('pass','random');const chosen=structuredClone(delayed.s.nextTopology);complete('completed');assert.equal(await pending,false);assert.deepEqual(delayed.s.nextTopology,chosen);
 });
 
 test('lost write callback confirms exactly once; unknown save outcome recovers the committed bonus without replay',async()=>{

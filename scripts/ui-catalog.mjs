@@ -1,3 +1,4 @@
+import { GAME_TITLE } from '../src/game-title.ts';
 // Isolated Canvas screenshots: current page routes, real pointer actions, no player storage.
 import {build} from 'esbuild';
 import {createServer} from 'node:http';
@@ -78,7 +79,7 @@ try{
   catalog.push({...spec,width,height,file,...info});console.log(`Captured ${spec.name} (${width}×${height})`);
  }
  await writeFile(join(output,'catalog.json'),JSON.stringify({generatedAt:new Date().toISOString(),note:'内存测试数据；已移除的全屏页面不再生成。',cases:catalog},null,2)+'\n');
- await writeFile(join(output,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>谋定山河 · 精简页面验收</title><style>body{background:#181512;color:#ead7b4;font:16px system-ui;margin:24px}main{display:flex;flex-wrap:wrap;gap:24px}figure{margin:0;width:300px}img{width:100%;height:auto}figcaption{padding:12px 0}</style><h1>谋定山河 · 精简页面验收</h1><p>固定内存数据，390×844 为主；战报另含 280、320、375、430 宽度。旧全屏营地、行军列表与军令一览已移除。</p><main>'+catalog.map(c=>`<figure><a href="${c.file}"><img loading="lazy" src="${c.file}" alt="${c.name}"></a><figcaption>${c.name} · ${c.width}×${c.height}</figcaption></figure>`).join('')+'</main></html>');
+ await writeFile(join(output,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>' + GAME_TITLE + ' · 精简页面验收</title><style>body{background:#181512;color:#ead7b4;font:16px system-ui;margin:24px}main{display:flex;flex-wrap:wrap;gap:24px}figure{margin:0;width:300px}img{width:100%;height:auto}figcaption{padding:12px 0}</style><h1>' + GAME_TITLE + ' · 精简页面验收</h1><p>固定内存数据，390×844 为主；战报另含 280、320、375、430 宽度。旧全屏营地、行军列表与军令一览已移除。</p><main>'+catalog.map(c=>`<figure><a href="${c.file}"><img loading="lazy" src="${c.file}" alt="${c.name}"></a><figcaption>${c.name} · ${c.width}×${c.height}</figcaption></figure>`).join('')+'</main></html>');
  console.log(`Catalog: ${join(output,'index.html')} (${catalog.length} screenshots)`);
 }finally{
  for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Catalog stopped'));}pending.clear();

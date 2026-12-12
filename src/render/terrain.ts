@@ -1,3 +1,4 @@
+import { UI } from './ui-theme.ts';
 import { drawArt } from './assets.ts';
 import {drawBattlefieldScenery,type SceneryRoute} from './battlefield-scenery.ts';
 
@@ -16,7 +17,7 @@ function oval(ctx:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:number
 }
 
 /** Draw beneath battle routes and camps, in the caller's local battlefield rectangle. */
-export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:number,camps:readonly CampCenter[],mapId:string,routes:readonly SceneryRoute[]=[],subdued=false):boolean{
+export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:number,camps:readonly CampCenter[],mapId:string,routes:readonly SceneryRoute[]=[],fieldLighting=false):boolean{
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return false;
   const centers=camps.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
   let seed=0;for(let i=0;i<mapId.length;i++)seed=(seed*31+mapId.charCodeAt(i))>>>0;
@@ -25,13 +26,15 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
   const artwork=TERRAIN_BY_MAP[mapId as keyof typeof TERRAIN_BY_MAP]??'terrain-plains';
   const ground=GROUND[artwork];
   ctx.fillStyle=ground[0];ctx.fillRect(0,0,width,height);
-  // Warm grey earth ties the battlefield to the courtyard's stone and foliage.
-  // Existing landscape pigments use ordinary source-over drawing, without filters.
-  ctx.save();
-  const painted=drawArt(ctx,artwork,0,0,width,height,'cover');ctx.restore();
+  const painted=drawArt(ctx,artwork,0,0,width,height,'cover');
+  if(fieldLighting){
+    const light=ctx.createLinearGradient(0,height*.16,width,height*.8);
+    light.addColorStop(0,UI.field.sun[artwork]);light.addColorStop(.5,'#F6D06906');
+    light.addColorStop(1,artwork==='terrain-plains'?'#384E2129':'#502D171F');
+    ctx.fillStyle=light;ctx.fillRect(0,0,width,height);
+  }
   if(painted){
     // Every climate now has its own painted framing; procedural scenery is only a missing-image fallback.
-    if(subdued){ctx.fillStyle='rgba(0,0,0,0.15)';ctx.fillRect(0,0,width,height);}
     ctx.restore();return true;
   }
   // Broad, quiet colour planes leave the battle readable without suggesting impassable terrain.
@@ -58,6 +61,5 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
     oval(ctx,p.x+24*scale,p.y+21*scale,4*scale,1.5*scale,'#A8AA9D');
   }
   drawBattlefieldScenery(ctx,width,height,centers,mapId,routes);
-  if(subdued){ctx.fillStyle='rgba(0,0,0,0.15)';ctx.fillRect(0,0,width,height);}
   ctx.restore();return false;
 }

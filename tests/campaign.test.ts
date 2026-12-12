@@ -8,7 +8,7 @@ import {TEMPLATE_MAPS} from '../src/core/topology.ts';
 import type {BattleResult,BattleEvent} from '../src/core/types.ts';
 
 const sample=():Campaign=>({topology:{version:3,template:'radial',seed:0xffffffff},durationMs:180000,difficulty:'beginner',aiVersion:2,passives:{farming:0,logistics:2,fortification:3}});
-for(const version of [1,2,3] as const)for(const template of ['radial','pass','poisson'] as const)test(`campaign v${version} ${template}: round trip reproduces all camps, abilities, roads and river`,()=>{
+for(const version of [1,2,3,4] as const)for(const template of ['radial','pass','poisson'] as const)test(`campaign v${version} ${template}: round trip reproduces all camps, abilities, roads and river`,()=>{
   for(const seed of [0,101,0xffffffff]){
     const c=sample();c.topology={version,template,seed};c.score={atMs:179999,camps:6,troops:123,rank:1,won:true};
     const code=encodeCampaign(c);assert.ok(code.length<150);assert.deepEqual(parseCampaign(code),c);assert.deepEqual(parseCampaign(`同图挑战！\n战役令：${code}`),c);

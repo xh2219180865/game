@@ -38,7 +38,21 @@ test('an unavailable motion atlas falls back to the existing painted troop inste
       if(key==='save')depth++;if(key==='restore')depth--;
       if(key==='drawImage'){const path=(args[0] as ArtImage).src;paths.push(path);if(path!==ART_SOURCES.battlefield)throw Error('missing motion atlas');}
     };}}) as CanvasRenderingContext2D;
-    soldier(ctx,120,180,type,'E1',1,.4,1,-1,4);
+    soldier(ctx,120,180,type,'E1',1,.4,0,-1,4);
     assert.equal(depth,0);assert.deepEqual(paths,[type==='cavalry'?ART_SOURCES.cavalry:ART_SOURCES.motion,ART_SOURCES.battlefield]);
   }
+});
+
+test('a missing full-draw archer falls back to the current walking frame without a vector bow',async()=>{
+  await loaded();const paths:string[]=[];let depth=0;
+  const ctx=new Proxy({},{get(_t,key){return (...args:unknown[])=>{
+    if(key==='save')depth++;if(key==='restore')depth--;
+    if(key==='drawImage'){
+      const path=(args[0] as ArtImage).src;paths.push(path);
+      if(path===ART_SOURCES.battlefield)throw Error('missing static pose');
+    }
+    assert.ok(key!=='stroke'&&key!=='fillRect'&&key!=='strokeRect');
+  };}}) as CanvasRenderingContext2D;
+  soldier(ctx,120,180,'archer','E1',1,.4,1,-1,4);
+  assert.equal(depth,0);assert.deepEqual(paths,[ART_SOURCES.battlefield,ART_SOURCES.motion]);
 });

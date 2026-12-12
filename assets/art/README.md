@@ -1,5 +1,88 @@
 # 原创美术资源
 
+## 2026-12-12 城池徽章与挂件交付规范
+
+### 位图盘点
+
+本节按当前运行清单整理。下方各日期章节记录历次制作过程，尺寸与加载路径以 [assets.ts](../../src/render/assets.ts) 为准。`raw_assets/` 另有两张面板原稿。浏览器与微信共用以下基础文件，另按实际文件加载可选 PNG。
+
+| 用途 | 运行文件 | 内容 |
+| --- | --- | --- |
+| 城池与静态兵种 | `siege-camps.png` | 656×656，前 3 行是 4 种营地 × 3 级，第 4 行是步、弓、骑、守。母版为 `siege-camps-master.png`，768×768 |
+| 行军动画 | `warfront-infantry.png`、`warfront-foot.png`、`warfront-cavalry.png` | 四兵种各 6 帧。步兵图集另有三级步营样图 |
+| 《兵法录》七策 | `strategy-props.png` | 576×288，征兵、兼行、乡勇、火袭、屯田、神速、扩营和空格。母版 640×320 |
+| 《兵法录》四令 | `strategy-orders.png` | 320×320，箭雨、坚壁、收兵、伏兵。母版 1254×1254 |
+| 框体 | `plaque-frame.png`、`panel-frame.png` | 徽章复用前者的三段式纹理，面板使用后者 |
+| 升级徽章 | [upgrade-arrow.png](upgrade-arrow.png) | 54×54 透明 PNG，战场和玩法说明共用 |
+| 地表与地貌 | `field-plains.jpg`、`field-snow.jpg`、`field-desert.jpg`、`warfront-landforms.png`、`warfront-bridges.png` | 草地、雪地、沙地、地貌与桥梁图集 |
+| 场景 | `warfront-home.jpg`、`field-tent.jpg`、`war-table.jpg`、`drill-yard.jpg`、`order-archive.jpg` | 主界面与各功能页背景 |
+| 首页导航 | [home-nav.png](home-nav.png) | 288×96 透明图集，从左到右为练兵、兵法图鉴、将府。每格 96×96，以 32×32 绘制 |
+
+首页导航用浅色鼓面的木质战鼓表示练兵、红绳竹简表示兵法图鉴、深红布面将旗表示将府。参考 `strategy-props.png` 和 `strategy-orders.png` 的材质，用内置 imagegen 生成[透明母版](home-nav-master.png)（2172×724）。逐格居中，以预乘 Alpha 等比缩小后编码为索引色 PNG。浏览器和微信构建均只打包 `home-nav.png`。
+
+首页插画采用无损渐进式 JPEG 重编码，尺寸和解码像素保持不变。
+
+`buildings.png`、`warfront-camps.png`、`a-battle.png`、`a-battle-sample.png` 等旧图集保留作参考。策略图集的母版文件名均在扩展名前加 `-master`。原城防与兵种徽章由程序绘制，当前没有独立原图。全身军士缩到徽章尺寸时细节会丢失，建议使用下表的近景主体。
+
+### PNG 文件清单
+
+战场、战前缩略图和图鉴按城防能力加载 `assets/props/` 中的 6 张挂件，三个等级共用同一张图。其余可选槽位沿用 `assets/art/`。正面城防徽章只在详情页独立展示，兵力军徽两侧不画徽章或文字。粮仓增兵时，“+”出现在粮仓上方。
+
+| 类别与建议主体 | 正面徽章，64×64 | 城池挂件，128×128 |
+| --- | --- | --- |
+| 步兵 · 旧盔与盾 | 无 | `city-camp-infantry.png` |
+| 弓兵 · 弓与箭囊 | 无 | `city-camp-archer.png` |
+| 骑兵 · 马首与缰绳 | 无 | `city-camp-cavalry.png` |
+| 守备兵 · 厚方盾 | 无 | `city-camp-guard.png` |
+| 箭塔 · 木石哨塔 | `ability_tower.png` | [prop_tower.png](../props/prop_tower.png) |
+| 投石 · 投石车 | `ability_stone.png` | [prop_stone.png](../props/prop_stone.png) |
+| 火油 · 青铜火鼎 | `ability_fire.png` | [prop_fire.png](../props/prop_fire.png) |
+| 木垒 · 弧形木栅 | `ability_wood.png` | [prop_wood.png](../props/prop_wood.png) |
+| 战鼓 · 暗朱皮鼓 | `ability_drum.png` | [prop_drum.png](../props/prop_drum.png) |
+| 粮仓 · 粮囤与麦穗 | `ability_grain.png` | [prop_grain.png](../props/prop_grain.png) |
+
+使用透明 RGBA PNG，sRGB。徽章建议保留 128×128 或更大的分层母稿，导出 64×64，上下左右各留约 3 px 透明边。主物件居中，光线从左上方来。保留旧木、石材、氧化金属等质感，轮廓靠明暗区分。不要烘焙文字、框体、地面、阵营染色或外投影。挂件底边接地，左右留透明余量。
+
+挂件以 `siege-camps-master.png` 第二行的步兵营与守备营为视角参考，以 `strategy-props-master.png` 的火油、麦袋与木栅为材质参考。使用内置 `image_gen` 分别生成洋红底原图，经 `remove_chroma_key.py --auto-key border --soft-matte --despill` 去底。火油淡烟单独去除洋红溢色，保留暖灰色半透明烟气。轻微压低亮度和饱和度后，用预乘 Alpha 和两级 Lanczos 等比缩放，主体长边约 116 px。每张图的 RGB 颜色压缩到 64 色，保留独立的 8 位 Alpha。不同挂件的投影由渲染层绘制。
+
+### 位置与安全区
+
+城防挂件使用 [CITY_FITTINGS](../../src/render/camp-architecture.ts) 的中心坐标和方形绘制尺寸。建筑局部坐标向右、向下为正，基准底边在 `y=22`。战场按 `size / 28` 等比缩放，短屏随建筑整体适配。木垒用连续浅弧环绕城基正前方，[cityBaseLift](../../src/render/field-city.ts) 按等级将城墙和营地挂件一起上移，使门洞下沿高于木垒尖端。其他城防挂件放在左侧，避开右侧营地挂件的预留位置。
+
+| 等级 | 侧方挂件边长 | 木垒中心与边长 |
+| --- | --- | --- |
+| Lv1 | 19 至 26 | (0, 16) · 52 |
+| Lv2 | 23 至 33 | (0, 14.5) · 69 |
+| Lv3 | 27 至 39 | (0, 13) · 87 |
+
+战场和图鉴共用 [drawFieldCity](../../src/render/field-city.ts) 与 [drawCityPlaque](../../src/render/city-identity.ts)。圆形军徽居中显示兵力及容量弧，城防点击区跟随挂件，木垒以左段为准。压制期间挂件与投影降至正常不透明度的 32%，军徽保持清晰。缺失挂件时保留原城池。详情页的独立城防徽章仍可回退到文字。
+
+### 升级金箭头
+
+[upgradeArrowRect](../../src/render/city-identity.ts) 以军徽圆心为原点，向右偏移 14、向上偏移 16 个逻辑像素。箭头边长为 12 个逻辑像素，箭柄贴合原军徽外沿，按住时亮起淡金色。军徽和箭头共用缩放系数。战场单独用 `upgradeTapRect` 保留原来 18×18 的箭头触区和四周 3 像素的触摸余量。平时只有阴影的柔和程度随战局时间轻微变化，暂停时定格，开启“减少动态”时保持静止。图片暂不可用时，原位显示金色“↑”。
+
+使用内置 imagegen 编辑首版圆框箭头，依次参考 [城池](siege-camps.png)、[七策](strategy-props.png) 和 [四令](strategy-orders.png) 的贴图。裁去多余的透明边，等比缩至 54×54，保留透明通道。生成提示词如下。
+
+> 重做图 1 的游戏升级图标，以图 2 的古城工艺和图 3、图 4 的策略道具为真实材质与光色参考。只输出一枚独立的正面向上金箭头形金属军徽，剪影即箭头，彻底去掉圆底和圆框。像从古代城门上取下的一枚鎏金铜饰，宽而有力的三角箭尖，略内收的翼角，粗短直柄，底部平直。略微起脊的宽阔哑光金面占主体，麦穗般温暖的浅金高光，沿整个箭头外形贴一圈窄而厚实的深褐色旧铜斜边，略带锤纹、细小磨损。保持正面左右对称，左上方自然光，厚度只在右下沿微微可见。暗褐古风写实沙盘微缩道具，缩小至 18 像素时一眼就认得。方形透明 PNG，单枚居中，宽高接近 1:1，完整轮廓四周留少量透明边。无背板、无方框、无圆形、无文字、无附加物、无高饱和亮黄、无外发光、无黑描线、无投影，无场景。
+
+为保留微信包余量，`warfront-infantry.png` 只重压缩了 PNG 的 IDAT 数据，从 345,268 字节缩至 327,644 字节。768×512 的全部像素、透明通道、色彩与 EXIF 信息均保持一致。
+
+### 本地验收与打包
+
+运行 `npm run visual`，在浏览器打开 [72 组合图鉴](http://127.0.0.1:4174/city-matrix) 或 [390×844 开局预览](http://127.0.0.1:4174/?screen=battle&scene=readability-live&motion=reduced)。开局预览沿用地图原始兵种、等级、驻军与策略冷却。浏览器设为 390×844。图鉴可切换地表、阵营、容量、火袭、动态及缩放。选择「实战尺寸」核对文字，点城池放大检查。
+
+本地 `npm run dev`、图鉴和战场样板在前台约每 1.2 秒检查一次文件变动。新增、替换、撤下单张图片均可直接预览。离线导出的 HTML 为导出时的快照。微信小游戏和浏览器发布包需重新运行 `npm run build`。未安装的 PNG 不发起请求，已安装但解码失败的文件回退到文字或空挂件。用 `npm run check` 复核测试与项目的微信包体限制。
+
+## 2026-12-12 补充四张军令器物
+
+`strategy-orders.png` 是带透明通道的 2×2 图集，每格 160×160。上排依次为万箭齐发、坚壁固守，下排依次为鸣金收兵、伏兵截道。原有七张器物仍从 `strategy-props.png` 取图。
+
+以项目已有的 `strategy-props.png` 为风格参考，用内置 imagegen 生成 `strategy-orders-master.png`（1254×1254）。母版仅供美术维护，发布图使用 `sips -Z 320 strategy-orders-master.png --out strategy-orders.png` 等比缩小，构建只打包发布图。
+
+生成提示词
+
+> 将参考图集改绘为方形 2×2 透明游戏精灵图集，四格全部换成新器物。保持参考图的三国写实手绘笔触、暖灰棕色旧木、磨损青铜、粗麻、左上侧光和清晰的大轮廓，缩至 32 像素仍容易分辨。左上为三支带羽尾的木箭斜向左下飞落，右上为厚重木盾靠着一小段灰砖城垛，左下为有暗红挂绳的圆铜锣与木槌，右下为半藏在枯黄芦苇丛中的旧铁盔，露出短小暗红缨。四件等大，完整居于各自象限的中心，象限四边留透明空隙，互不接触。无人物、无文字、无边框、无底板、无发光，背景完全透明。
+
 ## 2026-12-06 图集发布尺寸下调（包体余量）
 
 新增军牌与面板两张贴图后微信包超出 3.5 MiB 余量线（HEAD 基线本已 3.55 MiB）。以下五张 RGBA 图集经预乘 alpha 盒式降采样重新发布，原尺寸母版保留为同名 `-master.png`，不进入运行清单与构建包；裁切窗均为比例 UV，无需改动：

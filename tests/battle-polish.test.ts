@@ -1,7 +1,7 @@
-import {PLAQUE,plaqueMetal} from '../src/render/plaque-material.ts';
+import {PLAQUE} from '../src/render/plaque-material.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureScale, drawCampGlow, drawStrategyTarget, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureStandard } from '../src/render/battle-polish.ts';
+import { captureScale, drawCampGlow, drawStrategyTarget, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureGlow } from '../src/render/battle-polish.ts';
 import { factionColor, campPennant } from '../src/render/art.ts';
 import { drawFieldHeader } from '../src/render/battlefield-ui.ts';
 import type { BattleEvent } from '../src/core/types.ts';
@@ -44,6 +44,14 @@ test('ground rings and routes use deterministic game time, static reduction and 
 test('city grounding is static earth rather than a rotating ownership ring',()=>{
   const d=canvas(),traces=[0,500].map(t=>{d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},3,'P',t,false);d.balanced();return [...d.calls];});
   assert.deepEqual(traces[0],traces[1]);assert.ok(!traces[0]!.some(c=>c.op==='rotate'));
+  const inner=new Set<unknown>();
+  for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3]){
+    d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},tier,owner,500,true);d.balanced();
+    const rings=d.calls.filter(c=>c.op==='ellipse'),inks=d.calls.filter(c=>c.op==='stroke').map(c=>c.state.strokeStyle);
+    assert.equal(rings.length,tier===3?2:0);
+    if(tier===3){assert.deepEqual(rings.map(c=>c.args[2]),[34,31.5]);assert.equal(inks[1],'#DBB66A');inner.add(inks[2]);}
+  }
+  assert.equal(inner.size,5);
 });
 test('capture waves expire exactly, have bounded radii and reject invalid input',()=>{
   for(const age of [-1,0,120,619,620,NaN,Infinity])for(const reduced of [false,true]){
@@ -78,10 +86,10 @@ test('formations keep the true head, grow within the travelled road and stay bou
   }
   for(const count of [0,-1,NaN,Infinity,1.5])assert.deepEqual(marchFormation({x:0,y:0},{x:10,y:0},0,count),[]);
 });
-test('incoming warnings and planted standards respect expiry, quiet mode and Canvas state',()=>{
+test('incoming warnings and capture glows respect expiry, quiet mode and Canvas state',()=>{
   for(const eta of [-1,0,2500,2501,NaN]){const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},eta,100,false);d.balanced();assert.equal(d.calls.length>0,eta>=0&&eta<=2500);}
   const traces=[0,500].map(clock=>{const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},1000,clock,true);d.balanced();return d.calls;});assert.deepEqual(traces[0],traces[1]);
-  for(const age of [-1,0,1000,1599,1600,NaN]){const d=canvas();drawCaptureStandard(d.ctx,{x:50,y:60},'P',age,false);d.balanced();assert.equal(d.calls.length>0,age>=0&&age<1600);}
+  for(const age of [-1,0,1000,1599,1600,NaN]){const d=canvas();drawCaptureGlow(d.ctx,{x:50,y:60},'P',age,false);d.balanced();assert.equal(d.calls.length>0,age>=0&&age<1600);}
 });
 test('a bridge narrows only the decorative ranks while keeping the actual head and source bounds',()=>{
   const from={x:0,y:0},head={x:80,y:0},corridors=[{x:50,y:0,radius:25}];
@@ -101,11 +109,11 @@ test('power bar uses owned camps, omits neutral and redistributes after a captur
   }
 });
 
-test('upgrade rim breathes gently only when eligible; full plaques have no glow or sparkles',()=>{
+test('upgrade rim pulses only when eligible; capacity remains a static full circle',()=>{
   const draw=(clock:number,reduced=false,ready=true,tier=1,owner:'P'|'E2'='P')=>{const d=canvas();campPennant(d.ctx,80,120,140,owner,false,tier,true,clock,reduced,ready,140);d.balanced();return d.calls;};
   assert.deepEqual(draw(0,false,false),draw(300,false,false));assert.deepEqual(draw(0),draw(0));assert.notDeepEqual(draw(0),draw(300));assert.deepEqual(draw(0,true),draw(300,true));
-  for(const ops of [draw(0,false,false),draw(0,false,true,3),draw(0,false,true,1,'E2')])assert.ok(!ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));
-  for(const ops of [draw(0),draw(300,true)]){assert.ok(!ops.some(c=>c.op==='arc'));assert.ok(ops.every(c=>!c.state.shadowBlur));assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['140']);}
+  for(const ops of [draw(0,false,false),draw(0,false,true,3),draw(0,false,true,1,'E2')])assert.ok(!ops.some(c=>c.state.strokeStyle===PLAQUE.upgrade||c.state.fillStyle===PLAQUE.upgrade));
+  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.equal(ops.filter(c=>c.op==='arc').length,4);assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['140']);}
 });
 
 test('threat rings animate only on a fresh alert, reduce to a static ring and preserve Canvas state',async()=>{
@@ -133,12 +141,25 @@ test('strategy warmth breathes only with game time and stays static with reduced
   d.calls.length=0;drawStrategyTarget(d.ctx,{x:NaN,y:0},0,false);drawStrategyTarget(d.ctx,{x:0,y:0},0,false,0);assert.equal(d.calls.length,0);
 });
 
-test('level changes only the fine rim and never adds nails or level text',()=>{
+test('simultaneous losses and gains never merge with or displace the committed upgrade price',()=>{
+  const gains=new TroopGains();
+  const send=(id:number,type:BattleEvent['type'],amount:number)=>gains.consume({id,type,amount,targetId:'camp',atMs:id},'P',id);
+  send(1,'upgrade',17);send(2,'garrison-loss',3);send(3,'garrison-change',9);
+  assert.deepEqual(gains.frames('camp','P',3).map(r=>r.amount),[-17,9]);
+  send(4,'upgrade',13);send(5,'garrison-loss',2);
+  assert.deepEqual(gains.frames('camp','P',5).map(r=>r.amount),[-17,-13]);
+  assert.deepEqual(gains.frames('camp','P',701).map(r=>r.amount),[-13]);
+  assert.deepEqual(gains.frames('camp','P',704),[]);
+  for(const amount of [0,-1,.5,NaN,Infinity])send(800,'upgrade',amount);
+  assert.deepEqual(gains.frames('camp','P',800),[]);
+});
+
+test('single high contrast count with an inner bronze ring and a separate gold frame at max tier',()=>{
   for(const tier of [1,2,3])for(const value of [0,8,99,140]){
     const d=canvas();campPennant(d.ctx,80,120,value,'P',false,tier);d.balanced();
-    assert.equal(d.calls.filter(c=>c.op==='moveTo'&&c.args[1]===-14).length,0);
-    const text=d.calls.find(c=>c.op==='fillText')!;assert.equal(text.args[0],String(value));assert.match(String(text.state.font),/^700 14px/);assert.equal(text.state.fillStyle,PLAQUE.paper);
+    assert.equal(d.calls.filter(c=>c.op==='strokeRect'&&c.state.strokeStyle==='#FFD477').length,tier===3?1:0);
+    const text=d.calls.find(c=>c.op==='fillText')!;assert.equal(text.args[0],String(value));assert.match(String(text.state.font),/^800 18px/);assert.equal(text.state.fillStyle,'#FFFFFF');
     assert.ok(d.calls.some(c=>c.op==='strokeText'&&c.state.strokeStyle===PLAQUE.ink));
-    assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.lineWidth===1&&c.state.strokeStyle===plaqueMetal(tier)));
+    assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.iron&&c.state.lineWidth===.8));
   }
 });

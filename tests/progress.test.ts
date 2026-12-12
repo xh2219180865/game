@@ -18,7 +18,7 @@ function unlocked():Profile {const p=freshProfile(NOW,'g');p.firstDragCompleted=
 
 test('teaching first win unlocks eligibility without granting cards, and is idempotent',()=>{
   const p=freshProfile(NOW,'g'),id=ended(p,'L01');const r=settleMatch(p,id,NOW,'natural',()=>0);
-  assert.deepEqual(p.unlockedCardIds,['mobilize','supply','farming']);assert.equal(p.rankPoints,0);assert.equal(p.qualifiedArenaWins,0);
+  assert.deepEqual(p.unlockedCardIds,['mobilize','supply','farming','logistics','fortification']);assert.equal(p.rankPoints,0);assert.equal(p.qualifiedArenaWins,0);
   assert.equal(Object.values(p.activeInventory).reduce((a,n)=>a+n,0),0);assert.equal(p.choice,null);
   assert.equal(settleMatch(p,id,NOW+100,'forfeit',()=>.9),r);
 });
@@ -60,13 +60,13 @@ test('N35: an expanded unlock pool cannot redraw an already generated choice or 
   const p=unlocked();settleMatch(p,ended(p,'A01'),NOW,'natural',()=>0);const original=JSON.stringify(p.choice),id=p.choice!.choiceId;
   // Economy-only scenario: the normal UI runs lessons as no-reward practice while a choice is pending.
   settleMatch(p,ended(p,'L02'),NOW,'natural',()=>.9);assert.ok(p.unlockedCardIds.includes('feint'));assert.ok(p.unlockedCardIds.includes('fortification'));assert.equal(JSON.stringify(p.choice),original);
-  assert.deepEqual(p.choice!.unlockSnapshot,['mobilize','supply','farming']);assert.equal(claimChoice(p,id,'feint',NOW),false);assert.equal(JSON.stringify(p.choice),original);assert.equal(claimChoice(p,id,'farming',NOW),true);assert.equal(p.passiveLevels.farming,1);assert.equal(p.rankPoints,30);assert.equal(p.qualifiedArenaWins,1);
+  assert.deepEqual(p.choice!.unlockSnapshot,['mobilize','supply','farming','logistics','fortification']);assert.equal(claimChoice(p,id,'feint',NOW),false);assert.equal(JSON.stringify(p.choice),original);assert.equal(claimChoice(p,id,'farming',NOW),true);assert.equal(p.passiveLevels.farming,1);assert.equal(p.rankPoints,30);assert.equal(p.qualifiedArenaWins,1);
 });
 test('Beijing Monday expires weekly assets and pending choice, preserving permanent progress',()=>{
   const p=unlocked();settleMatch(p,ended(p,'A01'),NOW,'natural',()=>0);p.activeInventory.supply=2;p.passiveLevels.farming=3;
   ended(p,'A01');p.activeMatch!.battle.result=null;p.activeMatch!.battle.status='paused';p.activeMatch!.battle.factions[0]!.passives.farming=3;
   const monday=Date.parse('2026-09-14T00:00:00+08:00');assert.equal(weekIdAt(monday-1),'2026-09-07');assert.equal(weekIdAt(monday),'2026-09-14');
-  assert.equal(observeTime(p,monday),'changed');assert.equal(p.choice!.state,'expired');assert.equal(p.rankPoints,39);assert.equal(p.weeklyHonors!.appliedMerit,9);assert.equal(p.qualifiedArenaWins,0);assert.equal(p.activeInventory.supply,0);assert.equal(p.passiveLevels.farming,0);
+  assert.equal(observeTime(p,monday),'changed');assert.equal(p.choice!.state,'expired');assert.equal(p.rankPoints,44);assert.equal(p.weeklyHonors!.appliedMerit,14);assert.equal(p.qualifiedArenaWins,0);assert.equal(p.activeInventory.supply,0);assert.equal(p.passiveLevels.farming,0);
   assert.equal(p.activeMatch!.battle.factions[0]!.passives.farming,3);assert.equal(p.activeMatch!.battle.factions[1]!.inventory.supply,0);
   assert.equal(observeTime(p,NOW),'backward');assert.equal(p.weekId,'2026-09-14');assert.equal(p.maxObservedTime,monday);
 });
@@ -105,7 +105,7 @@ test('tiered merit: 60-second boundary, no-dispatch, ties, forfeits, legacy poli
 
 test('new tied-first rewards require dispatch and 60 seconds; choices are passive, fixed and claimed once',()=>{
  for(const elapsed of [59999,60000,240000])for(const dispatched of [false,true])for(const unlockedCount of [1,3]){
-  const p=unlocked();if(unlockedCount===3){p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];}
+  const p=unlocked();if(unlockedCount===1)p.unlockedCardIds=['mobilize','supply','farming'];if(unlockedCount===3){p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];}
   const id=ended(p,'A01',1,dispatched,false);p.activeMatch!.meritPolicy='tiered-v2';p.activeMatch!.battle.result!.atMs=elapsed;
   const r=settleMatch(p,id,NOW,'natural',()=>0),eligible=dispatched&&elapsed>=60000;
   assert.equal(r.rankDeltaApplied,eligible?20:0);assert.equal(p.qualifiedArenaWins,0);assert.equal(r.qualified,false);

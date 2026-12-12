@@ -24,13 +24,13 @@ async function harness(){
 }
 test('Monday exactly once archives the best, all cleared layers and champions; grants only permanent merit',()=>{
  const p=profile(),before=structuredClone(p);assert.equal(observeTime(p,MONDAY-1),'same');assert.equal(p.weeklyHonors,undefined);
- assert.equal(observeTime(p,MONDAY),'changed');assert.equal(p.rankPoints,114);assert.equal(p.highestRankPoints,120);assert.deepEqual(p.passiveLevels,{farming:0,logistics:0,fortification:0});assert.equal(p.qualifiedArenaWins,0);assert.equal(p.weekBest,undefined);
- const r=p.weeklyHonors!;assert.equal(r.appliedMerit,24);assert.deepEqual(r.best,before.weekBest);assert.deepEqual(r.passiveLevels,before.passiveLevels);assert.equal(r.champions,4);assert.equal(r.acknowledged,false);assert.equal(p.choice,null);validateProfile(p);
+ assert.equal(observeTime(p,MONDAY),'changed');assert.equal(p.rankPoints,128);assert.equal(p.highestRankPoints,128);assert.deepEqual(p.passiveLevels,{farming:0,logistics:0,fortification:0});assert.equal(p.qualifiedArenaWins,0);assert.equal(p.weekBest,undefined);
+ const r=p.weeklyHonors!;assert.equal(r.appliedMerit,38);assert.deepEqual(r.best,before.weekBest);assert.deepEqual(r.passiveLevels,before.passiveLevels);assert.equal(r.champions,4);assert.equal(r.acknowledged,false);assert.equal(p.choice,null);validateProfile(p);
  const once=JSON.stringify(p);assert.equal(observeTime(p,MONDAY),'same');assert.equal(JSON.stringify(p),once);assert.equal(observeTime(p,SUNDAY),'backward');assert.equal(JSON.stringify(p),once);
 });
 test('empty old profiles and skipped calendar weeks never invent wins or best scores',()=>{
  const p=freshProfile(SUNDAY,'old');observeTime(p,MONDAY+28*86400000);assert.equal(p.rankPoints,0);assert.equal(p.weeklyHonors!.best,null);assert.equal(p.weeklyHonors!.champions,0);assert.equal(p.weeklyRecord!.archivedWeeks,1);assert.match(weeklyHonorsBody(p.weeklyHonors!),/旧档未记录/);validateProfile(p);
- const active=profile();observeTime(active,MONDAY+28*86400000);assert.equal(active.weeklyHonors!.appliedMerit,24);observeTime(active,MONDAY+35*86400000);assert.equal(active.rankPoints,114);assert.equal(active.weeklyHonors!.appliedMerit,0);
+ const active=profile();observeTime(active,MONDAY+28*86400000);assert.equal(active.weeklyHonors!.appliedMerit,38);observeTime(active,MONDAY+35*86400000);assert.equal(active.rankPoints,128);assert.equal(active.weeklyHonors!.appliedMerit,0);
 });
 test('reward cap and safe-integer limit do not overflow; malformed inputs and receipts are rejected',()=>{
  const max=Number.MAX_SAFE_INTEGER,levels={farming:max,logistics:max,fortification:max};assert.equal(weeklyMerit(max,levels),120);assert.equal(weeklyMerit(0,{farming:0,logistics:0,fortification:0}),0);assert.throws(()=>weeklyMerit(-1,levels));assert.throws(()=>weeklyMerit(1,{...levels,farming:NaN}));
@@ -46,14 +46,14 @@ test('best record is ranked by placing, independent win, cities then troops; onl
 });
 for(const fail of ['none','before','after'] as const)test(`rollover is atomic and idempotent when storage=${fail}`,async()=>{
  const h=await harness(),before=JSON.stringify(h.s.profile),bytes=[...h.data];h.time(MONDAY);h.fail(fail);await h.s.load();
- if(fail==='before'){assert.equal(h.s.page,'recovery');assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);}else{assert.equal(h.s.error,'');assert.equal(h.s.profile!.rankPoints,114);}
- h.fail('none');const restored=h.make();await restored.load();assert.equal(restored.profile!.rankPoints,114);assert.equal(restored.profile!.weeklyRecord!.archivedWeeks,1);const disk=[...h.data];await restored.load();assert.deepEqual([...h.data],disk);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,24);
+ if(fail==='before'){assert.equal(h.s.page,'recovery');assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);}else{assert.equal(h.s.error,'');assert.equal(h.s.profile!.rankPoints,128);}
+ h.fail('none');const restored=h.make();await restored.load();assert.equal(restored.profile!.rankPoints,128);assert.equal(restored.profile!.weeklyRecord!.archivedWeeks,1);const disk=[...h.data];await restored.load();assert.deepEqual([...h.data],disk);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,38);
 });
 test('acknowledgement never grants again, save failure keeps the receipt pending, stale week and clock rollback cannot duplicate it',async()=>{
  const h=await harness();h.time(MONDAY);await h.s.load();const week=h.s.profile!.weeklyHonors!.weekId;
- assert.equal(await h.s.acknowledgeWeeklyHonors('1900-01-01'),false);h.fail('before');assert.equal(await h.s.acknowledgeWeeklyHonors(week),false);assert.equal(h.s.profile!.weeklyHonors!.acknowledged,false);assert.equal(h.s.profile!.rankPoints,114);
+ assert.equal(await h.s.acknowledgeWeeklyHonors('1900-01-01'),false);h.fail('before');assert.equal(await h.s.acknowledgeWeeklyHonors(week),false);assert.equal(h.s.profile!.weeklyHonors!.acknowledged,false);assert.equal(h.s.profile!.rankPoints,128);
  h.fail('none');await h.s.load();assert.equal(await h.s.acknowledgeWeeklyHonors(week),true);const disk=[...h.data];assert.equal(await h.s.acknowledgeWeeklyHonors(week),true);assert.deepEqual([...h.data],disk);await h.s.load();assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
- h.time(SUNDAY);await h.s.load();assert.equal(h.s.page,'recovery');assert.equal(h.s.profile!.rankPoints,114);assert.deepEqual([...h.data],disk);
+ h.time(SUNDAY);await h.s.load();assert.equal(h.s.page,'recovery');assert.equal(h.s.profile!.rankPoints,128);assert.deepEqual([...h.data],disk);
 });
 test('ongoing battle keeps inherited passives, cooldown deadlines and guard remainder over a week',()=>{
  const p=profile(),b=createBattle('A01',{id:'old-match',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,passives:p.passiveLevels});b.factions[0]!.orders!.readyAt.march=20000;
@@ -68,8 +68,8 @@ test('ceremony wrapping keeps a numeric award intact when punctuation overflows 
 });
 for(const [width,height]of [[280,508],[375,812],[430,932]])test(`weekly ceremony safe-area layout ${width}, dismissal and reload`,async()=>{
  const h=await harness();h.time(MONDAY);await h.s.load();const d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:width!,height:height!,top:59,bottom:34};v.draw(0);
- assert.equal(v.modal?.title,'周结算封赏');assert.ok(d.texts.some(t=>t.text==='永久军功 +24'));assert.match(v.modal!.body,/5 城／137 兵/);assert.match(v.modal!.body,/屯田 3／神速 2／扩营 1/);
+ assert.equal(v.modal?.title,'周结算封赏');assert.ok(d.texts.some(t=>t.text==='永久军功 +38'));assert.match(v.modal!.body,/5 城／137 兵/);assert.match(v.modal!.body,/屯田 3／神速 2／扩军 1/);
  for(const r of v.regions){assert.ok(r.y>=59&&r.y+r.h<=height!-34&&r.h>=44);}
  const before=JSON.stringify(h.s.profile);v.regions.find(r=>r.id==='modal-cancel')!.run();v.draw(1);assert.equal(v.modal,null);assert.equal(JSON.stringify(h.s.profile),before);
- await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);await h.s.load();v.draw(3);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,114);
+ await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);await h.s.load();v.draw(3);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,128);
 });

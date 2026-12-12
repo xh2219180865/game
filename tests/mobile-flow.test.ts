@@ -67,12 +67,21 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   h.view.wheel(-10000);h.draw();h.tap('result-details');h.draw();assert.equal((h.view as unknown as {scroll:number}).scroll,0);assert.deepEqual(h.snapshot(),before);
 });
 
+test('the first lesson points at the gold arrow once the captured front is safe and a city is ready',async()=>{
+  const h=await harness(390,844,true);await h.session.start('L01');
+  const b=h.session.match!.battle,home=b.camps.find(c=>c.id==='L01-P1')!;
+  b.camps.find(c=>c.id==='L01-N1')!.owner='P';home.garrison=30;
+  h.draw();assert.ok(h.labels.join('').includes('轻点军徽右上角的金箭头升级'));
+  assert.ok(h.find(`upgrade-camp-${home.id}`).hint);
+  home.garrison--;h.draw();assert.ok(!h.labels.join('').includes('金箭头'));
+});
+
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
   test(`mobile lesson ${width}: upgrade cue follows eligibility and yields to the real upgrade flow without writing`,async()=>{
-    const h=await harness(width,height);await h.session.start('L02');
+    const h=await harness(width,height,true);await h.session.start('L02');
     const b=h.session.match!.battle;advanceSimulation(b,15000);
     const c=b.camps.find(c=>c.id==='L02-P1')!;c.garrison=29;h.draw();
-    const hasCue=()=>h.labels.some(label=>label.includes('轻点军徽升级'));
+    const hasCue=()=>h.labels.some(label=>label.includes('轻点军徽右上角的金箭头升级'));
     assert.equal(hasCue(),false);
     c.garrison=30;const saved=h.snapshot();h.draw();assert.equal(hasCue(),true);assert.deepEqual(h.snapshot(),saved);
     c.owner='E';h.draw();assert.equal(hasCue(),false);c.owner='P';h.draw();
@@ -84,7 +93,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     for(const map of ['A01','L03'] as const){
       const other=await harness(width,height);await other.session.start(map);other.session.match!.battle.gameMs=15000;
       const own=other.session.match!.battle.camps.find(camp=>camp.owner==='P')!;own.tier=1;own.garrison=30;other.draw();
-      assert.ok(!other.labels.some(label=>label.includes('轻点军徽升级')),'the lesson-specific cue stays out of other maps');
+      assert.ok(!other.labels.some(label=>label.includes('金箭头')),'the lesson-specific cue stays out of other maps');
     }
   });
   test(`mobile about ${width}: section alignment is bounded before a single-move swipe and every section remains reachable`,async()=>{
@@ -126,9 +135,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
   test(`mobile upgrade ${width}: popup stays on battlefield and does not cover the selected source`,async()=>{
     const h=await harness(width,height);await h.session.start('A01');h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison=30;h.draw();const p=h.camp('A01-P1');
     h.view.down(3,p.x,p.y);h.view.up(3,p.x,p.y);h.draw();const panel=h.find('camp-surface');
-    assert.equal(panel.w,160);assert.equal(panel.h,64);assert.ok(!(p.x>=panel.x&&p.x<=panel.x+panel.w&&p.y>=panel.y&&p.y<=panel.y+panel.h));
+    assert.equal(panel.y,h.view.viewport.top+82);assert.equal(panel.h,50);assert.ok(!(p.x>=panel.x&&p.x<=panel.x+panel.w&&p.y>=panel.y&&p.y<=panel.y+panel.h));
     const close=h.find('close-camp'),upgrade=h.find('upgrade-camp-A01-P1');
-    assert.ok(!h.view.regions.some(r=>['open-camp-details','upgrade'].includes(r.id)));
+    const direct=h.find('upgrade');assert.equal(direct.label,'升级 -10 兵');assert.equal(direct.h,44);
+    assert.ok(direct.x>panel.x+panel.w&&direct.x+direct.w<=width);assert.ok(!h.view.regions.some(r=>r.id==='open-camp-details'));
     assert.equal(close.h,44);assert.equal(close.w,44);assert.ok(close.x>=panel.x&&close.x+close.w<=panel.x+panel.w);
     assert.equal(upgrade.h,31);assert.ok(upgrade.w>=44);
     assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');

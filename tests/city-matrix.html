@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{GAME_TITLE}} · 城池图鉴</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; height:100dvh; padding:14px 20px; display:flex; flex-direction:column; gap:12px;
+    background:#26221e; color:#f7e8c7; font:14px system-ui,sans-serif }
+  header,nav,label { display:flex; align-items:center; gap:14px; flex-wrap:wrap }
+  header { justify-content:space-between }
+  h1 { margin:0; font:700 22px serif; letter-spacing:2px }
+  label { gap:4px; cursor:pointer }
+  input { margin:0; accent-color:#daa24e; width:16px; height:16px }
+  select,button { color:inherit; font:inherit; background:#45382c; padding:5px 9px; border:1px solid #8e7956; border-radius:5px }
+  .zoom { display:flex; border:1px solid #8e7956; border-radius:5px; overflow:hidden }
+  .zoom label { flex:1 0 auto; padding:6px 10px; color:#d5bd93; justify-content:center }
+  .zoom label+label { border-left:1px solid #8e7956 }
+  .zoom input { position:absolute; opacity:0; width:1px; height:1px }
+  .zoom label:has(:checked) { background:#614a31; color:#ffe2a2 }
+  .zoom label:has(:focus-visible) { outline:1px solid #ffe2a2; outline-offset:-2px }
+  main { min-height:0; flex:1; overflow:auto; border-radius:6px; scrollbar-width:thin; background:#938967 }
+  main canvas { position:sticky; left:0; top:0 }
+  canvas { display:block; width:100%; height:100%; background:#938967; border-radius:6px; cursor:zoom-in }
+  footer { font-size:13px; color:#d5bd93; text-align:center }
+  dialog { padding:8px; border:1px solid #ac8d58; border-radius:9px; background:#302922; color:#fae6bd }
+  dialog::backdrop { background:#18150fba }
+  dialog canvas { width:min(75vw,60vh,460px); aspect-ratio:1; height:auto; cursor:zoom-out }
+  dialog header { padding:8px 3px 0 }
+  @media(max-width:740px){
+    body {padding:9px 7px; gap:7px; font-size:12px}
+    h1 {font-size:17px} header,nav {gap:9px} footer {font-size:11px}
+    nav {width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr))}
+    .zoom {grid-column:1/-1}
+    .zoom label {padding:7px 3px}
+    select {width:100%; padding:5px 3px}
+    label {justify-content:center}
+  }
+</style>
+<header>
+  <h1>{{GAME_TITLE}} · 城池图鉴</h1>
+  <nav>
+    <select id="terrain" aria-label="地表">
+      <option value="A01">草地</option><option value="A03">沙地</option><option value="A02">雪地</option>
+    </select>
+    <select id="faction" aria-label="阵营">
+      <option value="mixed">四方混排</option><option value="P">红方</option><option value="E1">蓝方</option>
+      <option value="E2">绿方</option><option value="E3">黄方</option><option value="neutral">中立</option>
+    </select>
+    <select id="capacity" aria-label="驻军占容量比例">
+      <option value="mixed">分档兵力</option><option value="0">空营</option>
+      <option value="50">半营</option><option value="90">九成</option><option value="100">满营</option>
+    </select>
+    <label><input id="suppression" type="checkbox">火攻压制</label>
+    <label><input id="plaque" type="checkbox" checked>军徽</label>
+    <label><input id="motion" type="checkbox" checked>减少动态</label>
+    <div class="zoom" role="radiogroup" aria-label="图鉴缩放">
+      <label><input type="radio" name="zoom" value="fit" checked>全图</label>
+      <label><input type="radio" name="zoom" value="1">实战尺寸 (1×)</label>
+      <label><input type="radio" name="zoom" value="2">放大预览 (2×)</label>
+    </div>
+  </nav>
+</header>
+<main><div id="sheet"><canvas aria-label="四种营地、三个等级和六种城池能力的组合"></canvas></div></main>
+<footer>72 种组合 · 滑动浏览，点城池看细节 · 不写入存档</footer>
+<dialog><canvas></canvas><header><strong></strong><button type="button">关闭</button></header></dialog>
+<script type="module" src="/city-matrix.js"></script>
+</html>

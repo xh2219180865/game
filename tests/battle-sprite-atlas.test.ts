@@ -6,7 +6,7 @@ import {BATTLE_SPRITE_CROPS} from '../src/render/battle-sprite-regions.ts';
 import {ART_SOURCES,LANDFORM_SPRITE_CROPS} from '../src/render/assets.ts';
 import {SAMPLE_SPRITE_CROPS} from '../src/render/sample-sprite-regions.ts';
 import {TROOP_MOTION_CROPS} from '../src/render/troop-motion-regions.ts';
-import {CAMP_ROOF_PANELS,CAMP_WALL_PANELS} from '../src/render/camp-architecture.ts';
+import {CAMP_ART_BOX} from '../src/render/camp-architecture.ts';
 
 // Decode the shipped PNG, so a painted checkerboard or opaque RGBA cannot pass as transparency.
 async function pixels(source:string=ART_SOURCES.battlefield){
@@ -34,20 +34,25 @@ test('production battle atlas has real transparency, crisp alpha edges and fits 
   assert.ok(clear>width*height*.3,'empty space must actually be transparent');assert.ok(solid>width*height*.2);assert.ok(edge>0,'retain antialiased edges');
 });
 
-test('faction roof and neutral wall pigments stay on opaque building surfaces instead of floating over the battlefield',async()=>{
+test('all tiers keep the painted roof and both walls, including the narrow standalone tower',async()=>{
   const {width,height,out}=await pixels();
-  for(const [type,levels]of Object.entries(CAMP_ROOF_PANELS))for(const [tier,roofs]of Object.entries(levels)){
-    const [x,y,w,h]=BATTLE_SPRITE_CROPS[`camp-${type}-${tier}` as keyof typeof BATTLE_SPRITE_CROPS];
-    for(const polygon of [...roofs,...CAMP_WALL_PANELS[type as keyof typeof CAMP_WALL_PANELS]]){
-      const centre=polygon.reduce(([x,y],[u,v])=>[x+u/polygon.length,y+v/polygon.length],[0,0]);
-      for(const [index,p]of polygon.entries())for(const t of [0,.25,.5,.75]){
-        const q=polygon[(index+1)%polygon.length]!;
-        for(const inward of [0,.5,1]){
-          const u=(p[0]+(q[0]-p[0])*t)*(1-inward)+centre[0]!*inward,v=(p[1]+(q[1]-p[1])*t)*(1-inward)+centre[1]!*inward;
-          const alpha=out[(Math.floor((y+v*h)*height)*width+Math.floor((x+u*w)*width))*4+3]!;
-          assert.ok(alpha>=180,`${type}/${tier} tint at ${u.toFixed(3)},${v.toFixed(3)} must stay on its building`);
-        }
+  for(const type of ['barracks','archery','relay','fort'] as const){
+    let previousHeight=0;
+    for(const tier of [1,2,3] as const){
+      const [x,y,w,h]=BATTLE_SPRITE_CROPS[`camp-${type}-${tier}`];
+      const box=CAMP_ART_BOX[tier],scale=Math.min(box.width/(w*width),box.height/(h*height));
+      let left=width,right=0,top=height,bottom=0;
+      for(let py=Math.ceil(y*height);py<Math.floor((y+h)*height);py++)for(let px=Math.ceil(x*width);px<Math.floor((x+w)*width);px++){
+        if(out[(py*width+px)*4+3]!<180)continue;
+        left=Math.min(left,px);right=Math.max(right,px);top=Math.min(top,py);bottom=Math.max(bottom,py);
       }
+      const paintedHeight=(bottom-top+1)*scale;
+      assert.ok(right-left+1>w*width*.90&&bottom-top+1>h*height*.90,`${type}/${tier} contains excessive padding`);
+      if(previousHeight){
+        const growth=paintedHeight/previousHeight;
+        assert.ok(growth>1.08&&growth<1.16,`${type}/${tier} painted height must grow without a large jump`);
+      }
+      previousHeight=paintedHeight;
     }
   }
 });

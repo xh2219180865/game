@@ -50,11 +50,11 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
   test(`scheme A merit ${width}: compact progress and reachable rules disclose without writes or stale reopening`,()=>{
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='ranks';draw();
     const before=JSON.stringify(session.profile);assert.ok(h.labels.some(l=>l.text==='军功 108'));
-    assert.ok(!h.labels.some(l=>l.text.includes('军衔没有战斗属性')));
+    assert.ok(!h.labels.some(l=>l.text.includes('独占鳌头')));
     seek('rank-rules').run();draw();
-    const full=scan();assert.ok(full.includes('军衔没有战斗属性'));assert.ok(full.includes('第二 +15、第三 +5')&&full.includes('战斗满 60 秒')&&full.includes('不扣军功'));
+    const full=scan();assert.doesNotMatch(full,/军衔没有战斗属性|游戏化设计|历史统一晋升制度/);assert.match(full,/独占鳌头.*\+30.*并列第一 \+20/);assert.ok(full.includes('第二 +15、第三 +5')&&full.includes('战斗满 60 秒')&&full.includes('不扣军功'));
     const expanded=seek('rank-rules');assert.equal(expanded.label,'收起军衔路线与规则');expanded.run();draw();
-    expanded.run();draw();assert.equal(seek('rank-rules').label,'查看军衔路线与规则');assert.ok(!scan().includes('军衔没有战斗属性'));
+    expanded.run();draw();assert.equal(seek('rank-rules').label,'查看军衔路线与规则');assert.ok(!scan().includes('独占鳌头'));
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
@@ -82,7 +82,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
-    assert.equal(h.labels.some(l=>l.text==='3 策 · 择一领赏'),won);
+    assert.equal(h.labels.some(l=>l.text==='兵法三选一'),won);
     if(won){
       assert.ok(h.view.regions.some(r=>r.id==='choose-reward'),'centered candidate is ready to claim');
       assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');

@@ -1,3 +1,4 @@
+import { CITY_DYES } from './city-ink.ts';
 import type { BattleEvent, FactionId, Point } from '../core/types.ts';
 import { factionColor } from './faction-palette.ts';
 import { flag } from './art.ts';
@@ -7,7 +8,7 @@ export function marchFormation(from:Point,head:Point,angle:number,count:number,c
   if(![from.x,from.y,head.x,head.y,angle,count].every(Number.isFinite)||!Number.isSafeInteger(count)||count<=0)return [];
   const travel=Math.hypot(head.x-from.x,head.y-from.y),ux=Math.cos(angle),uy=Math.sin(angle);
   const people=crowded?1:Math.min(7,count<5?1:count<15?3:count<45?5:7);
-  const result=[{point:{...head},scale:crowded?1:1.35}];
+  const result=[{point:{...head},scale:crowded?1:1.46}];
   for(let i=1;i<people;i++){
     const row=people===3?1:Math.floor((i-1)/3)+1;let back=row*22;
     let width=1;
@@ -19,7 +20,7 @@ export function marchFormation(from:Point,head:Point,angle:number,count:number,c
     // File into the actual bridge approach; the leading soldier and arrival clock never move.
     back+=((i-1)%3)*8*(1-width);if(back>travel)continue;
     const side=(people===3?(i===1?-13:13):((i-1)%3-1)*18)*width;
-    result.push({point:{x:head.x-ux*back-uy*side,y:head.y-uy*back+ux*side},scale:1.25});
+    result.push({point:{x:head.x-ux*back-uy*side,y:head.y-uy*back+ux*side},scale:1.32});
   }
   return result;
 }
@@ -43,12 +44,11 @@ export function drawThreatRing(c:CanvasRenderingContext2D,p:Point,clock:number,r
   c.restore();
 }
 
-/** A planted standard persists long enough to connect the contact with its actual new owner. */
-export function drawCaptureStandard(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
+/** Reinforce the new ground pigment briefly, leaving the painted roof intact. */
+export function drawCaptureGlow(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
   if(![p.x,p.y,age].every(Number.isFinite)||age<0||age>=1600)return;
-  c.save();c.globalAlpha*=reduced?1:Math.min(1,(1600-age)/350);
-  const lift=reduced?0:Math.sin(Math.min(1,age/480)*Math.PI)*16;
-  flag(c,p.x+27,p.y+8-lift,owner==='P'?14:10,owner);c.restore();
+  c.save();c.globalAlpha*=reduced?.45:1-age/1600;
+  c.translate(p.x,p.y+12);c.scale(45,18);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
 }
 
 /** Cosmetic time is always game time: pause freezes it and restore discards transients. */
@@ -62,30 +62,40 @@ export function captureScale(age:number,reduced=false):number{
   return 1;
 }
 
-const GROUND_PIGMENTS={P:'#D93829',E:'#2463D4',E1:'#2463D4',E2:'#36A85B',E3:'#E9B936',target:'#C1A16A'} as const;
+const GROUND_PIGMENTS={...CITY_DYES,target:'#C1A16A',flash:'#FFFFFF'} as const;
 const groundGradients=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();
 /** Unit-space pigments are reused across positions, tiers and frames; no offscreen canvases. */
 function groundPigment(c:CanvasRenderingContext2D,key:keyof typeof GROUND_PIGMENTS):CanvasGradient{
   let cache=groundGradients.get(c);if(!cache){cache=new Map();groundGradients.set(c,cache);}
   let gradient=cache.get(key);if(!gradient){
     gradient=c.createRadialGradient(0,0,0,0,0,1);
-    const color=GROUND_PIGMENTS[key];gradient.addColorStop(0,color+'59');gradient.addColorStop(.48,color+'45');gradient.addColorStop(1,color+'00');
+    const color=GROUND_PIGMENTS[key];
+    gradient.addColorStop(0,color+(key==='flash'?'FF':'59'));
+    gradient.addColorStop(.48,color+(key==='flash'?'88':'45'));
+    gradient.addColorStop(1,color+'00');
     cache.set(key,gradient);
   }
   return gradient;
 }
+export function drawHitLight(c:CanvasRenderingContext2D,x:number,y:number,size:number):void{
+  c.save();c.translate(x,y);c.scale(size,size);c.fillStyle=groundPigment(c,'flash');c.fillRect(-1,-1,2,2);c.restore();
+}
+export function campRingRadius(tier:number,scale:number):number{return (33+tier*2)*scale;}
 export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owner:FactionId|null,clock:number,reduced:boolean,scale=1):void{
   if(![p.x,p.y,clock,tier,scale].every(Number.isFinite)||![1,2,3].includes(tier)||scale<=0)return;
-  c.save();c.translate(p.x,p.y+12);
+  c.save();c.translate(p.x,p.y);
   if(owner){
-    const radius=(62+tier*5)*scale;
-    c.save();c.scale(radius,radius*.5);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
-    // Static double rim reads against both light roads and dark terrain, without animation cost.
-    c.setLineDash([]);c.beginPath();c.ellipse(0,0,(33+tier*2)*scale,(13+tier)*scale,0,0,Math.PI*2);
-    c.strokeStyle='#171C24';c.lineWidth=4;c.stroke();
-    c.strokeStyle=factionColor(owner);c.lineWidth=2;c.stroke();
-  }else{
-    c.fillStyle='#30271E';c.globalAlpha*=.10;c.beginPath();c.ellipse(0,0,30*scale,12*scale,0,0,Math.PI*2);c.fill();
+    const radius=campRingRadius(tier,scale)*1.26;
+    c.save();c.globalAlpha*=.72;c.translate(0,12);c.scale(radius,radius*.40);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
+  }
+  if(tier===3){
+    // A static, low double rim belongs to the ground, never to the capacity gauge.
+    c.setLineDash([]);c.globalAlpha*=.84;
+    c.beginPath();c.ellipse(0,0,34*scale,13*scale,0,0,Math.PI*2);
+    c.lineWidth=2.8;c.strokeStyle='#39220DD1';c.stroke();
+    c.lineWidth=1.3;c.strokeStyle='#DBB66A';c.stroke();
+    c.beginPath();c.ellipse(0,0,31.5*scale,10.5*scale,0,0,Math.PI*2);
+    c.lineWidth=2;c.strokeStyle=owner?CITY_DYES[owner]:'#73777B';c.stroke();
   }
   c.restore();
 }
@@ -93,18 +103,36 @@ export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owne
 /** Legal strategy targets breathe in warm gold; pause and reduced motion remain deterministic. */
 export function drawStrategyTarget(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,scale=1):void{
   if(![p.x,p.y,clock,scale].every(Number.isFinite)||scale<=0)return;
-  const pulse=reduced?.5:(1+Math.sin(clock*Math.PI/1200))/2,radius=(65+pulse*3)*scale;
-  c.save();c.translate(p.x,p.y+12);c.scale(radius,radius*.5);
-  c.globalAlpha*=.7+pulse*.3;c.fillStyle=groundPigment(c,'target');c.fillRect(-1,-1,2,2);
-  c.strokeStyle='#BDA577';c.globalAlpha*=.65;c.lineWidth=1/radius;c.setLineDash([]);
-  c.beginPath();c.arc(0,0,.82,0,Math.PI*2);c.stroke();c.restore();
+  const pulse=reduced?.5:(1+Math.sin(clock/215))/2,r=(40+pulse*3)*scale;
+  c.save();c.translate(p.x,p.y-5);c.setLineDash([]);
+  c.save();c.scale(r*1.4,r*1.4);c.fillStyle=groundPigment(c,'target');c.fillRect(-1,-1,2,2);c.restore();
+  c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.lineWidth=3;c.strokeStyle='#593010BC';c.stroke();
+  c.lineWidth=1.3;c.strokeStyle='#FFDB82';c.stroke();c.rotate(reduced?0:clock/1650);
+  c.globalAlpha*=.78+.22*pulse;c.strokeStyle='#FFF1AB';c.fillStyle='#FFDA6F';c.lineWidth=2.5;
+  for(let i=0;i<4;i++){
+    c.rotate(Math.PI/2);c.beginPath();c.arc(0,0,r+3,-.35,.35);c.stroke();
+    c.beginPath();c.moveTo(r+6,-4);c.lineTo(r-4,0);c.lineTo(r+6,4);c.closePath();c.fill();
+  }
+  c.restore();
+}
+
+export function drawAmbushMarker(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,scale:number,owner:FactionId='P',remaining=1):void{
+  if(![p.x,p.y,clock,scale,remaining].every(Number.isFinite)||scale<=0)return;
+  const pulse=reduced?.5:(1+Math.sin(clock/215))/2;
+  c.save();c.translate(p.x,p.y);c.scale(scale,scale);c.setLineDash([]);
+  c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.fillStyle='#422A1CEA';c.fill();
+  c.strokeStyle='#9B6635';c.lineWidth=2;c.stroke();c.strokeStyle='#FFE297';c.lineWidth=1.6;
+  c.beginPath();c.arc(0,0,13,-Math.PI/2,Math.PI*(2*Math.min(1,Math.max(0,remaining))-.5));c.stroke();
+  flag(c,1,1,7,owner);
+  c.globalAlpha*=.25+.45*pulse;c.beginPath();c.arc(0,0,16+3*pulse,0,Math.PI*2);c.stroke();c.restore();
 }
 
 export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
   if(reduced||![p.x,p.y,age].every(Number.isFinite)||age<0||age>=620)return;
-  const progress=age/620;
-  c.save();c.setLineDash([]);c.strokeStyle=factionColor(owner)+'99';c.globalAlpha*=1-progress;c.lineWidth=3*(1-progress)+.5;
-  c.beginPath();c.arc(p.x,p.y,40*1.5*progress,0,Math.PI*2);c.stroke();c.restore();
+  const progress=age/620,radius=18+42*(1-(1-progress)**2);
+  c.save();c.setLineDash([]);c.strokeStyle=factionColor(owner);c.globalAlpha*=1-progress;c.lineWidth=5*(1-progress)+.5;
+  c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);c.stroke();
+  c.strokeStyle='#FFE8A8';c.lineWidth=1;c.stroke();c.restore();
 }
 
 export function impactFrame(amount:number,age:number,reduced=false):{offsetX:number;rise:number;alpha:number}|null{
@@ -116,28 +144,27 @@ export function drawTacticalRoute(c:CanvasRenderingContext2D,from:Point,to:Point
   const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);if(!Number.isFinite(length)||length<12)return;
   const ux=dx/length,uy=dy/length,start=Math.min(30,length*.3),end=Math.min(25,length*.25),run=length-start-end;
   c.save();c.translate(from.x+ux*start,from.y+uy*start);c.rotate(Math.atan2(dy,dx));c.lineCap='round';
-  c.strokeStyle=color;c.globalAlpha*=valid?.20:.12;c.lineWidth=8;c.beginPath();c.moveTo(0,0);c.lineTo(run,0);c.stroke();
-  c.restore();c.save();c.translate(from.x+ux*start,from.y+uy*start);c.rotate(Math.atan2(dy,dx));c.lineCap='round';
-  c.strokeStyle=color;c.lineWidth=2;c.setLineDash([7,6]);c.lineDashOffset=reduced?0:-clock/55;
-  c.beginPath();c.moveTo(0,0);c.lineTo(run,0);c.stroke();c.setLineDash([]);
+  c.setLineDash([]);c.lineJoin='round';
+  c.beginPath();c.moveTo(0,0);c.lineTo(run,0);c.strokeStyle='#472C1F9C';c.lineWidth=5;c.stroke();
+  c.strokeStyle=color;c.lineWidth=2.5;c.stroke();
   if(valid){
-    const marks=Math.min(5,Math.max(1,Math.floor(run/28)));
+    const marks=Math.min(9,Math.max(1,Math.floor(run/21))),phase=reduced?.5:clock/440%1;
     for(let i=0;i<marks;i++){
-      const x=run*(i+.5)/marks;c.save();c.globalAlpha*=reduced?.85:.65+.35*Math.cos(clock/170-i*1.5);
-      c.strokeStyle='#392A20';c.lineWidth=4;c.beginPath();c.moveTo(x-5,-4);c.lineTo(x,0);c.lineTo(x-5,4);c.stroke();
-      c.strokeStyle=color;c.lineWidth=2;c.stroke();c.restore();
+      const x=run*(i+phase)/marks;
+      c.strokeStyle='#6A3219';c.lineWidth=5;c.beginPath();c.moveTo(x-5,-4);c.lineTo(x,0);c.lineTo(x-5,4);c.stroke();
+      c.strokeStyle='#FFE9A8';c.lineWidth=2.6;c.stroke();
     }
-    c.fillStyle=color;c.beginPath();c.moveTo(run+6,0);c.lineTo(run-2,-5);c.lineTo(run-2,5);c.closePath();c.fill();
+    c.fillStyle='#FFE59A';c.beginPath();c.moveTo(run+7,0);c.lineTo(run-3,-6);c.lineTo(run-3,6);c.closePath();c.fill();
   }
   c.restore();
 }
 
-type Receipt={amount:number;at:number;owner:FactionId|null;kind:'gain'|'loss'|'upgrade';slot:number};
-/** Actual committed changes only; two local receipts per city, never routine production. */
+type Receipt={amount:number;at:number;owner:FactionId|null;kind:'gain'|'recruit'|'loss'|'upgrade';slot:number;delay:number};
+/** Actual committed changes only; two local receipts per city, only boosted production. */
 export class TroopGains {
   private gains=new Map<string,Receipt[]>();
   reset():void{this.gains.clear();}
-  consume(event:BattleEvent,owner:FactionId|null,clock:number):void{
+  consume(event:BattleEvent,owner:FactionId|null,clock:number,boosted=false,delay=0):void{
     if(!event.targetId||!Number.isFinite(clock))return;
     if(event.type==='capture'){this.gains.delete(event.targetId);return;}
     let amount=event.amount??0,kind:Receipt['kind'];
@@ -145,18 +172,26 @@ export class TroopGains {
     if(event.type==='garrison-change')kind=amount>0?'gain':'loss';
     else if(event.type==='garrison-loss'||event.type==='upgrade'){if(amount<0)return;amount=-amount;kind=event.type==='upgrade'?'upgrade':'loss';}
     else if(event.type==='card'&&event.reason==='supply'&&amount>0)kind='gain';
+    else if(event.type==='production'&&boosted&&amount>0)kind='recruit';
     else return;
     const list=this.gains.get(event.targetId)??[];
-    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700)list.splice(i,1);
-    const old=list.find(f=>f.kind===kind&&clock-f.at<400);
+    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700+list[i]!.delay)list.splice(i,1);
+    const old=kind!=='upgrade'&&list.find(f=>f.kind===kind&&f.delay===delay&&clock-f.at<400);
     if(old){if(Number.isSafeInteger(old.amount+amount))old.amount+=amount;}
-    else {if(list.length===2)list.shift();list.push({amount,at:clock,owner,kind,slot:list.some(f=>f.slot===0)?1:0});}
+    else {
+      if(list.length===2){
+        const disposable=list.findIndex(f=>f.kind!=='upgrade');
+        if(disposable<0)return;
+        list.splice(disposable,1);
+      }
+      list.push({amount,at:clock,owner,kind,delay,slot:list.some(f=>f.slot===0)?1:0});
+    }
     this.gains.set(event.targetId,list);
     if(this.gains.size>32)this.gains.delete(this.gains.keys().next().value!);
   }
   frames(id:string,owner:FactionId|null,clock:number):readonly Receipt[]{
     const list=this.gains.get(id);if(!list)return [];
-    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700)list.splice(i,1);
+    for(let i=list.length-1;i>=0;i--)if(list[i]!.owner!==owner||clock<list[i]!.at||clock-list[i]!.at>=700+list[i]!.delay)list.splice(i,1);
     if(!list.length)this.gains.delete(id);return list;
   }
 }

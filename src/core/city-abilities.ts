@@ -1,14 +1,20 @@
-import {ENGAGEMENT_V1} from './config.ts';
-import { riverCrossings, sampleBezier, seededRandom } from './topology.ts';
+import {ENGAGEMENT_V1, GRAIN_PERCENT, rampartRule, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
+import { PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
+export const WOOD_PERCENT=20, DRUM_PERCENT=25;
+export const drumBonus=(inspired:number)=>Math.floor(inspired*DRUM_PERCENT/100);
+export const FIRE_OIL={radius:30,targets:3,damage:2} as const;
+export function weaponDamage(kind:'tower'|'stone'|'fire',tier:Tier):number {
+  return kind==='tower'?1:kind==='stone'?tier+2:FIRE_OIL.damage;
+}
 export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; description: string; color: string }> = {
-  tower: { label:'塔', name:'箭塔', description:'持续射击附近敌军，每箭削减 1 兵。', color:'#D4B276' },
-  stone: { label:'石', name:'投石', description:'较慢地集中打击一个目标，每次削减 3～5 兵。', color:'#ACB8C4' },
-  wood: { label:'木', name:'木垒', description:'本城驻军所受伤害减少 20%；出城后不继承。', color:'#B7A075' },
-  fire: { label:'火', name:'火油', description:'近距离打击一片敌军，最多同时灼伤三队，每队 2 兵。', color:'#E99452' },
-  drum: { label:'鼓', name:'战鼓', description:'从本城出征的部队，攻城接战伤害提高 25%。', color:'#D86C54' },
-  grain: { label:'粮', name:'粮仓', description:'本城自然产兵速度提高 30%，不增加征兵策略额度。', color:'#CDBD70' },
+  tower: { label:'塔', name:'箭塔', description:`持续射击附近敌军，每箭削减 ${weaponDamage('tower',1)} 兵。`, color:'#D4B276' },
+  stone: { label:'石', name:'投石车', description:`集中攻击单个目标，射速慢，每次削减 ${weaponDamage('stone',1)}～${weaponDamage('stone',3)} 兵。`, color:'#ACB8C4' },
+  wood: { label:'木', name:'拒马木垒', description:`本城驻军受到的伤害减少 ${WOOD_PERCENT}%，出城后失效。`, color:'#B7A075' },
+  fire: { label:'火', name:'猛火油', description:`灼烧附近最多 ${FIRE_OIL.targets} 支敌军，每队损失 ${FIRE_OIL.damage} 兵。`, color:'#E99452' },
+  drum: { label:'鼓', name:'战鼓', description:`从本城出征，攻城伤害提高 ${DRUM_PERCENT}%。`, color:'#D86C54' },
+  grain: { label:'粮', name:'粮仓', description:`粮草充足，本城产兵速度提高 ${GRAIN_PERCENT}%。`, color:'#CDBD70' },
 };
 export const CITY_ABILITY_IDS = Object.keys(CITY_ABILITIES) as CityAbility[];
 
@@ -18,7 +24,9 @@ export function cityAbilityLayout(map: MapDefinition, seed = 0, version:Topology
   for (const c of map.camps.filter(c=>c.owner)) result.set(c.id,'grain');
   const neutral=map.camps.filter(c=>!c.owner);
   if(!neutral.length)return result;
-  if(version>=2){
+  // The v4 fixed layouts move sites without changing the original defences.
+  const preset=version===4&&Object.entries(TEMPLATE_MAPS).some(([template,id])=>id===map.id&&seed===PRESET_SEEDS[template as keyof typeof PRESET_SEEDS]);
+  if(version>=2&&!preset){
     const random=seededRandom(seed^0x14587abc),opening=(['grain','wood','drum'] as const)[Math.floor(random()*3)]!;
     const first=neutral.filter(c=>/^A0[123]-N[1-4]$/.test(c.id));
     for(const c of first)result.set(c.id,opening);
@@ -63,22 +71,34 @@ export function weaponOf(b:Pick<Battle,'ruleRevision'>, c:Camp):'tower'|'stone'|
   return b.ruleRevision==='1.8'?(ability==='tower'||ability==='stone'||ability==='fire'?ability:undefined):c.type==='fort'?'tower':undefined;
 }
 export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
-  return kind==='tower'?({1:2000,2:1700,3:1500} as const)[tier]:kind==='stone'?4800-(tier-1)*300:3200-(tier-1)*200;
+  return kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?4800-(tier-1)*300:3200-(tier-1)*200;
 }
-export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?120:kind==='stone'?105:82; }
+export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?TOWER_RANGE:kind==='stone'?105:82; }
 /** Innate guard armour is separate from (and not silenced with) city abilities. */
 export function guardReduction(b:Pick<Battle,'engagementVersion'|'ruleRevision'>,c:Pick<Camp,'type'|'owner'>):number{
   return b.engagementVersion===1&&b.ruleRevision==='1.8'&&c.owner&&c.type==='fort'?ENGAGEMENT_V1.guardReductionPercent:0;
 }
+/** Resolve before subtracting losses or changing ownership, including simultaneous reinforcements. */
+export function garrisonProtection(b:Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'>,c:Camp,defenders=c.garrison):'wood'|'guard'|undefined{
+  if(!c.owner||b.ruleRevision!=='1.8'||(b.engagementVersion===1&&defenders<=0))return;
+  const guard=guardReduction(b,c);
+  if(c.ability==='wood'&&c.feintUntil<=b.gameMs&&WOOD_PERCENT>=guard)return 'wood';
+  if(guard)return 'guard';
+}
+type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'>;
+/** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
+export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison):number {
+  if(b.ruleRevision!=='1.8'||!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
+  const rule=rampartRule(b);
+  const protection=garrisonProtection(b,c,defenders);
+  const innate=protection==='wood'?WOOD_PERCENT:protection==='guard'?ENGAGEMENT_V1.guardReductionPercent:0;
+  const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;
+  return Math.max((100-rule.maximum)*100,(100-innate)*(100-rampart));
+}
 /** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
-export function defendedDamage(b:Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'>, c:Camp, raw:number, defenders=c.garrison):number {
+export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison):number {
   if(raw<=0)return 0;
-  if(b.ruleRevision!=='1.8'||!c.owner)return raw;
-  if(b.engagementVersion===1&&defenders<=0)return raw;
-  const suppressed=c.feintUntil>b.gameMs;
-  const innate=Math.max(guardReduction(b,c),!suppressed&&abilityOf(b,c)==='wood'?20:0);
-  const rampart=(c.rampartUntil??0)>b.gameMs?(suppressed?25:40):0;
-  const multiplier=Math.max(5000,(100-innate)*(100-rampart));
+  const multiplier=defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders);
   if(multiplier===10000)return raw;
   const scaled=raw*multiplier+(c.defenseCredit??0);
   c.defenseCredit=scaled%10000;

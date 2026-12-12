@@ -19,7 +19,7 @@ const ART_PATHS=Object.values(ART_SOURCES),ART_COUNT=ART_PATHS.length;
 const source=readFileSync(new URL('../src/platform/wechat.ts',import.meta.url),'utf8');
 const bundle=buildSync({stdin:{contents:source+'\nexport {session,view,audio,getArtStatus};',resolveDir:fileURLToPath(new URL('../src/platform/',import.meta.url)),loader:'ts'},bundle:true,format:'iife',globalName:'WechatEntryProbe',target:'es2022',write:false}).outputFiles[0]!.text;
 type AudioMode='available'|'missing'|'create-failure'|'start-failure'|'suspend-rejection';
-type WindowProbe={width:number;height:number;safeTop:number;safeBottom:number;menu:'missing'|(()=>unknown)};
+type WindowProbe={width:number;height:number;safeTop:number;safeBottom:number;statusBarHeight?:number;menu:'missing'|(()=>unknown)};
 async function idle(s:GameSession){for(let i=0;i<100;i++){await new Promise(resolve=>setImmediate(resolve));if(!s.busy)return;}assert.equal(s.busy,0);}
 
 async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'pending'='success',windowOptions:Partial<WindowProbe>={},launchQuery?:unknown){
@@ -42,7 +42,7 @@ async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'p
     const image={width:800,height:600,onload:null as (()=>void)|null,onerror:null as (()=>void)|null,
       set src(path:string){imagePaths.push(path);if(artMode==='pending')pendingImages.push(image);else if(artMode==='failure')image.onerror?.();else image.onload?.();},
     };return image;
-  },getWindowInfo:()=>({windowWidth:geometry.width,windowHeight:geometry.height,pixelRatio:2,safeArea:{top:geometry.safeTop,bottom:geometry.safeBottom}}),getMenuButtonBoundingClientRect:geometry.menu==='missing'?undefined:()=>geometry.menu==='missing'?undefined:geometry.menu(),
+  },getWindowInfo:()=>({windowWidth:geometry.width,windowHeight:geometry.height,pixelRatio:2,statusBarHeight:geometry.statusBarHeight,safeArea:{top:geometry.safeTop,bottom:geometry.safeBottom}}),getMenuButtonBoundingClientRect:geometry.menu==='missing'?undefined:()=>geometry.menu==='missing'?undefined:geometry.menu(),
     getStorageSync:(key:string)=>data.get(key)??'',
     setStorage({key,data:value,success,fail}:{key:string;data:string;success:()=>void;fail:(e:Error)=>void}){writes++;if(failWrites)fail(new Error('storage full'));else if(holdWrite){holdWrite=false;pendingWrite=()=>{data.set(key,value);success();};}else{data.set(key,value);success();}},
     removeStorage({key,success}:{key:string;success:()=>void}){data.delete(key);success();},
@@ -91,6 +91,20 @@ for(const [name,menu]of [
   const settings=h.v.regions.find(r=>r.id==='settings')!;assert.ok(settings);assert.ok(settings.y>=91,'home settings stay below the fallback menu row');
   const bytes=[...h.data],writes=h.stats().writes;h.frame();h.frame();assert.deepEqual([...h.data],bytes);assert.equal(h.stats().writes,writes);
   await h.start();const pause=h.v.regions.find(r=>r.id==='pause')!;assert.ok(pause);assert.ok(pause.y>=91,'battle pause also stays below the menu row');
+});
+
+test('WeChat home uses the larger top inset, remeasures the capsule on show and keeps settings tappable',async()=>{
+  const h=await harness('available','success',{width:390,height:844,safeTop:0,safeBottom:810,statusBarHeight:59,menu:()=>({bottom:42})});
+  h.frame();assert.equal(h.v.viewport.top,59+44);
+  for(const [safeTop,statusBarHeight,bottom,expected] of [
+    [47,59,95,101],[59,47,0,103],[47,NaN,0,91],[NaN,47,86,92],[47,900,86,92],
+  ] as const){
+    h.setWindow({safeTop,statusBarHeight,menu:()=>({bottom})});h.listeners.show!();h.frame();
+    assert.equal(h.v.viewport.top,expected);
+    const r=h.v.regions.find(r=>r.id==='settings')!;
+    assert.ok(r.y>=expected&&r.y>=bottom+12&&r.x+r.w<=390-16&&r.w>=44&&r.h>=44);
+  }
+  await h.tap('settings');assert.equal(h.s.page,'settings');
 });
 
 test('WeChat viewport: valid finite menu bottoms retain the measured bottom plus six pixels, including the window edge',async()=>{
@@ -253,7 +267,7 @@ test('invalid shared query and failed challenge save cannot replace player progr
  h.listeners.show!({query:{campaign:invitationCode()}});h.frame();h.failWrites();await h.tap('modal-confirm');assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
 });
 test('wechat bootstrap is safe to evaluate outside WeChat',()=>{
- const boot=buildSync({entryPoints:[fileURLToPath(new URL('../src/platform/wechat-boot.ts',import.meta.url))],bundle:false,format:'iife',target:'es2017',write:false}).outputFiles[0]!.text;
+ const boot=buildSync({entryPoints:[fileURLToPath(new URL('../src/platform/wechat-boot.ts',import.meta.url))],bundle:true,external:['./game-core.js'],format:'cjs',target:'es2015',write:false}).outputFiles[0]!.text;
  for(const globals of [{},{wx:{}},{wx:{createCanvas:3,getSystemInfoSync:4}}])assert.doesNotThrow(()=>runInContext(boot,createContext(globals)));
 });
 

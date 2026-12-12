@@ -8437,7 +8437,7 @@
         "tests/view.test.ts"
       ],
       "acceptance": "verified-local",
-      "reviewEvidence": "绘画源码为原创 Canvas 几何，三尺寸／减少动态实际记录存在；本轮发现军衔缺少游戏化说明后由主 Agent 补齐并经三尺寸完整句／边界回归通过。本地视觉证据不替代手机美术、可玩性及真机实测。",
+      "reviewEvidence": "绘画源码为原创 Canvas 几何，三尺寸／减少动态实际记录存在；军衔页按需展开计分规则，三尺寸回归覆盖长数字和文字边界。本地视觉证据不替代手机美术、可玩性及真机实测。",
       "scenarios": [
         {
           "title": "后续制作美术",
@@ -8458,15 +8458,15 @@
             },
             {
               "file": "tests/view.test.ts",
-              "detail": "N39: long rank and historical records wrap within all three screen widths without losing digits：现断言在三尺寸滚到底能看到完整“军衔为游戏化设计，并非历史统一晋升制度。”且文字不横向越界、profile 不变。"
+              "detail": "N39: long rank and historical records wrap within all three screen widths without losing digits：三尺寸下检查展开后的夺魁与并列计分、长数字完整显示、文字不越界和 profile 不变。"
             },
             {
               "file": ".tmp/polish-and-acceptance/rank-theme-after.log",
-              "detail": "上述精确文案回归 1 项通过；对应 before 日志为修复前失败。"
+              "detail": "旧版军衔说明文案回归 1 项通过；对应 before 日志为修复前失败。"
             },
             {
               "file": ".tmp/polish-and-acceptance/rank-theme-browser.json",
-              "detail": "主 Agent 当前320宽真实浏览器滚动军衔册底部，完整游戏化说明可见；仅桌面画面，不作为手机实测。"
+              "detail": "旧版 320 宽浏览器滚动军衔册底部，完整游戏化说明可见；仅桌面画面，不作为手机实测。"
             }
           ],
           "remaining": []
@@ -8485,7 +8485,7 @@
         "tests/view.test.ts"
       ],
       "acceptance": "verified-local",
-      "reviewEvidence": "实际主题为彩绘城阙／营寨／灰砖塔及青赤金紫旗军，七策与军职同一命名源；没有加入武将抽卡、外交或新功能建筑。军衔册现已明确游戏化说明，设备观感不在该本地签署内。",
+      "reviewEvidence": "实际主题为彩绘城阙／营寨／灰砖塔及青赤金紫旗军，七策与军职同一命名源；没有加入武将抽卡、外交或新功能建筑。军衔册展示晋升路线与计分规则，设备观感不在该本地签署内。",
       "scenarios": [
         {
           "title": "查看四方阵营与军衔",
@@ -8502,11 +8502,11 @@
             },
             {
               "file": "src/render/game.ts",
-              "detail": "ranks 列出军司马、都尉、校尉、中郎将、偏将军、车骑将军、骠骑将军、大将军；底部明确游戏化／非历史统一晋升制度。"
+              "detail": "ranks 列出军司马、都尉、校尉、中郎将、偏将军、车骑将军、骠骑将军、大将军；展开后说明夺魁、并列与名次军功。"
             },
             {
               "file": "tests/view.test.ts",
-              "detail": "N39: long rank and historical records wrap within all three screen widths without losing digits：完整游戏化说明已断言。"
+              "detail": "N39: long rank and historical records wrap within all three screen widths without losing digits：检查计分规则并确保已移除的说明不再出现。"
             }
           ],
           "remaining": []
@@ -10409,7 +10409,7 @@
             },
             {
               "file": "src/core/progress.ts",
-              "detail": "CARDS.feint.description明确现有驻军不受伤；fortification.description明确不免费补兵或减伤，与效果一致。"
+              "detail": "CARDS.feint.description 说明停产和压制，fortification.description 说明容量和升级门槛。驻军变化由战斗测试核对。"
             }
           ],
           "remaining": []

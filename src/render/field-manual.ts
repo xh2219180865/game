@@ -3,6 +3,8 @@ import { createBattle } from '../core/battle.ts';
 import { MAPS } from '../core/maps.ts';
 import { UPGRADE } from '../core/config.ts';
 import { building, campPennant, marchingSoldier } from './art.ts';
+import { drawUpgradeArrow, upgradeArrowRect } from './city-identity.ts';
+import { UPGRADE_TIP } from './lesson-guidance.ts';
 import { drawRoads } from './tactical-art.ts';
 import { drawStrategyIllustration } from './strategy-illustration.ts';
 import { infantryDistanceFrame } from './sample-sprite-regions.ts';
@@ -10,8 +12,8 @@ import { infantryDistanceFrame } from './sample-sprite-regions.ts';
 export type ManualChapter=0|1|2;
 export const MANUAL_STEPS=[
   ['按住己方营地','沿道路拖向相邻营地','松手派出一半，留下守军'],
-  ['兵力达到门槛，轻点军徽升级','军徽数字是现有驻军，升级先扣兵','顶部亮起 1～3 格表示等级，出兵不降级'],
-  ['点底部锦囊，再点合法目标','乡勇立即补兵，受容量限制','兼行随下一次合法派兵生效'],
+  [UPGRADE_TIP,'也可点军徽、双击己城或选城后点升级','军徽顶部亮起 1～3 格表示等级','三格全亮即满级，出兵不会降级'],
+  ['点底部策略，再点亮起的目标','驰援立即补兵，最多补到满营','先点急行，再拖兵，下一队加速'],
 ] as const;
 // Isolated, static road geometry; this illustration never receives a player session.
 const roads=createBattle('L01',{id:'manual-illustration'});
@@ -26,11 +28,13 @@ export function drawManualDiagram(c:CanvasRenderingContext2D,x:number,y:number,w
   const a={x:w*.19,y:h*.61},z={x:w*.8,y:h*.42};
   if(chapter===1){
     for(const tier of [1,2] as const){
-      const row=(tier-1)*h/2,py=row+45,rule=UPGRADE[tier];
+      const row=(tier-1)*h/2,py=row+h/4-21,rule=UPGRADE[tier];
       for(const [px,level,count]of [[w*.22,tier,rule.threshold],[w*.83,tier+1,rule.threshold-rule.cost]]){
         c.fillStyle='#71502A18';c.beginPath();c.ellipse(px!,py+17,29,7,0,0,Math.PI*2);c.fill();
-        building(c,px!,py,Math.min(32,w/8.6),'barracks',level!,'P');
-        campPennant(c,px!,py+30,count!,'P',false,level!);
+        building(c,px!,py-11,Math.min(32,w/8.6),'barracks',level!,'P');
+        const ready=level===tier;
+        campPennant(c,px!,py+30,count!,'P',false,level!,false,0,true,ready);
+        if(ready)drawUpgradeArrow(c,upgradeArrowRect({x:px!,y:py+30}),0,true);
       }
       label(tier===1?'升二级':'升三级',w*.52,py-14,15);
       label(`消耗 ${rule.cost} 兵`,w*.52,py+8,12);

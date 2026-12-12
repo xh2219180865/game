@@ -1,9 +1,12 @@
 import type { ActiveCardId, Battle, BattleEvent } from '../core/types.ts';
 import { ALL_ACTIVE_IDS, equippedOrders, tacticCooldown } from '../core/tactics.ts';
 
-type Kind='ring'|'spark'|'smoke'|'beam'|'shield'|'hit'|'refund';
+import { ENGAGEMENT_V1, MOBILIZE } from '../core/config.ts';
+import { VFX_LIMITS } from './vfx-budget.ts';
+
+type Kind='ring'|'spark'|'smoke'|'chevron'|'hit'|'refund';
 type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;life:number;slot:number;seed:number};
-export const STRATEGY_PARTICLE_LIMIT=128;
+export const STRATEGY_PARTICLE_LIMIT=VFX_LIMITS.strategy;
 
 /** Presentation-only, bounded storage. All lifetimes use the pausable battle clock. */
 export class StrategyFeedback {
@@ -15,10 +18,30 @@ export class StrategyFeedback {
   private readonly drumEnds=new Map<string,number>();
   private readonly drumTicks=new Map<string,number>();
   reset():void{for(const p of this.pool)p.active=false;this.ready.fill(0);this.initialized=false;this.ids=ALL_ACTIVE_IDS;this.smokeTick=-1;this.drumTicks.clear();this.drumEnds.clear();}
-  observe(b:Battle):void{this.ids=equippedOrders(b,b.factions.find(f=>f.id==='P')!);const orders=b.factions.find(f=>f.id==='P')?.orders;for(let i=0;i<6;i++)this.ready[i]=orders?.readyAt[this.ids[i]!]??0;this.initialized=true;}
+  observe(b:Battle):void{
+    const player=b.factions.find(f=>f.id==='P')!;
+    this.ids=equippedOrders(b,player);
+    for(let i=0;i<this.ready.length;i++)this.ready[i]=player.orders?.readyAt[this.ids[i]!]??0;
+    // A resumed match may start on the last tick before the simulation clears the deadline.
+    if(!this.initialized)for(const city of b.camps)if(city.mobilizeUntil>b.gameMs)this.drumEnds.set(city.id,city.mobilizeUntil);
+    this.initialized=true;
+  }
+  boosted(b:Battle,e:BattleEvent):boolean{
+    if(e.type!=='production'||e.atMs<=0)return false;
+    const camp=b.camps.find(c=>c.id===e.targetId);
+    return !!camp&&camp.feintUntil<=e.atMs&&Math.max(camp.mobilizeUntil,this.drumEnds.get(camp.id)??0)>=e.atMs;
+  }
+  private muster(id:string,owner:string|null,at:number,drum:boolean):void{
+    this.spawn('ring',id,owner,at,700,drum?1:0);
+    for(const side of [-1,1]){
+      this.spawn('chevron',id,owner,at,750,drum?1:0,side);
+      this.spawn('spark',id,owner,at,620,drum?2:0,side);
+    }
+  }
   private spawn(kind:Kind,city:string,owner:string|null,at:number,life:number,slot=0,seed=0):void{
     // Refunds have reserved capacity; ambient smoke cannot starve card receipts.
-    const start=kind==='refund'?96:0,end=kind==='refund'?128:96;
+    const split=STRATEGY_PARTICLE_LIMIT-this.ready.length;
+    const start=kind==='refund'?split:0,end=kind==='refund'?STRATEGY_PARTICLE_LIMIT:split;
     for(let i=start;i<end;i++){const p=this.pool[i]!;if(p.active&&p.at+p.life>at)continue;
       p.active=true;p.kind=kind;p.city=city;p.owner=owner;p.at=at;p.life=life;p.slot=slot;p.seed=seed;return;}
   }
@@ -32,31 +55,44 @@ export class StrategyFeedback {
       const orders=b.factions.find(f=>f.id==='P')?.orders;
       for(let i=0;i<6;i++){
         const deadline=this.initialized?this.ready[i]!:(orders?.readyAt[this.ids[i]!]??0);
-        if(deadline>e.atMs||!this.initialized&&deadline===e.atMs&&deadline>0){this.spawn('refund',city.id,city.owner,e.atMs,reduced?850:1450,i,reduced?1:0);this.ready[i]=Math.max(e.atMs,deadline-4000);}
+        if(deadline>e.atMs||!this.initialized&&deadline===e.atMs&&deadline>0){this.spawn('refund',city.id,city.owner,e.atMs,reduced?850:1450,i,reduced?1:0);this.ready[i]=Math.max(e.atMs,deadline-ENGAGEMENT_V1.captureCooldownMs);}
       }
     }
-    if(!city||reduced)return;
-    if(e.type==='card'){
-      if(e.reason==='supply'&&(e.amount??0)>0){this.spawn('beam',city.id,city.owner,e.atMs,350);this.spawn('ring',city.id,city.owner,e.atMs,500);}
-      if(e.reason==='rampart')this.spawn('shield',city.id,city.owner,e.atMs,450);
-      if(e.reason==='mobilize'){this.drumTicks.set(city.id,e.atMs);this.drumEnds.set(city.id,city.mobilizeUntil);}
+    if(!city)return;
+    if(e.type==='capture'){this.drumTicks.delete(city.id);this.drumEnds.delete(city.id);}
+    if(e.type==='card'&&e.reason==='mobilize'){
+      this.drumTicks.set(city.id,e.atMs);this.drumEnds.set(city.id,city.mobilizeUntil);
+      if(!reduced)this.muster(city.id,city.owner,e.atMs,true);
     }
-    if(e.type==='production'&&Math.max(city.mobilizeUntil,this.drumEnds.get(city.id)??0)>=e.atMs&&e.atMs>0&&city.feintUntil<=e.atMs&&(e.amount??0)>0){
-      const last=this.drumTicks.get(city.id)??city.mobilizeUntil-6000;
-      if(e.atMs>last){const at=last+Math.ceil((e.atMs-last)/1000)*1000;this.drumTicks.set(city.id,at);this.spawn('ring',city.id,city.owner,at,700,1);for(let i=0;i<3;i++)this.spawn('spark',city.id,city.owner,at,750,0,i);}
+    if(reduced)return;
+    if(e.type==='card'&&e.reason==='supply'&&(e.amount??0)>0)this.muster(city.id,city.owner,e.atMs,false);
+    if(this.boosted(b,e)&&(e.amount??0)>0){
+      const last=this.drumTicks.get(city.id)??city.mobilizeUntil-MOBILIZE.durationMs;
+      if(e.atMs>last){
+        const at=last+Math.ceil((e.atMs-last)/1000)*1000;
+        this.drumTicks.set(city.id,at);this.muster(city.id,city.owner,at,true);
+      }
     }
-    if((city.rampartUntil??0)>e.atMs&&((e.type==='arrival'&&e.reason==='enemy')||e.type==='garrison-loss'))this.spawn('hit',city.id,city.owner,e.atMs,300);
+    if((city.rampartUntil??0)>e.atMs&&e.reason!=='barrage'&&e.reason!=='feint'&&
+      ((e.type==='arrival'&&e.reason==='enemy')||e.type==='garrison-loss'))this.spawn('hit',city.id,city.owner,e.atMs,300);
   }
   draw(c:CanvasRenderingContext2D,b:Battle,bx:number,by:number,k:number,width:number,slotY:number,reduced:boolean,clipTop:number):void{
     const now=b.gameMs,tick=Math.floor(now/240);
-    if(tick!==this.smokeTick){this.smokeTick=tick;if(!reduced)for(const city of b.camps)if(city.feintUntil>now){this.spawn('smoke',city.id,city.owner,now,1000,0,tick%5);if(tick%2===0)this.spawn('spark',city.id,city.owner,now,700,1,tick%3);}}
+    if(tick!==this.smokeTick){
+      this.smokeTick=tick;
+      if(!reduced)for(const city of b.camps)if(city.feintUntil>now){
+        this.spawn('smoke',city.id,city.owner,tick*240,1000,0,tick%5);
+        this.spawn('spark',city.id,city.owner,tick*240,700,1,tick%3);
+      }
+    }
     c.save();c.beginPath();c.rect(0,clipTop,width,Math.max(0,slotY-clipTop));c.clip();
     for(const p of this.pool){
       if(!p.active)continue;const age=now-p.at;if(age<0)continue;if(age>=p.life){p.active=false;continue;}
       if(reduced&&p.kind!=='refund'){p.active=false;continue;}
       const city=b.camps.find(city=>city.id===p.city);if(!city||p.kind!=='refund'&&city.owner!==p.owner){p.active=false;continue;}
-      if((p.kind==='ring'&&p.slot===1||p.kind==='spark'&&p.slot===0)&&city.feintUntil>now){p.active=false;continue;}
-      if(p.kind==='smoke'&&city.feintUntil<=now){p.active=false;continue;}
+      const ember=p.kind==='smoke'||p.kind==='spark'&&p.slot===1;
+      const recruiting=p.kind==='spark'&&p.slot===2||(p.kind==='ring'||p.kind==='chevron')&&p.slot===1;
+      if(ember&&city.feintUntil<=now||recruiting&&city.feintUntil>now){p.active=false;continue;}
       const x=bx+city.x*k,y=by+city.y*k,t=age/p.life;
       c.save();c.globalAlpha*=1-t;c.strokeStyle='#E8BF69';c.fillStyle='#FFE2A0';c.lineWidth=1.8;
       if(p.kind==='refund'){
@@ -66,12 +102,21 @@ export class StrategyFeedback {
           const xx=(1-u)*(1-u)*x+2*(1-u)*u*cx+u*u*ex,yy=(1-u)*(1-u)*y+2*(1-u)*u*cy+u*u*ey;
           c.globalAlpha=.22;c.beginPath();c.arc(xx,yy,7,0,Math.PI*2);c.fill();c.globalAlpha=1;c.beginPath();c.arc(xx,yy,2.5,0,Math.PI*2);c.fill();
         }
-      }else if(p.kind==='beam'){c.globalAlpha*=.3;c.fillRect(x-9,y-84,18,98);c.globalAlpha*=.6;c.fillRect(x-19,y-84,38,98);
-      }else if(p.kind==='smoke'){c.globalAlpha*=.28;c.fillStyle='#302B28';c.beginPath();c.ellipse(x+(p.seed-2)*5+Math.sin(t*3+p.seed)*5,y-50-t*42,6+t*10,9+t*13,0,0,Math.PI*2);c.fill();
-      }else if(p.kind==='spark'){c.fillStyle=p.slot?'#F49A42':'#FFE2A0';c.beginPath();c.arc(x+(p.seed-1)*13,y+(p.slot?-25:10)-t*28,1.4,0,Math.PI*2);c.fill();
-      }else if(p.kind==='hit'){c.strokeStyle='#C9D9B0';c.lineWidth=3;c.beginPath();c.ellipse(x,y-7,35+t*5,38+t*5,0,-Math.PI*.9,Math.PI*.7);c.stroke();
-      }else {const r=p.kind==='shield'?48-18*t:22+23*t;c.strokeStyle=p.kind==='shield'?'#B9B78A':'#E8BF69';c.beginPath();c.ellipse(x,y+14,r,r*.4,0,0,Math.PI*2);c.stroke();
-        if(p.kind==='shield')for(let i=0;i<6;i++){const a=i*Math.PI/3,xx=x+Math.cos(a)*r,yy=y+14+Math.sin(a)*r*.4;c.beginPath();c.moveTo(xx-3,yy-5);c.lineTo(xx+3,yy-5);c.lineTo(xx+3,yy);c.lineTo(xx,yy+4);c.lineTo(xx-3,yy);c.closePath();c.stroke();}}
+      }else if(p.kind==='chevron'){
+        const xx=x+p.seed*32*k,yy=y+9-t*42*k;
+        c.beginPath();c.moveTo(xx-5,yy);c.lineTo(xx,yy-5);c.lineTo(xx+5,yy);
+        c.strokeStyle='#9B581C';c.lineWidth=4;c.stroke();c.strokeStyle='#FFE694';c.lineWidth=2.4;c.stroke();
+      }else if(p.kind==='smoke'){
+        c.globalAlpha*=.48;c.fillStyle='#302722';c.beginPath();
+        c.ellipse(x+(21-t*15+Math.sin(t*4+p.seed)*6)*k,y-(7+t*48)*k,(4+t*10)*k,(6+t*12)*k,-.24,0,Math.PI*2);c.fill();
+      }else if(p.kind==='spark'){
+        const dx=ember?19+p.seed*5+Math.sin(t*7+p.seed)*5:p.seed*(24+t*16);
+        c.fillStyle=ember?'#FFA237':'#FFF59D';c.beginPath();c.arc(x+dx*k,y+((ember?-6:7)-t*46)*k,1.9-t,0,Math.PI*2);c.fill();
+      }else if(p.kind==='hit'){
+        c.strokeStyle='#FFE4A5';c.lineWidth=3;c.beginPath();c.ellipse(x,y-7,35+t*5,38+t*5,0,-Math.PI*.9,Math.PI*.7);c.stroke();
+      }else{
+        const r=22+23*t;c.beginPath();c.ellipse(x,y+14,r*k,r*.4*k,0,0,Math.PI*2);c.stroke();
+      }
       c.restore();
     }c.restore();
     // Receipts share the battlefield effect layer, so city labels always win overlaps.
@@ -80,6 +125,6 @@ export class StrategyFeedback {
   drawSlot(c:CanvasRenderingContext2D,id:ActiveCardId,now:number,x:number,y:number,w:number,h:number,reduced:boolean,labelsOnly=false):void{
     let strength=0;for(const p of this.pool){if(!p.active||p.kind!=='refund'||this.ids[p.slot]!==id)continue;const age=now-p.at-(reduced||p.seed===1?0:600);if(age>=0&&age<850)strength=Math.max(strength,1-age/850);}
     if(!strength)return;c.save();c.globalAlpha*=strength*(reduced?.5:1);c.strokeStyle='#FFE1A0';c.lineWidth=reduced?1:2;if(!labelsOnly){c.strokeRect(x+3,y+2,w-6,h-4);c.restore();return;}
-    c.font='600 12px sans-serif';c.textAlign='center';c.textBaseline='middle';const yy=y-42-(reduced?0:(1-strength)*9);c.fillStyle='#30271F';c.fillRect(x+w/2-14,yy-8,28,16);c.fillStyle='#FFE1A0';c.fillText('-4s',x+w/2,yy);c.restore();
+    c.font='600 12px sans-serif';c.textAlign='center';c.textBaseline='middle';const yy=y-42-(reduced?0:(1-strength)*9);const text=`-${ENGAGEMENT_V1.captureCooldownMs/1000}s`;c.strokeStyle='#30271F';c.lineWidth=3;c.strokeText(text,x+w/2,yy);c.fillStyle='#FFE1A0';c.fillText(text,x+w/2,yy);c.restore();
   }
 }

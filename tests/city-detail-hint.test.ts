@@ -25,7 +25,7 @@ test('preset southern eight is infantry with stone, independent of ability; four
 });
 test('city hints identify every ability, expire after 2800ms, refresh on another tap and never mutate battle',()=>{
   const h=harness(),before=JSON.stringify(h.b);
-  for(const [ability,label]of [['tower','射程 120'],['stone','射程 105'],['wood','−20%'],['fire','射程 82'],['drum','+25%'],['grain','×1.3']]){
+  for(const [ability,label]of [['tower','射程 120'],['stone','射程 105'],['wood','减少 20%'],['fire','射程 82'],['drum','提高 25%'],['grain','×1.3']]){
     const city=h.b.camps.find(c=>c.ability===ability)!;h.draw(100);h.tap(city.id);assert.ok(h.draw(101).includes(label));assert.ok(h.draw(2899).includes(label));assert.ok(!h.draw(2900).includes(label));
   }
   h.draw(3000);h.tap('A01-N4');assert.ok(h.draw(5000).includes('射程 105'));h.tap('A01-N2');assert.ok(h.draw(6000).includes('射程 82'));assert.ok(!h.draw(7800).includes('射程 82'));assert.equal(JSON.stringify(h.b),before);

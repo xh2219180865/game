@@ -11,6 +11,7 @@ function canvas(failImage=false){
   const ctx=new Proxy({}, {
     get(_target,key){if(key in state)return state[String(key)];return(...args:unknown[])=>{
       calls.push({op:String(key),args});
+      if(key==='createLinearGradient')return {addColorStop(){}};
       if(key==='save')stack.push({...state});if(key==='restore'){assert.ok(stack.length);state=stack.pop()!;}
       if(key==='drawImage'&&failImage)throw Error('image lost');
     };},set(_target,key,value){state[String(key)]=value;styles.push({key:String(key),value});return true;},
@@ -23,16 +24,18 @@ async function loaded(){
     Object.defineProperty(image,'src',{set(value:string){Object.defineProperty(image,'src',{value,configurable:true});queueMicrotask(()=>image.onload?.(new Event('load')));},configurable:true});return image;
   });
 }
-const ids=['mobilize','march','supply','feint','farming','logistics','fortification'] as const;
+const baseIds=['mobilize','march','supply','feint','farming','logistics','fortification'] as const;
+const extraIds=['recall','ambush','barrage','rampart'] as const;
+const ids=[...baseIds,...extraIds];
 const crops=(d:ReturnType<typeof canvas>)=>d.calls.filter(c=>c.op==='drawImage').map(c=>[(c.args[0] as ArtImage).src,...c.args.slice(1,5)]);
 
-test('ready strategy artwork uses one distinct painted object crop for each of the seven cards',async()=>{
+test('ready strategy artwork uses one distinct painted object crop for each of the eleven cards',async()=>{
   await loaded();const windows=new Set<string>();
   for(const id of ids){const d=canvas();drawStrategyIllustration(d.ctx,0,0,70,34,id);d.balanced();const images=crops(d);
-    assert.equal(images.length,1);assert.equal(images[0]![0],ART_SOURCES.cards);windows.add(JSON.stringify(images[0]));
+    assert.equal(images.length,1);assert.equal(images[0]![0],baseIds.some(card=>card===id)?ART_SOURCES.cards:ART_SOURCES.orders);windows.add(JSON.stringify(images[0]));
     assert.ok(!d.calls.some(c=>c.op==='fillText'),'names and exact stock remain caller-owned');
   }
-  assert.equal(windows.size,7,'no strategy borrows another strategy illustration');
+  assert.equal(windows.size,11,'no strategy borrows another strategy illustration');
 });
 
 test('small and album illustrations are clipped, static and restore caller Canvas state',async()=>{
@@ -47,16 +50,17 @@ test('small and album illustrations are clipped, static and restore caller Canva
   }
 });
 
-test('lost camp and troop textures keep seven distinct Canvas vignettes with no external artwork dependency',async()=>{
+test('lost strategy sheets keep eleven distinct short names without substitute art',async()=>{
   const shapes=new Set<string>();
   for(const id of ids){
     await loaded();const fail=canvas(true);drawStrategyIllustration(fail.ctx,0,0,70,34,id);fail.balanced();
-    assert.ok(crops(fail).length>0,'the missing painted prop invokes the Canvas fallback');
+    assert.ok(crops(fail).length>0,'tries the correct image first');
     const fallback=canvas();drawStrategyIllustration(fallback.ctx,0,0,70,34,id);fallback.balanced();
-    assert.equal(crops(fallback).length,0);assert.ok(fallback.calls.some(c=>c.op==='fill'));
+    assert.equal(crops(fallback).length,0);assert.equal(fallback.calls.filter(c=>c.op==='fillText').length,1);
+    assert.ok(!fallback.calls.some(c=>['moveTo','lineTo','arc','fill','stroke'].includes(c.op)));
     shapes.add(JSON.stringify(fallback.calls));
   }
-  assert.equal(shapes.size,7);
+  assert.equal(shapes.size,11);
 });
 
 test('square emblems center their subject while field orders leave room for inventory',async()=>{
@@ -78,29 +82,42 @@ test('invalid rectangles and card ids draw nothing',()=>{
   const d=canvas();drawStrategyIllustration(d.ctx,0,0,70,34,'unknown' as CardId);assert.equal(d.calls.length,0);d.balanced();
 });
 
-test('locked strategies use distinct grey material drawings without image or pixel dependencies',async()=>{
+test('locked cards use the same original crops with grayscale where available and dimming on both platforms',async()=>{
   await loaded();
-  for(const [w,h]of [[66,34],[44,44],[60,60],[150,210]]){
-    const shapes=new Set<string>();
-    for(const id of ids){
-      const a=canvas(true),b=canvas(true);
-      drawStrategyIllustration(a.ctx,9,17,w!,h!,id,true);drawStrategyIllustration(b.ctx,9,17,w!,h!,id,true);a.balanced();b.balanced();
-      assert.deepEqual(a.calls,b.calls,'locked subjects are static');
-      assert.ok(!a.calls.some(c=>['drawImage','getImageData','putImageData','fillText'].includes(c.op)));
-      assert.ok(!a.styles.some(s=>s.key==='filter'||s.key==='globalAlpha'),'grey is a palette, not an opacity or filter effect');
-      const colors=a.styles.filter(s=>s.key==='fillStyle'||s.key==='strokeStyle').map(s=>String(s.value));assert.ok(colors.length>5);
-      for(const color of colors){assert.match(color,/^#[0-9a-f]{6}([0-9a-f]{2})?$/i);assert.equal(color.slice(1,3),color.slice(3,5));assert.equal(color.slice(3,5),color.slice(5,7));}
-      assert.ok(new Set(colors).size>=4,'light, midtone and dark material details remain visible');
-      shapes.add(JSON.stringify(a.calls));
+  for(const [w,h]of [[66,34],[44,44],[60,60],[150,210]])for(const id of ids){
+    const a=canvas(),b=canvas();b.ctx.filter='none';
+    for(const d of [a,b]){
+      drawStrategyIllustration(d.ctx,9,17,w!,h!,id,true);
+      assert.equal(crops(d).length,1);assert.ok(d.styles.some(s=>s.key==='globalAlpha'&&s.value===.3));
+      assert.ok(!d.calls.some(c=>['fill','stroke','getImageData','putImageData','fillText'].includes(c.op)));
     }
-    assert.equal(shapes.size,7,'all locked strategies retain a different physical subject');
+    a.balanced();assert.equal(b.ctx.filter,'none');assert.deepEqual(crops(a),crops(b));
+    assert.ok(b.styles.some(s=>s.key==='filter'&&s.value==='grayscale(100%)'));
   }
 });
-
 test('optional muted argument preserves the existing unlocked drawing contract',async()=>{
   await loaded();
   for(const id of ids){
     const a=canvas(),b=canvas();drawStrategyIllustration(a.ctx,0,0,60,60,id);drawStrategyIllustration(b.ctx,0,0,60,60,id,false);
     a.balanced();b.balanced();assert.deepEqual(a.calls,b.calls);assert.deepEqual(a.styles,b.styles);
+  }
+});
+
+test('modern slots center every painted prop and fallback to text for the missing sheet',async()=>{
+  await loaded();
+  for(const id of ids){
+    const d=canvas();drawStrategyIllustration(d.ctx,5,22,52,30,id,false,false);d.balanced();
+    assert.deepEqual(d.calls.find(c=>c.op==='translate')!.args,[31,37]);
+    assert.equal(crops(d).length,1);
+    assert.ok(!d.calls.some(c=>c.op==='createLinearGradient'));
+  }
+  for(const id of extraIds){
+    await loaded();
+    const d=canvas(true);drawStrategyIllustration(d.ctx,5,22,52,30,id,false,false);d.balanced();
+    assert.equal(crops(d)[0]![0],ART_SOURCES.orders);
+    assert.equal(d.calls.filter(c=>c.op==='createLinearGradient'||c.op==='fill').length,0);
+    assert.equal(d.calls.filter(c=>c.op==='fillText').length,1);
+    const old=canvas();drawStrategyIllustration(old.ctx,5,22,52,30,'march');old.balanced();
+    assert.equal(crops(old)[0]![0],ART_SOURCES.cards);
   }
 });

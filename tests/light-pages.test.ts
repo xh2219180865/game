@@ -32,7 +32,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   const seek=(id:string)=>{view.wheel(-10000);view.draw(10);for(let i=0;i<160;i++){if(view.regions.some(r=>r.id===id))return find(id);view.wheel(12);view.draw(20+i*200);}assert.fail(`unreachable ${id}`);};
   assert.ok(!labels.some(l=>/持有|累计|已解锁 \d/.test(l.text)));
   assert.equal(seek('library-mobilize').label,'查看鸣鼓征兵，已解锁');
-  assert.equal(seek('library-march').label,'查看倍道兼行，已解锁');
+  assert.equal(seek('library-march').label,'查看急行强袭，已解锁');
   assert.ok(seek('library-farming').label.endsWith('未解锁'));
   for(const id of ['farming','mobilize']){
     seek(`library-${id}`).run();view.draw(400);labels.length=0;view.draw(600);
@@ -45,12 +45,21 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),beforeWrites);
 });
 
-for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map and match controls remain reachable without strategy cards`,()=>{
+for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map controls expand independently of the selected strategy`,()=>{
   const {session,view,find,writes}=harness(width,height);session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
+  view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
+  assert.match(find('reserve-recall').label,/已选/);
+  view.wheel(-10000);view.draw(0);
   find('prepare-options').run();view.draw(1);
   view.wheel(10);view.draw(2);
   assert.ok(view.regions.every(r=>r.h>=44&&r.w>=44),'the original 320 px regression left four 6 px card strips clickable');
+  for(let i=0;i<80&&!view.regions.some(r=>r.id==='map-mode');i++){view.wheel(10);view.draw(i+3);}
+  assert.equal(find('map-mode').label,'固定阵型 · 切换');
+  assert.ok(!view.regions.some(r=>r.id==='map-reroll'),'fixed maps must not expose a reroll target');
+  find('map-mode').run();view.draw(84);
+  const reroll=find('map-reroll');
+  view.wheel(-10000);view.draw(85);
   const reached=new Set<string>();
   for(let i=0;i<80;i++){
     for(const r of view.regions){
@@ -59,9 +68,16 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
       if(['map-radial','map-pass','map-poisson','map-mode','map-reroll','prepare-duration','prepare-difficulty','campaign-import','campaign-copy'].includes(r.id))reached.add(r.id);assert.ok(!r.id.startsWith('prepare-card-')&&r.id!=='prepare-rules');
     }
     const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
-    view.wheel(10);view.draw(i+3);
+    view.wheel(10);view.draw(i+86);
   }
   assert.equal(reached.size,9,'all nine map and match controls remain reachable');
+  session.selectMap(session.selectedTemplate,'preset');
+  const fixed=session.nextTopology;
+  reroll.run();assert.deepEqual(session.nextTopology,fixed,'a stale reroll cannot change a preset');
+  view.wheel(-10000);view.draw(170);find('prepare-options').run();view.draw(171);
+  view.wheel(10000);view.draw(172);
+  assert.match(find('reserve-recall').label,/已选/);
+  assert.ok(!view.regions.some(r=>r.id==='map-mode'));
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
@@ -72,7 +88,7 @@ test('switching an expanded about section keeps its new heading and opening expl
   clicked.run();labels.length=0;view.draw(3);
   const selected=find('about-section-1');assert.ok(selected.label.endsWith('−'));
   assert.ok(selected.y>=80&&selected.y+selected.h<=556,'a newly opened heading must not jump underneath the header');
-  const opening=labels.find(line=>line.text.startsWith('步营产兵快'));
+  const opening=labels.find(line=>line.text.startsWith('步兵营产兵快'));
   assert.ok(opening&&opening.y>selected.y+selected.h&&opening.y<556,'the beginning of the selected explanation remains visible');
   selected.run();view.draw(4);assert.ok(find('about-section-1').label.endsWith('+'));
   clicked.run();view.draw(5);assert.ok(find('about-section-1').label.endsWith('+'),'an old collapsed/expanded callback cannot reopen a different UI state');

@@ -40,7 +40,7 @@ for(const [width,height]of SIZES){
       const current=h.seek(`lesson-${id}`);h.v.down(2,current.x+current.w/2,current.y+current.h/2);h.v.move(2,current.x+current.w/2,current.y-60);h.v.up(2,current.x+current.w/2,current.y-60);h.draw();
       assert.equal(h.s.page,'lessons');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);
     }
-    assert.ok(h.scan().includes('不直接赠卡'),'the accurate reward limitation can be read through actual scrolling');
+    assert.ok(h.scan().includes('战后封赏可选屯田、神速、扩军'),'the first lesson reward pool can be read through actual scrolling');
     h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'home');assert.deepEqual(h.snapshot(),before);
   });
 
@@ -66,7 +66,7 @@ test('lesson scene: naturally winning an already completed lesson does not grant
 for(const origin of ['formal','pending-choice'] as const)test(`lesson scene: starting from ${origin} creates only temporary practice and preserves all original bytes`,async()=>{
   const p=origin==='pending-choice'?createWechatAuditProfile('reward',NOW):completedProfile(),h=await harness(320,568,p);
   if(origin==='formal'){assert.equal(await h.s.start('A01'),true);await h.s.pause('home');}else await h.s.acknowledge('home');
-  h.openLessons();const before=h.snapshot(),notice=h.scan();assert.ok(notice.includes('无奖励练兵')&&notice.includes('原对局和待领策略保留'),'the no-reward and original-record preservation notice remains readable');
+  h.openLessons();const before=h.snapshot(),notice=h.scan();assert.ok(notice.includes('这次练兵没有奖励')&&notice.includes('原对局和待领奖励会保留'),'the no-reward and original-record preservation notice remains readable');
   h.tap(h.seek('lesson-L02'));await idle(h.s);h.draw();assert.equal(h.s.page,'battle');assert.equal(h.s.temporary!.battle.mapId,'L02');assert.deepEqual(h.snapshot(),before);
   assert.equal(await h.s.action({kind:'dispatch',sourceId:'L02-P1',targetId:'L02-N1'}),true);h.s.tick(250);await idle(h.s);await h.s.pause();assert.deepEqual(h.snapshot(),before);
   await h.s.forfeit();h.draw();assert.equal(h.s.temporary,null);assert.equal(h.s.page,'lessons');assert.deepEqual(h.snapshot(),before);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createBattle } from '../src/core/battle.ts';
 import { drawSampleGround } from '../src/render/sample-ground.ts';
 import { building } from '../src/render/art.ts';
+import { CAMP_ART_BOX } from '../src/render/camp-architecture.ts';
 import { loadArt, type ArtImage } from '../src/render/assets.ts';
 
 function drawing(){
@@ -25,6 +26,8 @@ for(const id of ['A01','A02','A03'] as const)test(`${id} courts restore Canvas s
     a.balanced();b.balanced();assert.deepEqual(a.calls,b.calls);
     assert.equal(a.calls.filter(c=>c.op==='translate').length,battle.camps.length);
     assert.equal(a.calls.filter(c=>c.op==='clip').length,1,'only the central objective has a complete stone plaza');
+    assert.equal(a.calls.filter(c=>c.op==='fill').length,battle.camps.length*3+1,
+      'only the three soft earth layers and central plaza remain, without tilted yards, slabs or polygon shadows');
     assert.ok(!a.calls.some(c=>['fillText','drawImage'].includes(c.op)),'ground adds no labels or asset dependency');
     // All local paths are contained within the 54 × 32 map-unit outer court bounds,
     // including Bezier controls. That leaves space between every adjacent settlement.
@@ -80,16 +83,19 @@ test('resized camp art keeps feet anchored, readable tier heights and valid size
   });
   for(const size of [14,28,42]){
     const heights:number[]=[];
-    for(const tier of [1,2,3]){
+    for(const tier of [1,2,3] as const){
       const d=drawing();building(d.ctx,100,200,size,'barracks',tier,'P');d.balanced();
       const [x,y,w,h]=d.calls.find(c=>c.op==='drawImage')!.args.slice(5) as number[],k=size/28;
       assert.deepEqual(d.calls.find(c=>c.op==='translate')?.args,[100,200]);
       assert.deepEqual(d.calls.find(c=>c.op==='scale')?.args,[k,k]);
       assert.ok(Math.abs(x!+w!/2)<1e-8);assert.ok(Math.abs(y!+h!-22)<1e-8);
-      assert.ok(w!<=66+1e-8&&h!<=56+1e-8);heights.push(h!);
+      const {width:boxW,height:boxH}=CAMP_ART_BOX[tier];
+      assert.ok(w!<=boxW+1e-8&&h!<=boxH+1e-8);
+      assert.ok(Math.abs(w!-boxW)<1e-8||Math.abs(h!-boxH)<1e-8);
+      heights.push(h!);
     }
     assert.ok(heights[0]!>=20,'the intentionally smaller first tier retains its painted timber silhouette');
-    assert.ok(heights[1]!>heights[0]!+5&&heights[2]!>heights[1]!+5,'court and towers retain increasing heights at the actual square atlas aspect');
+    for(const i of [1,2])assert.ok(heights[i]!-heights[i-1]!>=4&&heights[i]!-heights[i-1]!<=6,'court and towers gain at most six local pixels per step');
   }
   for(const [x,y,size]of [[NaN,10,28],[10,Infinity,28],[10,10,0],[10,10,-1],[10,10,NaN]]){
     const d=drawing();building(d.ctx,x!,y!,size!,'barracks',1,'P');assert.equal(d.calls.length,0);

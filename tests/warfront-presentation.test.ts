@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
-import { applyBattleAction, createBattle } from '../src/core/battle.ts';
+import { applyBattleAction, advanceBattle, createBattle } from '../src/core/battle.ts';
 import { armyPosition } from '../src/core/geometry.ts';
 import { freshProfile } from '../src/core/progress.ts';
 import { loadArt, type ArtImage } from '../src/render/assets.ts';
@@ -61,7 +61,7 @@ test('strategy feedback remains readable at 400 game ms, freezes with pause, exp
   b.gameMs=800;assert.ok(!subject.activeAccents().has(1));
 });
 
-test('forty ordinary armies and a real fire order share eighty particle slots without hiding armies or changing the save',async()=>{
+test('forty ordinary armies and a real fire order respect the shared particle budget without hiding armies or changing the save',async()=>{
   const {session:s,view:v,ctx}=await harness(),b=s.match!.battle;
   const source=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(c=>c.owner==='E1')!;
   for(let sequence=1;sequence<=40;sequence++){
@@ -69,10 +69,14 @@ test('forty ordinary armies and a real fire order share eighty particle slots wi
   }
   b.factions.find(f=>f.id==='P')!.inventory.feint=1;
   v.draw(0);const fire=applyBattleAction(b,{kind:'card',faction:'P',sequence:41,cardId:'feint',targetId:target.id});assert.ok(fire.ok);v.events(fire.events);
-  let particles=0;
-  ctx.ellipse=()=>{if(['#C6AF84','#6D6A60'].includes(String(ctx.fillStyle)))particles++;};
-  ctx.arc=(_x,_y,r)=>{if(ctx.fillStyle==='#CB7051'||ctx.fillStyle==='#D93829'&&r<=1.7)particles++;};
-  const before=JSON.stringify(s.profile);v.draw(100);
-  assert.ok(particles>3&&particles<=80,`${particles} particles must include march dust and the successful order`);
+  v.events(advanceBattle(b,300));
+  let dust=0,smoke=0,embers=0;
+  ctx.ellipse=()=>{if(ctx.fillStyle==='#F5D9A3')dust++;if(ctx.fillStyle==='#302722')smoke++;};
+  ctx.arc=()=>{if(ctx.fillStyle==='#FFA237')embers++;};
+  const before=JSON.stringify(s.profile);
+  for(const time of [300,9999]){
+    dust=smoke=embers=0;v.draw(time);
+    assert.deepEqual({dust,smoke,embers},{dust:27,smoke:1,embers:1},'nine three-dot trails and one fire tick, unchanged while paused');
+  }
   assert.equal(b.armies.length,40);assert.equal(JSON.stringify(s.profile),before);
 });

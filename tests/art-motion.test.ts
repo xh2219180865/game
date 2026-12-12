@@ -1,3 +1,5 @@
+import { ART_SOURCES } from '../src/render/assets.ts';
+import { loadPaintedFixture } from './painted-fixture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { building, soldier } from '../src/render/art.ts';
@@ -28,10 +30,12 @@ function shaft(calls:Call[]):number{
 }
 function close(actual:number,expected:number){assert.ok(Math.abs(actual-expected)<1e-10,`${actual} should equal ${expected}`);}
 
+await loadPaintedFixture();
+
 test('F09: tower aim points in four directions without rotating buildings or changing the shaft length',()=>{
   const directions=[[0,1,0],[Math.PI/2,0,1],[Math.PI,-1,0],[-Math.PI/2,0,-1]] as const;
   for(const tier of [1,2,3])for(const size of [17,26,28]){
-    const base=drawBuilding('fort',tier,size),index=shaft(base);assert.deepEqual(base[index]!.args,[24,-5]);
+    const base=drawBuilding('fort',tier,size,0),index=shaft(base);assert.deepEqual(base[index]!.args,[Math.hypot(24,5),0]);
     for(const [aim,dx,dy]of directions){
       const drawn=drawBuilding('fort',tier,size,aim),end=drawn[index]!.args as number[],length=Math.hypot(24,5);
       close(end[0]!,dx*length);close(end[1]!,dy*length);close(Math.hypot(...end),length);
@@ -49,13 +53,16 @@ test('F09: optional or invalid aim preserves the original tower and never affect
   }
 });
 
-test('F12: zero, one and two pixels of bow lift move only the archer bow and string',()=>{
-  const moving=(c:Call,i:number,calls:Call[])=>i>=calls.findIndex(v=>v.op==='arc'&&v.args[0]===7&&v.args[2]===9)&&(c.op==='arc'&&c.args[0]===7&&c.args[2]===9||['moveTo','lineTo'].includes(c.op)&&c.args[0]===7);
-  const base=drawSoldier('archer');
+test('F12: volley uses the painted full-draw pose and preserves the archer foot anchor',()=>{
   for(const lift of [0,1,2]){
     const drawn=drawSoldier('archer',lift);
-    assert.deepEqual(drawn.filter(moving).map(c=>c.args),[[7,-6-lift,9,-Math.PI/2,Math.PI/2],[7,-15-lift],[7,3-lift]]);
-    assert.deepEqual(drawn.filter((c,i,calls)=>!moving(c,i,calls)),base.filter((c,i,calls)=>!moving(c,i,calls)),'body, feet, head and drawing transform stay fixed');
+    const images=drawn.filter(c=>c.op==='drawImage');
+    assert.equal(images.length,1);
+    const [image,,,,,,y,,h]=images[0]!.args;
+    assert.equal((image as HTMLImageElement).src,lift?ART_SOURCES.battlefield:ART_SOURCES.motion);
+    close(Number(y)+Number(h),9);
+    assert.deepEqual(drawn.filter(c=>c.op!=='drawImage'),drawSoldier('archer').filter(c=>c.op!=='drawImage'));
+    assert.ok(!drawn.some(c=>['arc','lineTo','stroke'].includes(c.op)));
   }
 });
 

@@ -1,18 +1,20 @@
 import { FONT_FILES } from '../src/render/typography.ts';
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 export const WECHAT_PACKAGE_LIMIT=4*1024*1024;
 
-/** assets/art in each build output is generated exclusively from this manifest. */
+/** Preserve the same relative URLs in previews and both packaged games. */
 export async function syncArt(destination, sources){
-  const directory=join(destination,'assets/art');
-  await mkdir(directory,{recursive:true});
-  const expected=new Set(sources.map(path=>basename(path)));
-  for(const entry of await readdir(directory,{withFileTypes:true})){
-    if(entry.isFile()&&/\.(jpg|png)$/.test(entry.name)&&!expected.has(entry.name))await rm(join(directory,entry.name));
+  const expected=new Set(sources);
+  for(const folder of ['assets/art','assets/props']){
+    const directory=join(destination,folder);
+    await mkdir(directory,{recursive:true});
+    for(const entry of await readdir(directory,{withFileTypes:true})){
+      if(entry.isFile()&&/\.(jpg|png)$/.test(entry.name)&&!expected.has(folder+'/'+entry.name))await rm(join(directory,entry.name));
+    }
   }
-  for(const source of sources)await copyFile(source,join(directory,basename(source)));
+  for(const source of sources)await copyFile(source,join(destination,source));
   await mkdir(join(destination,'assets/fonts'),{recursive:true});
   for(const source of FONT_FILES)await copyFile(source,join(destination,source));
 }

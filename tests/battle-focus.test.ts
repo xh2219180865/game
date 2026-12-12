@@ -18,12 +18,13 @@ async function setup(width=375,height=812){
   return {s,v,d,data,draw,find,open,fail:()=>{fail=true;}};
 }
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
-for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]] as const)test(`camp card ${width}: real tap opens one bounded overlay, keeps battle live and rejects click-through`,async()=>{
+for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]] as const)test(`camp card ${width}: real tap opens one bounded overlay, keeps battle live and rejects click-through`,async()=>{
   const h=await setup(width,height),{s,v,d,find,open,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!;c.garrison=30;
   const before=JSON.stringify(b);open(c.id);assert.equal(s.page,'battle');assert.equal(b.status,'running');assert.equal(JSON.stringify(b),before);
   const surface=find('camp-detail-surface');assert.ok(surface.w<=320&&surface.h<=300);assert.ok(surface.y>=44&&surface.y+surface.h<=height-28);
   assert.ok(!v.regions.some(r=>['back','camp-details','army-list'].includes(r.id)));assert.equal(v.regions.filter(r=>r.id==='close-camp').length,1);
-  for(const prefix of ['产兵','驻军','来兵','升级门槛']){const t=d.texts.find(t=>t.text.startsWith(prefix));assert.ok(t?.visible,prefix);assert.ok(t.left>=surface.x&&t.right<=surface.x+surface.w);}
+  for(const label of ['产兵速率','驻军 / 容量','30 / 50','城防能力','升级 -10 兵','×']){const t=d.texts.find(t=>t.text===label);assert.ok(t?.visible,label);assert.ok(t.left>=surface.x&&t.right<=surface.x+surface.w);}
+  assert.ok(!d.texts.some(t=>t.text.startsWith('来兵')));assert.ok(surface.h<250);
   const upgrade=find('upgrade').run;v.down(2,surface.x+8,surface.y+80);v.up(2,surface.x+8,surface.y+80);assert.equal(JSON.stringify(b),before);
   s.tick(200);await idle(s);draw();assert.equal(s.match!.battle.gameMs,200,'viewing details never pauses simulation');
   find('close-camp').run();draw();const closed=JSON.stringify(s.match!.battle);upgrade();await idle(s);assert.equal(JSON.stringify(s.match!.battle),closed,'hidden upgrade callback expires on close');assert.equal(v.selected,null);
@@ -41,9 +42,37 @@ test('camp card: upgrade requires ownership and threshold, applies once and pres
 test('camp card: incoming forces are summarized, enemies and top tiers cannot upgrade, missing targets close safely',async()=>{
   const h=await setup(),{s,v,d,open,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(x=>x.id===neighbors(b,c.id)[0])!;c.garrison=30;
   assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:c.id,targetId:target.id,faction:'P',sequence:1}).ok);
-  open(target.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));assert.ok(d.texts.some(t=>t.text==='来兵：友军 0 · 敌军 15'));
+  open(target.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));assert.ok(d.texts.some(t=>t.text==='来兵　敌军 15'));
   h.find('close-camp').run();c.tier=3;open(c.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));assert.ok(d.texts.some(t=>t.text==='已达最高等级'));
   v.selected='missing';draw();assert.ok(!v.regions.some(r=>r.id==='camp-detail-surface'));
+});
+test('390×844: tapping the fitting selects, the top bar spends once at each tier, and details remain separate',async()=>{
+  const h=await setup(390,844),{s,v,draw,find}=h;
+  const camp=()=>s.match!.battle.camps.find(c=>c.owner==='P')!;
+  const tap=(id:string)=>{const r=find(id),x=r.x+r.w/2,y=r.y+r.h/2;v.down(17,x,y);draw();v.up(17,x,y);draw();};
+  for(const [tier,threshold,cost] of [[1,30,10],[2,70,25]] as const){
+    camp().garrison=threshold-1;draw();tap(`ability-${camp().id}`);assert.ok(!v.regions.some(r=>r.id==='upgrade'));
+    camp().garrison=threshold;draw();const details=find('open-camp-details'),upgrade=find('upgrade');
+    assert.equal(upgrade.label,`升级 -${cost} 兵`);assert.ok(upgrade.x>=details.x+details.w&&upgrade.h>=44&&upgrade.x+upgrade.w<390);
+    const fitting=find(`ability-${camp().id}`),badge=find(`upgrade-camp-${camp().id}`);
+    assert.ok(fitting.y+fitting.h<badge.y&&fitting.x>=0&&fitting.x+fitting.w<=390);
+    const edge=fitting.x+.1,cy=fitting.y+fitting.h/2;
+    v.down(19,edge,cy);v.up(19,edge,cy);await idle(s);assert.equal(camp().tier,tier);
+    const stale=upgrade.run;tap('open-camp-details');stale();await idle(s);assert.equal(camp().tier,tier);
+    tap('close-camp');tap(`ability-${camp().id}`);assert.equal(camp().tier,tier);
+    tap('upgrade');await idle(s);draw();assert.equal(camp().tier,tier+1);assert.equal(camp().garrison,threshold-cost);
+  }
+  tap(`ability-${camp().id}`);assert.ok(!v.regions.some(r=>r.id==='upgrade'));
+});
+test('v1.8 card tracks active recruitment to its extended cap, exhausted budget and suppression',async()=>{
+  const h=await setup(390,844),{s,d,open,draw}=h,c=s.match!.battle.camps.find(c=>c.owner==='P')!;
+  assert.ok(applyBattleAction(s.match!.battle,{kind:'card',cardId:'mobilize',targetId:c.id,faction:'P',sequence:1}).ok);
+  assert.deepEqual(c.bonusBudget,{numerator:'18',denominator:'1'});open(c.id);
+  for(const [garrison,expected] of [[20,'4.17'],[50,'3.00'],[60,'0.00']] as const){
+    c.garrison=garrison;draw();assert.ok(d.texts.some(t=>t.text===`${expected} 兵/秒`));assert.ok(d.texts.some(t=>t.text===`${garrison} / 50`));
+  }
+  c.garrison=20;c.feintUntil=2000;draw();assert.ok(d.texts.some(t=>t.text==='0.00 兵/秒'));assert.ok(d.texts.some(t=>t.text==='压制中'));
+  c.feintUntil=0;c.bonusBudget={numerator:'0',denominator:'1'};draw();assert.ok(d.texts.some(t=>t.text==='1.17 兵/秒'));
 });
 test('pause: in-flight count stays in the pause panel without a full-screen army entry',async()=>{
   const h=await setup(),{s,v,d,find,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!;

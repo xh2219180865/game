@@ -1,3 +1,4 @@
+import { GAME_TITLE } from '../src/game-title.ts';
 import { armyPosition, distance } from '../src/core/geometry.ts';
 import { MAPS } from '../src/core/maps.ts';
 import type { BattleEvent, Camp, Point } from '../src/core/types.ts';
@@ -6,7 +7,7 @@ import { drawArt, loadArt } from '../src/render/assets.ts';
 import { drawOrderTitle, drawTrialSignal, type TrialSignal } from './strategy-trial-effects.ts';
 import { campNames, StrategyTrial, type TrialOrder } from './strategy-trial.ts';
 
-document.body.innerHTML = `<main><header><span>谋定山河 · 独立试玩</span><button id="reset">重置战场</button></header>
+document.body.innerHTML = `<main><header><span>${GAME_TITLE} · 独立试玩</span><button id="reset">重置战场</button></header>
 <h1>三道军令</h1><canvas width="360" height="305" aria-label="策略试玩战场"></canvas>
 <nav aria-label="选择军令">
 <button data-order="commit"><b>孤注一掷</b><small>下次派出四分之三</small></button>

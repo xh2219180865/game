@@ -1,3 +1,4 @@
+import { loadPaintedFixture } from './painted-fixture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { soldierHit } from '../src/render/art.ts';
@@ -17,6 +18,7 @@ function drawing(type:TroopType,age:number,reduced=false){
       else if(key==='translate'){matrix[4]+=matrix[0]*a[0]!+matrix[2]*a[1]!;matrix[5]+=matrix[1]*a[0]!+matrix[3]*a[1]!;}
       else if(key==='scale'){matrix[0]*=a[0]!;matrix[1]*=a[0]!;matrix[2]*=a[1]!;matrix[3]*=a[1]!;}
       else if(key==='rotate'){const c=Math.cos(a[0]!),s=Math.sin(a[0]!),[m,n,o,p]=matrix;matrix[0]=m*c+o*s;matrix[1]=n*c+p*s;matrix[2]=o*c-m*s;matrix[3]=p*c-n*s;}
+      else if(key==='drawImage'){for(const x of [a[5]!,a[5]!+a[7]!])for(const y of [a[6]!,a[6]!+a[8]!])point(x,y);}
       else if(['moveTo','lineTo','quadraticCurveTo','bezierCurveTo'].includes(String(key)))for(let i=0;i<a.length;i+=2)point(a[i]!,a[i+1]!);
       else if(['fillRect','strokeRect'].includes(String(key))){point(a[0]!,a[1]!);point(a[0]!+a[2]!,a[1]!+a[3]!);}
       else if(key==='arc'||key==='ellipse'){const rx=a[2]!,ry=key==='arc'?rx:a[3]!;for(const dx of [-rx,rx])for(const dy of [-ry,ry])point(a[0]!+dx,a[1]!+dy);}
@@ -28,11 +30,13 @@ function drawing(type:TroopType,age:number,reduced=false){
   return {points,calls};
 }
 
+await loadPaintedFixture();
+
 test('confirmed casualty accent stays local, uses one decorative figure and expires at 300 ms',()=>{
   for(const type of ['infantry','archer','cavalry','guard'] as const)for(const age of [0,80,150,240,299]){
     const d=drawing(type,age);
     assert.equal(d.calls.filter(c=>c[0]==='scale').length,1,'one representative casualty, never one figure per lost soldier');
-    assert.equal(d.calls.filter(c=>c[0]==='fillText'||c[0]==='drawImage').length,0,'no fake number and no image dependency');
+    assert.equal(d.calls.filter(c=>c[0]==='fillText').length,0,'no fake number');assert.equal(d.calls.filter(c=>c[0]==='drawImage').length,1);
     for(const p of d.points)assert.ok(Math.abs(p.x-100)<=32&&Math.abs(p.y-200)<=32,`${type} at ${age}: ${p.x},${p.y}`);
     const opacity=d.calls.filter(c=>c[0]==='globalAlpha').map(c=>Number(c[1]));assert.ok(opacity.every(v=>v>=0&&v<=.7));
   }

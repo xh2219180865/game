@@ -29,28 +29,30 @@ async function harness(width:number,height:number,origin:'home'|'pause'='home'){
   return {s,v,draw,find,tap,tapRegion,seek,snapshot,previews:()=>previews};
 }
 
-for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
-  test(`settings sheet ${width}: fixed close and done stay reachable while the middle scrolls without activating controls`,async()=>{
-    const h=await harness(width,height),before=h.snapshot(),close=h.find('back'),done=h.find('settings-done');
-    const fixed=[close,done].map(({id,x,y,w,h})=>({id,x,y,w,h}));
-    for(const r of [close,done]){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.y>=48&&r.y+r.h<=height-12);}
+for(const [width,height]of [[320,568],[375,812],[390,844],[430,932]] as const){
+  test(`settings sheet ${width}: one fixed return, safe rows and no actions on vertical drags`,async()=>{
+    const h=await harness(width,height),before=h.snapshot(),close=h.find('back');
+    const rect=({x,y,w,h}:Region)=>({x,y,w,h});
+    assert.ok(close.w>=44&&close.h>=44&&close.x+close.w<width/2&&close.y>=48);
+    assert.ok(!h.v.regions.some(r=>r.id==='settings-done'||r.label==='完成'));
     for(const id of ['setting-sound','setting-vibration','setting-reducedMotion','about','reset']){
       const r=h.seek(id);assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x>=16&&r.x+r.w<=width-16);
-      assert.ok(r.y>=close.y+close.h&&r.y+r.h<=done.y,'middle controls remain between the fixed sheet header and footer');
-      assert.deepEqual([h.find('back'),h.find('settings-done')].map(({id,x,y,w,h})=>({id,x,y,w,h})),fixed);
+      assert.ok(r.y>=close.y+close.h&&r.y+r.h<=height-12,'rows stay between the header and bottom safe area');
+      assert.deepEqual(rect(h.find('back')),rect(close));
       h.v.down(7,r.x+r.w/2,r.y+r.h/2);h.v.move(7,r.x+r.w/2,r.y-48);h.v.up(7,r.x+r.w/2,r.y-48);h.draw();
-      assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before,'scrolling cannot toggle a setting or open a secondary action');
+      assert.equal(h.s.page,'settings');assert.equal(h.v.modal,null);assert.deepEqual(h.snapshot(),before,'scrolling cannot toggle a setting or open a secondary action');
     }
   });
 
-  for(const origin of ['home','pause'] as const)test(`settings sheet ${width} from ${origin}: background is inert and both exits preserve its state`,async()=>{
-    for(const exit of ['back','settings-done']){
+  for(const origin of ['home','pause'] as const)test(`settings sheet ${width} from ${origin}: background is inert and back or Escape preserves its state`,async()=>{
+    for(const exit of ['back','escape']){
       const h=await harness(width,height,origin),before=h.snapshot();
-      assert.ok(h.v.regions.every(r=>['back','settings-done','setting-sound','setting-vibration','setting-reducedMotion','test-sound','about','reset','retry-art'].includes(r.id)),'no underlying home or battlefield actions remain registered');
+      assert.ok(h.v.regions.every(r=>['back','setting-sound','setting-vibration','setting-reducedMotion','test-sound','about','reset','retry-art'].includes(r.id)),'no underlying home or battlefield actions remain registered');
       for(const [x,y]of [[2,height/2],[width-2,height/2],[width/2,50]]){h.v.down(9,x!,y!);h.v.up(9,x!,y!);h.draw();}
       assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);
       for(let i=0;i<4;i++){h.s.tick(250);h.draw();}assert.deepEqual(h.snapshot(),before,'a settings overlay cannot advance the paused battle');
-      h.tap(exit);h.draw();assert.equal(h.s.page,origin);assert.equal(h.s.returnPage,origin);assert.deepEqual(h.snapshot(),before);
+      if(exit==='escape')h.v.escape();else h.tap(exit);
+      h.draw();assert.equal(h.s.page,origin);assert.equal(h.s.returnPage,origin);assert.deepEqual(h.snapshot(),before);
       if(origin==='pause'){assert.equal(h.s.match!.battle.status,'paused');assert.equal(h.s.match!.battle.gameMs,1000);}
     }
   });
@@ -59,14 +61,48 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const h=await harness(width,height,'pause');if(!h.s.profile!.settings.sound){await h.s.setting('sound');h.draw();}
     const before=h.snapshot(),preview=h.seek('test-sound');assert.ok(preview.w>=44&&preview.h>=44);h.tapRegion(preview);h.draw();
     assert.equal(h.previews(),1);assert.equal(h.s.profile!.settings.sound,true);assert.deepEqual(h.snapshot(),before);
-    h.tapRegion(h.seek('about'));h.draw();assert.equal(h.s.page,'about');h.tap('back');h.draw();assert.equal(h.s.page,'settings');assert.equal(h.s.returnPage,'pause');h.find('settings-done');
+    h.tapRegion(h.seek('about'));h.draw();assert.equal(h.s.page,'about');h.tap('back');h.draw();assert.equal(h.s.page,'settings');assert.equal(h.s.returnPage,'pause');h.find('back');
     h.tapRegion(h.seek('reset'));h.draw();assert.ok(h.v.modal);assert.deepEqual(h.snapshot(),before);h.tap('modal-cancel');h.draw();assert.equal(h.v.modal,null);assert.deepEqual(h.snapshot(),before);
-    h.tap('settings-done');h.draw();assert.equal(h.s.page,'pause');assert.equal(h.s.match!.battle.status,'paused');assert.deepEqual(h.snapshot(),before);
+    h.tap('back');h.draw();assert.equal(h.s.page,'pause');assert.equal(h.s.match!.battle.status,'paused');assert.deepEqual(h.snapshot(),before);
   });
 }
 
 test('settings sheet reduced motion: scenery does not expose hidden home controls or change a saved preference',async()=>{
   const h=await harness(320,568);await h.s.setting('reducedMotion');h.draw();const before=h.snapshot();
   for(let i=0;i<10;i++)h.draw();assert.deepEqual(h.snapshot(),before);assert.equal(h.s.profile!.settings.reducedMotion,true);
-  assert.ok(!h.v.regions.some(r=>['primary','lessons','library','leaderboard','rank-card'].includes(r.id)));h.tap('settings-done');assert.equal(h.s.page,'home');
+  assert.ok(!h.v.regions.some(r=>['primary','lessons','library','leaderboard','rank-card'].includes(r.id)));h.tap('back');assert.equal(h.s.page,'home');
+});
+
+test('row labels toggle all three preferences, rebuild accessible names and survive a full storage reload',async()=>{
+  const h=await harness(390,844),initial={...h.s.profile!.settings};
+  for(const key of ['sound','vibration','reducedMotion'] as const){
+    const r=h.find('setting-'+key),y=r.y+r.h/2;
+    h.v.down(1,44,y);h.v.up(1,44,y);await idle(h.s);h.draw();
+    assert.equal(h.s.profile!.settings[key],!initial[key]);
+    assert.ok(h.find(r.id).label.endsWith(initial[key]?'已关闭':'已开启'));
+    r.run();await idle(h.s);assert.equal(h.s.profile!.settings[key],!initial[key],'a stale switch cannot reverse a saved value');
+  }
+  assert.equal(h.previews(),0);
+  const saved={...h.s.profile!.settings};await h.s.load();h.draw();
+  assert.equal(h.s.page,'home');assert.deepEqual(h.s.profile!.settings,saved);
+  h.tap('settings');h.draw();assert.ok(!h.v.regions.some(r=>r.id==='test-sound'));
+  h.tap('reset');h.draw();assert.match(h.v.modal!.body,/无法恢复/);
+  h.tap('modal-confirm');await idle(h.s);await h.s.load();
+  assert.equal(h.s.page,'home');assert.deepEqual(h.s.profile!.settings,initial);
+});
+
+test('switch drags commit only a deliberate slide toward the opposite state',async()=>{
+  const h=await harness(390,844);
+  const slide=async(dx:number,dy=0,cancel=false)=>{
+    const r=h.find('setting-vibration'),x=r.toggle!.x+(r.toggle!.enabled?42:14),y=r.y+r.h/2;
+    h.v.down(1,x,y);h.v.move(1,x+dx,y+dy);h.draw();
+    if(cancel)h.v.cancel(1);
+    h.v.up(1,x+dx,y+dy);await idle(h.s);h.draw();
+  };
+  const before=h.snapshot();
+  await slide(-20);await slide(10);await slide(24,36);await slide(26,0,true);
+  assert.deepEqual(h.snapshot(),before);
+  await slide(28);assert.equal(h.s.profile!.settings.vibration,true);
+  const enabled=h.snapshot();await slide(20);assert.deepEqual(h.snapshot(),enabled);
+  await slide(-28);assert.equal(h.s.profile!.settings.vibration,false);
 });

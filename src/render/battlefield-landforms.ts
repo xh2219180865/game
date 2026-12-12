@@ -1,3 +1,4 @@
+import { UI } from './ui-theme.ts';
 import { sampleBezier } from '../core/topology.ts';
 import { drawArt } from './assets.ts';
 import type { SceneryPoint, SceneryRoute } from './battlefield-scenery.ts';
@@ -5,10 +6,10 @@ import type { SceneryPoint, SceneryRoute } from './battlefield-scenery.ts';
 export interface MapGeography {river:readonly SceneryPoint[];scale:number}
 export interface MountainLandform {x:number;y:number;width:number;height:number;seed:number}
 export interface RiverLandform {points:readonly SceneryPoint[];width:number;bank:number}
-export interface BridgeLandform {x:number;y:number;angle:number;routeAngle:number;length:number;width:number;routeIndex:number}
+export interface BridgeLandform {x:number;y:number;angle:number;length:number;width:number;routeIndex:number}
 export interface AmbientLandform {x:number;y:number;radius:number;kind:'grove'|'rock'|'grass';seed:number}
-export interface BattlefieldLandforms {river:RiverLandform|null;bridges:readonly BridgeLandform[];mountains:readonly MountainLandform[];details:readonly AmbientLandform[];scale:number}
-const empty=():BattlefieldLandforms=>({river:null,bridges:[],mountains:[],details:[],scale:1});
+export interface BattlefieldLandforms {river:RiverLandform|null;bridges:readonly BridgeLandform[];mountains:readonly MountainLandform[];details:readonly AmbientLandform[];scale:number;climate:'plains'|'snow'|'desert'}
+const empty=():BattlefieldLandforms=>({river:null,bridges:[],mountains:[],details:[],scale:1,climate:'plains'});
 const finite=(p:SceneryPoint)=>Number.isFinite(p.x)&&Number.isFinite(p.y);
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 export function landformSegmentDistance(p:SceneryPoint,a:SceneryPoint,b:SceneryPoint):number {
@@ -37,9 +38,11 @@ export function bridgeCrossings(route:SceneryRoute,control:readonly SceneryPoint
   return found;
 }
 function crossingDeck(at:ReturnType<typeof bridgeCrossings>[number],route:SceneryRoute,routeIndex:number,water:number,bank:number,scale:number):BridgeLandform{
-  const routeAngle=Math.atan2(route.to.y-route.from.y,route.to.x-route.from.x),angle=at.tangent+Math.PI/2;
-  // An oblique route still crosses the deck, without turning a narrow bridge into a long riverside fence.
-  return {x:at.x,y:at.y,angle,routeAngle,length:water+2*bank+6*scale,width:Math.max(14*scale,(water+2*bank)*Math.sqrt(Math.max(0,1-at.sin*at.sin))/at.sin+4*scale),routeIndex};
+  const angle=Math.atan2(route.to.y-route.from.y,route.to.x-route.from.x);
+  // Project both banks onto the road, then land the stone aprons on dry ground.
+  const length=(water+2*bank+6*scale)/at.sin+4*scale;
+  // The clear plank lane occupies 56% of the sprite, just wider than the 10.6-unit dirt track.
+  return {x:at.x,y:at.y,angle,length,width:21*scale,routeIndex};
 }
 function polylineDistance(p:SceneryPoint,points:readonly SceneryPoint[]):number {
   let distance=Infinity;for(let i=1;i<points.length;i++)distance=Math.min(distance,landformSegmentDistance(p,points[i-1]!,points[i]!));return distance;
@@ -60,7 +63,8 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
   // No supplied graph means no certified crossing. Thumbnails must supply their real roads too.
   if((!routes.length&&!geography)||camps.length<2)return empty();
   const scale=geography?.scale??Math.min(1.2,width/375,height/540),seed=Array.from(mapId).reduce((n,c)=>n+c.charCodeAt(0),0);
-  const riverWidth=(mapId==='A03'||mapId==='L03'?14:20)*scale,bank=4*scale;
+  const climate=mapId==='A02'||mapId==='L02'?'snow':mapId==='A03'||mapId==='L03'?'desert':'plains';
+  const riverWidth=(climate==='desert'?14:20)*scale,bank=4*scale;
   const minY=Math.min(...camps.map(c=>c.y)),maxY=Math.max(...camps.map(c=>c.y));
   let river:RiverLandform|null=null,bridges:BridgeLandform[]=[],best=-Infinity;
   for(const f of geography?[]:[.34,.66,.27,.73,.42,.58,.2,.8])for(const amplitude of [12,28])for(const phase of [0,Math.PI]){
@@ -72,9 +76,9 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
       for(const at of bridgeCrossings(r,control)){
         if(crossings.some(b=>b.routeIndex===index&&Math.hypot(b.x-at.x,b.y-at.y)<scale))continue;
         if(at.sin<.4){valid=false;break;}
-        const length=(riverWidth+2*bank+6*scale)/at.sin;
-        if(Math.min(Math.hypot(at.x-r.from.x,at.y-r.from.y),Math.hypot(at.x-r.to.x,at.y-r.to.y))<length/2+30*scale){valid=false;break;}
-        crossings.push(crossingDeck(at,r,index,riverWidth,bank,scale));
+        const deck=crossingDeck(at,r,index,riverWidth,bank,scale);
+        if(Math.min(Math.hypot(at.x-r.from.x,at.y-r.from.y),Math.hypot(at.x-r.to.x,at.y-r.to.y))<deck.length/2+30*scale){valid=false;break;}
+        crossings.push(deck);
       }
       if(!valid)break;
       // A road hugging the bank without a crossing would look half submerged.
@@ -93,7 +97,10 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     const extend=(a:SceneryPoint,b:SceneryPoint)=>{const length=Math.hypot(a.x-b.x,a.y-b.y);return{x:a.x+(a.x-b.x)/length*reach,y:a.y+(a.y-b.y)/length*reach};};
     points.unshift(extend(first,second));points.push(extend(last,penultimate));
     const crossings=routes.flatMap((r,routeIndex)=>bridgeCrossings(r,geography.river).map(at=>crossingDeck(at,r,routeIndex,water,shore,scale)));
-    if(crossings.length<=2&&crossings.every(c=>Number.isFinite(c.length)&&Number.isFinite(c.width))){river={points,width:water,bank:shore};bridges=crossings;}
+    if(crossings.length<=2&&crossings.every(c=>{
+      const {from,to}=routes[c.routeIndex]!;
+      return Number.isFinite(c.length)&&Number.isFinite(c.width)&&c.length/2<=Math.min(Math.hypot(c.x-from.x,c.y-from.y),Math.hypot(c.x-to.x,c.y-to.y));
+    })){river={points,width:water,bank:shore};bridges=crossings;}
   }
   const mountains:MountainLandform[]=[];
   // Large clear pockets between roads become ridges; tiny residual slivers stay as open soil.
@@ -120,7 +127,7 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     if(details.some(d=>Math.hypot(d.x-x,d.y-y)<d.radius+radius+9*scale))continue;
     details.push({x,y,radius,kind:(['grove','rock','grass'] as const)[details.length%3]!,seed:Math.floor(random()*1000)});
   }
-  return {river,bridges,mountains,details,scale};
+  return {river,bridges,mountains,details,scale,climate};
 }
 
 // Fixed-size cache: geometry only, no army, ownership, clock or stored game state.
@@ -129,7 +136,7 @@ export function battlefieldLandforms(width:number,height:number,camps:readonly S
   const key=JSON.stringify([width,height,mapId,camps,routes,geography]);const existing=cache.get(key);if(existing)return existing;
   const plan=planBattlefieldLandforms(width,height,camps,routes,mapId,geography);if(cache.size>=12)cache.delete(cache.keys().next().value!);cache.set(key,plan);return plan;
 }
-function riverBand(ctx:CanvasRenderingContext2D,river:RiverLandform,halfWidth:number,color:string,wetEdge=false):void {
+function riverBand(ctx:CanvasRenderingContext2D,river:RiverLandform,halfWidth:number,color:string,wetEdge?:string):void {
   ctx.fillStyle=color;ctx.beginPath();let started=false;
   const steps=(river.points.length-1)*2;
   for(const side of [-1,1])for(let j=0;j<=steps;j++){
@@ -140,34 +147,33 @@ function riverBand(ctx:CanvasRenderingContext2D,river:RiverLandform,halfWidth:nu
     const x=a.x+dx*t-dy/d*w*side,y=a.y+dy*t+dx/d*w*side;if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
   }
   ctx.closePath();ctx.fill();
-  if(wetEdge){ctx.strokeStyle='#59433499';ctx.lineWidth=1;ctx.stroke();}
+  if(wetEdge){ctx.strokeStyle=wetEdge;ctx.lineWidth=river.bank*.35;ctx.stroke();}
 }
 
 
 /** Beneath roads/camps. Still water and etched rock need no particles or animation clock. */
-export function drawBattlefieldLandforms(ctx:CanvasRenderingContext2D,plan:BattlefieldLandforms,mapId:string,paintedTerrain=false):void {
-  const snow=mapId==='A02'||mapId==='L02',sand=mapId==='A03'||mapId==='L03',s=plan.scale;
+export function drawBattlefieldLandforms(ctx:CanvasRenderingContext2D,plan:BattlefieldLandforms,paintedTerrain=false):void {
+  const {climate,scale:s}=plan,snow=climate==='snow',sand=climate==='desert';
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
   if(plan.river){const r=plan.river;
     riverBand(ctx,r,r.width/2+r.bank+2*s,snow?'#353C3B35':'#38352A25');
     riverBand(ctx,r,r.width/2+r.bank,snow?'#7C847B50':sand?'#96826152':'#8C836252');
-    riverBand(ctx,r,r.width/2,snow?'#687C7EAD':sand?'#73765BAD':'#63766FAD',true);
-    riverBand(ctx,r,r.width*.30,snow?'#7C969545':'#8A9C8740');
+    riverBand(ctx,r,r.width/2,snow?'#538093E0':sand?'#468A83D9':'#367D80DB',snow?'#36455299':sand?'#60442EA6':'#3543369E');
+    riverBand(ctx,r,r.width*.30,snow?'#ACD7DC73':'#7FD1C677');
     // Fine still-water strokes stay within the certified channel, below real crossing decks.
-    ctx.lineWidth=.65*s;ctx.strokeStyle=snow?'#DAE5D92C':'#DEE0B92C';ctx.beginPath();
+    ctx.lineWidth=.65*s;ctx.strokeStyle=snow?'#E5FFFF59':'#DFFAE44F';ctx.beginPath();
     for(let i=1;i<r.points.length-1;i++)for(const side of [-1,1]){
       const p=r.points[i]!,shift=Math.sin(i*2.7+side)*3*s,yy=p.y+side*r.width*.19;
       ctx.moveTo(p.x-5*s+shift,yy);ctx.quadraticCurveTo(p.x+shift,yy+.8*s,p.x+(3+i%4)*s+shift,yy);
     }ctx.stroke();
     // Broken reflections replace the full-length light stripe; the river's planned path stays intact.
-    ctx.lineWidth=2.4*s;ctx.strokeStyle=snow?'#8D9B9429':'#A3A58B20';ctx.beginPath();
+    ctx.lineWidth=2.4*s;ctx.strokeStyle=snow?'#B5DEDF36':'#B8E6CD44';ctx.beginPath();
     for(let i=2;i<r.points.length-2;i+=3){const p=r.points[i]!,offset=Math.sin(i*1.7)*r.width*.13;ctx.moveTo(p.x-5*s,p.y+offset);ctx.lineTo(p.x+3*s,p.y+offset+.5*s);}ctx.stroke();
     ctx.lineWidth=.6*s;ctx.strokeStyle=snow?'#ABB6AE55':'#A6AA9140';ctx.beginPath();
     for(let i=2;i<r.points.length-2;i+=2){const p=r.points[i]!,offset=Math.sin(i)*r.width*.18;ctx.moveTo(p.x-4*s,p.y+offset);ctx.quadraticCurveTo(p.x,p.y+offset+1*s,p.x+2*s,p.y+offset);}ctx.stroke();
   }
   // The new landscape already supplies full-size rock faces; loose miniature piles are fallback scenery only.
   for(const m of paintedTerrain?[]:plan.mountains){
-    const climate=snow?'snow':sand?'desert':'plains';
     if(drawArt(ctx,`landform-${climate}-${m.seed%2===0?0:1}`,m.x-m.width/2,m.y-m.height,m.width,m.height,'bottom'))continue;
     ctx.save();ctx.translate(m.x-m.width/2,m.y-m.height);ctx.scale(m.width/68,m.height/45);
     const shadow=sand?'#75674A':'#53634F',stone=snow?'#7D8D87':sand?'#9A8967':'#7C8669',face=snow?'#B9C5B9':sand?'#BCAE8C':'#ABA98A';
@@ -186,6 +192,7 @@ export function drawBattlefieldLandforms(ctx:CanvasRenderingContext2D,plan:Battl
     // Tiny silhouettes stay within the certified nine-unit radius, even on the raster landscape.
     ctx.fillStyle='#302D2420';ctx.beginPath();ctx.ellipse(0,4,8,2,0,0,Math.PI*2);ctx.fill();
     if(d.kind==='grove'){
+      ctx.shadowColor=UI.field.shadow;ctx.shadowOffsetX=d.radius*.30;ctx.shadowOffsetY=d.radius*.42;ctx.shadowBlur=d.radius*.32;
       for(const [x,y,r]of [[-4,1,3.3],[3,2,3.7],[0,-3,4.3]] as const){
         ctx.strokeStyle='#62543C';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+4);ctx.stroke();
         ctx.fillStyle=snow?'#435F54':'#354F36';ctx.beginPath();ctx.ellipse(x,y,r,r*.85,-.2,0,Math.PI*2);ctx.fill();
@@ -206,29 +213,27 @@ export function drawBattlefieldLandforms(ctx:CanvasRenderingContext2D,plan:Battl
   ctx.restore();
 }
 
-/** Above the earth roads, below troops: every deck lies on one real road crossing. */
-export function drawBattlefieldBridges(ctx:CanvasRenderingContext2D,plan:BattlefieldLandforms,activeRoutes:readonly number[]=[]):void {
-  const s=plan.scale;ctx.save();
-  for(const b of plan.bridges){ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.angle);const start=-b.length/2,end=b.length/2,w=b.width/2;
-    ctx.fillStyle='#433C2A66';ctx.fillRect(start-2*s,-w-2*s,b.length+4*s,b.width+5*s);
-    ctx.fillStyle='#665339';ctx.fillRect(start,-w,b.length,b.width);
-    // Low stone sills join the road to the deck; they introduce no extra crossing or obstacle.
-    ctx.fillStyle='#7B766266';ctx.fillRect(start-1*s,-w-1*s,3*s,b.width+2*s);ctx.fillRect(end-2*s,-w-1*s,3*s,b.width+2*s);
-    ctx.strokeStyle='#A18D6B';ctx.lineWidth=.85*s;ctx.beginPath();ctx.moveTo(start,-w+1*s);ctx.lineTo(end,-w+1*s);ctx.moveTo(start,w-1*s);ctx.lineTo(end,w-1*s);ctx.stroke();
-    ctx.strokeStyle='#28221980';ctx.lineWidth=.8*s;ctx.beginPath();for(let x=start+3*s;x<end;x+=4*s){const wear=Math.sin(x/s*1.3)*.6*s;ctx.moveTo(x,-w+1.5*s);ctx.lineTo(x+wear,w-1.5*s);}ctx.stroke();
-    // Low timber rails indicate a deck, without hiding a squad or creating a new hit target.
-    ctx.strokeStyle='#4D402D';ctx.lineWidth=1.2*s;ctx.beginPath();const relative=b.routeAngle-b.angle;
-    for(const y of [-w-s,w+s]){
-      const opening=Math.abs(Math.sin(relative))>.001?y*Math.cos(relative)/Math.sin(relative):Infinity;
-      if(opening>start-4*s&&opening<end+4*s){
-        ctx.moveTo(start,y);ctx.lineTo(clamp(opening-5*s,start,end),y);ctx.moveTo(clamp(opening+5*s,start,end),y);ctx.lineTo(end,y);
-      }else{ctx.moveTo(start,y);ctx.lineTo(end,y);}
-      for(let x=start;x<=end;x+=8*s){if(Math.abs(x-opening)<5*s)continue;ctx.moveTo(x,y+2*s);ctx.lineTo(x,y-3*s);}
-    }ctx.stroke();
-    if(activeRoutes.includes(b.routeIndex)){
-      ctx.save();ctx.beginPath();ctx.rect(start,-w,b.length,b.width);ctx.clip();const span=Math.hypot(b.length,b.width);
-      ctx.strokeStyle='#6D6654';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-Math.cos(relative)*span,-Math.sin(relative)*span);ctx.lineTo(Math.cos(relative)*span,Math.sin(relative)*span);ctx.stroke();ctx.strokeStyle='#E8D4A680';ctx.lineWidth=1;ctx.stroke();ctx.restore();
-    }ctx.restore();
+const crossingLight=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+
+/** The road remains visible while the atlas loads or if drawing it fails. */
+export function drawBattlefieldBridges(ctx:CanvasRenderingContext2D,plan:BattlefieldLandforms,activeRoutes?:readonly number[],pixelRatio=1):void {
+  const px=plan.scale*pixelRatio;
+  for(const b of plan.bridges){
+    ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.angle);
+    // Shadow offsets use backing pixels, with the same light direction on reversed roads.
+    ctx.save();ctx.shadowColor='#172321AD';ctx.shadowBlur=3.2*px;ctx.shadowOffsetX=2*px;ctx.shadowOffsetY=2.4*px;
+    const drawn=drawArt(ctx,`bridge-${plan.climate}`,-b.length/2,-b.width/2,b.length,b.width,'stretch');
+    ctx.restore();
+    if(drawn&&activeRoutes?.includes(b.routeIndex)){
+      // Extend the selected road across the wood without covering the rails.
+      let light=crossingLight.get(ctx);
+      if(!light){
+        light=ctx.createLinearGradient(0,-1,0,1);
+        light.addColorStop(0,'#FFE1A000');light.addColorStop(.5,'#FFE1A076');light.addColorStop(1,'#FFE1A000');
+        crossingLight.set(ctx,light);
+      }
+      ctx.scale(1,b.width*.25);ctx.fillStyle=light;ctx.fillRect(-b.length/2,-1,b.length,2);
+    }
+    ctx.restore();
   }
-  ctx.restore();
 }

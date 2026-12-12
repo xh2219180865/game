@@ -1,8 +1,11 @@
+import { GAME_TITLE } from '../src/game-title.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
 import {GameView} from '../src/render/game.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
+import {encodeCampaign} from '../src/core/campaign.ts';
+import {makeWeeklyHonors} from '../src/core/weekly-honors.ts';
 import {ART_SOURCES,drawArt,loadArt,type ArtImage} from '../src/render/assets.ts';
 
 const NOW=Date.parse('2026-09-19T12:00:00+08:00');
@@ -31,10 +34,10 @@ function drawing(){
   },set(target,key,value){target[String(key)]=value;return true;}}) as unknown as CanvasRenderingContext2D;
   return {ctx,marks,depth:()=>stack.length};
 }
-async function harness(width=375,height=812,top=16){
+async function harness(width=375,height=812,top=16,random=()=>.3){
   const data=new Map<string,string>();let writes=0,view:GameView,frame=0;
   const d=drawing();
-  const session=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){writes++;data.set(k,v);},async remove(k){writes++;data.delete(k);}},now:()=>NOW,random:()=>.3,notify:m=>view.notify(m),events:e=>view.events(e),present:e=>view.present(e)});
+  const session=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){writes++;data.set(k,v);},async remove(k){writes++;data.delete(k);}},now:()=>NOW,random,notify:m=>view.notify(m),events:e=>view.events(e),present:e=>view.present(e)});
   view=new GameView(d.ctx,session);view.viewport={width,height,top,bottom:28};await session.load();
   const draw=()=>{d.marks.length=0;view.draw(++frame*200);assert.equal(d.depth(),0);};
   const find=(id:string)=>{const region=view.regions.find(r=>r.id===id);assert.ok(region,`missing ${id}`);return region;};
@@ -46,9 +49,43 @@ async function idle(s:GameSession){for(let i=0;i<50&&s.busy;i++)await new Promis
 function ready(s:GameSession){s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];}
 function overlap(a:Rect,b:Rect){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
+test('home follows preparation settings without rolling a random map or changing the saved profile',async()=>{
+  let rolls=0;
+  const h=await harness(390,844,93,()=>{rolls++;return .3;}),s=h.session;
+  const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
+  assert.ok(visible('新兵演武 0/3'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+  s.profile!.tutorialFirstWins=['L01'];h.draw();
+  assert.ok(visible('新兵演武 1/3'));assert.ok(visible('战前布阵 · 逐鹿中原'));
+  assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(visible('调整 ›'));
+  ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
+  const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
+  assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
+  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','演武重温 3/3','兵法图鉴','8 策 · 3 兵法','军衔 · 战旗外观'])assert.ok(visible(text),text);
+  const card=h.find('home-prepare'),button=h.find('primary');
+  assert.equal(card.w,button.w);assert.equal(card.x,button.x);assert.match(card.label,/群雄连营.*普通电脑.*调整/);
+  const x=card.x+card.w-18,y=card.y+card.h/2;
+  h.view.down(1,x,y);h.view.up(1,x,y);h.draw();
+  assert.equal(s.page,'prepare');assert.equal(s.formalMap.name,'群雄连营');assert.deepEqual(before,h.snapshot());
+});
+
+test('returning home from an imported campaign keeps the challenge until the conditions change',async()=>{
+  const h=await harness(280,508,60),s=h.session;ready(s);
+  const code=encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:240000,difficulty:'normal',aiVersion:2,passives:s.profile!.passiveLevels});
+  assert.ok(s.importCampaign(code));h.draw();h.tap('back');h.draw();
+  assert.match(h.find('home-prepare').label,/渡江争锋.*4 分钟.*普通电脑.*好友同图挑战/);
+  assert.ok(h.d.marks.some(m=>m.visible&&m.text==='同图挑战'));
+  h.tap('home-prepare');h.draw();assert.equal(s.page,'prepare');assert.equal(s.challenge?.topology.seed,998);
+  s.selectDuration(180000);h.tap('back');h.draw();
+  assert.doesNotMatch(h.find('home-prepare').label,/挑战/);assert.match(h.find('home-prepare').label,/3 分钟/);
+  const stale=h.find('home-prepare');s.busy++;h.draw();stale.run();
+  assert.equal(s.page,'home');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));s.busy--;
+  await s.startFormal();await s.pause('home');h.draw();
+  assert.equal(h.find('primary').label,'继续对战');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+});
+
 for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: six usable entries never overlap and the three lower entries share a row`,async()=>{
   const h=await harness(width,height,top);ready(h.session);h.draw();const before=h.snapshot(),regions=ENTRIES.map(h.find);
-  assert.ok(h.d.marks.some(mark=>mark.text==='谋定山河'&&mark.visible));
+  assert.ok(h.d.marks.some(mark=>mark.text===GAME_TITLE&&mark.visible));
   assert.ok(!h.d.marks.some(mark=>mark.text==='四方夺城'));
   for(const [i,r]of regions.entries()){
     assert.ok(r.w>=44&&r.h>=44,`${r.id} touch target`);
@@ -77,8 +114,8 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
     h.view.wheel(12);h.draw();
   }
   const visible=[...texts].join('');
-  for(const text of ['新周开启','旧锦囊、兵法、待选已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
-  if(!maximum)assert.ok(visible.includes('当前一级容量 55'));
+  for(const text of ['新周开启','上周兵法、库存和奖励已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
+  if(!maximum)assert.ok(visible.includes('当前一级容量 61'));
   assert.ok(reachedDismiss);assert.deepEqual(h.snapshot(),before);
   h.tap('dismiss-week');h.draw();assert.equal(h.session.weekNotice,false);assert.deepEqual(h.snapshot(),before);
 });
@@ -107,15 +144,35 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   for(let i=0;i<1000&&h.session.page==='battle';i++){h.session.tick(250);if(h.session.busy)await idle(h.session);}
   await idle(h.session);assert.equal(h.session.page,'result');
   assert.ok(h.session.profile!.latestResult);h.session.page='home';h.draw();
+  assert.equal(h.find('primary').label,'查看战报');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   assert.equal(h.find('home-result').label,'查看战报');const resultState=h.snapshot();
   h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
   // A pending reward is a separate saved UI state; this does not manufacture a reward claim.
   const p=h.session.profile!;p.latestResult!.resultAcknowledged=true;
   p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
   h.session.page='home';h.draw();assert.equal(h.find('home-result').label,'待领战赏');const rewardState=h.snapshot();
+  assert.equal(h.find('primary').label,'领取战赏');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);
-  h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复军册');const failureState=h.snapshot();
+  h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复存档');const failureState=h.snapshot();
+  assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   h.tap('primary');h.draw();assert.equal(h.session.page,'recovery');assert.deepEqual(h.snapshot(),failureState);
+});
+
+test('weekly honors and a report share a fixed row with separate full-size tap targets',async()=>{
+  const h=await harness(),s=h.session;ready(s);
+  await s.startFormal();await s.pause();await s.forfeit();
+  const p=s.profile!;assert.ok(p.latestResult);p.latestResult.resultAcknowledged=true;
+  p.weeklyHonors={...makeWeeklyHonors(p),acknowledged:true};s.page='home';
+  const before=h.snapshot();
+  for(const [width,height,top,bottom] of [[280,508,60,28],[390,844,93,34]] as const){
+    h.view.viewport={width,height,top,bottom};h.draw();
+    const honors=h.find('week-honors'),report=h.find('home-result'),settings=h.find('settings');
+    assert.equal(honors.y,report.y);assert.ok(report.x+report.w<honors.x);
+    assert.ok(honors.y>=settings.y+settings.h&&honors.y+honors.h<=top+100);
+    for(const r of [honors,report])assert.ok(r.w>=44&&r.h>=44&&r.x+r.w<=width-16);
+    h.find('home-prepare');h.tap('week-honors');h.draw();assert.equal(h.view.modal?.title,'周结算封赏');
+    h.tap('modal-cancel');h.draw();assert.deepEqual(h.snapshot(),before);
+  }
 });
 
 test('courtyard home remains operable after the background fails, and image recovery invalidates held input',async()=>{

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawCampArchitecture } from '../src/render/camp-architecture.ts';
+import { CAMP_ART_BOX, drawCampArchitecture } from '../src/render/camp-architecture.ts';
 import { loadArt, type ArtImage } from '../src/render/assets.ts';
 import type { CampType } from '../src/core/types.ts';
 
@@ -20,65 +20,63 @@ function drawing(failImage=false){
 }
 async function loaded(){
   await loadArt(()=>{
-    const image={width:1536,height:1024,onload:null,onerror:null} as unknown as ArtImage;
+    const image={width:656,height:656,onload:null,onerror:null} as unknown as ArtImage;
     Object.defineProperty(image,'src',{set(){queueMicrotask(()=>image.onload?.(new Event('load')));}});return image;
   });
 }
+
+test('city frames grow in small steps around a common floor',()=>{
+  assert.deepEqual(CAMP_ART_BOX,{1:{width:46,height:39},2:{width:51,height:44},3:{width:55,height:49}});
+});
 
 for(const type of kinds)test(`${type} grows from open camp to a court and full-height twin towers without relying on text`,async()=>{
   await loaded();
   for(const size of [14,28,42]){
     const widths:number[]=[],topEdges:number[]=[];
-    for(const tier of [1,2,3]){
+    for(const tier of [1,2,3] as const){
       const d=drawing();drawCampArchitecture(d.ctx,80,90,size,type,tier,'P');d.balanced();
       assert.deepEqual(d.calls.find(c=>c.op==='translate')?.args,[80,90]);
       assert.deepEqual(d.calls.find(c=>c.op==='scale')?.args,[size/28,size/28]);
-      assert.deepEqual(d.calls.find(c=>c.op==='rect')?.args,[-33,-34,66,56]);
+      const {width:boxW,height:boxH}=CAMP_ART_BOX[tier];
       const images=d.calls.filter(c=>c.op==='drawImage');assert.equal(images.length,1,'each type and tier is one complete settlement');
       const [x,y,w,h]=images[0]!.args.slice(5) as number[];
-      assert.ok(x!>=-33&&x!+w!<=33);assert.ok(y!>=-34&&y!+h!<=22+1e-10);
+      assert.ok(w!<=boxW!+1e-10&&h!<=boxH!+1e-10);
+      assert.ok(Math.abs(w!-boxW!)<1e-10||Math.abs(h!-boxH!)<1e-10);
+      assert.equal(d.calls.some(c=>c.op==='clip'),false,'the roof and flanking towers remain intact');
       assert.ok(Math.abs(x!+w!/2)<1e-10&&Math.abs(y!+h!-22)<1e-10);
       widths.push(w!);
       topEdges.push(Math.min(...images.map(c=>Number(c.args[6]))));
       assert.ok(!d.calls.some(c=>c.op==='stroke'||c.op==='fillRect'),'normal artwork never adds flat Canvas pillars');
-      assert.ok(d.calls.some(c=>c.op==='fill'&&Number(c.alpha)<.35),'roof colour is translucent over the painted tiles');
+      assert.equal(d.calls.filter(c=>c.op==='fill').length,0,'painted tiles remain untouched');
       assert.ok(!d.calls.some(c=>/Text/.test(c.op)));
       const other=drawing();drawCampArchitecture(other.ctx,80,90,size,type,tier,'E1');other.balanced();
-      assert.deepEqual(other.calls.map(c=>[c.op,c.args]),d.calls.map(c=>[c.op,c.args]),'ownership changes colour without changing tier geometry');
-      assert.notDeepEqual(other.calls.filter(c=>c.op==='fill'),d.calls.filter(c=>c.op==='fill'));
+      assert.deepEqual(other.calls,d.calls,'ownership cannot tint pixels or change tier geometry');
     }
-    assert.ok(widths[1]!>widths[0]!&&widths[2]!>widths[1]!);
-    assert.ok(widths[2]!>=widths[0]!*1.25,'the fortress is at least 25% wider than the starting camp at the same world scale');
-    assert.ok(topEdges[2]!<topEdges[0]!-10,'fortress adds both height and width to the starting camp');
+    assert.ok(widths[1]!>widths[0]!&&widths[2]!>widths[0]!);
+    // The tall guard tower is slightly slimmer at tier three. Do not stretch its crop.
+    assert.ok(Math.abs(widths[2]!/widths[1]!-1)<.06&&widths[2]! < 1.2*widths[0]!);
+    for(const i of [1,2])assert.ok(topEdges[i-1]!-topEdges[i]!>=4&&topEdges[i-1]!-topEdges[i]!<=6);
   }
 });
 
-test('all factions use distinct roof colours without compositing across map pixels or adding flags',async()=>{
+test('painted camps show only the atlas for all owners and neutral territory',async()=>{
   await loaded();
   for(const type of kinds)for(const tier of [1,2,3]){
-    const colours=new Set<unknown>();
-    for(const owner of ['P','E1','E2','E3',null] as const){
+    for(const owner of ['P','E','E1','E2','E3',null] as const){
       const d=drawing();drawCampArchitecture(d.ctx,0,0,28,type,tier,owner);d.balanced();
-      const fills=d.calls.filter(c=>c.op==='fill');assert.ok(fills.length);colours.add(fills[0]!.fill);
-      assert.ok(fills.every(c=>Number(c.alpha)>0&&Number(c.alpha)<.35));
-      assert.ok(!d.calls.some(c=>['fillRect','stroke','filter','createImageData','getImageData','putImageData'].includes(c.op)));
-      for(const c of d.calls.filter(c=>c.op==='moveTo'||c.op==='lineTo')){
-        const [x,y]=c.args as number[];assert.ok(x!>=-33&&x!<=33&&y!>=-34&&y!<=22);
-      }
+      assert.deepEqual(d.calls.map(c=>c.op),['save','translate','scale','drawImage','restore']);
+      assert.equal(d.calls.find(c=>c.op==='drawImage')!.alpha,.35);
     }
-    assert.equal(colours.size,5,`${type}/${tier} has five distinct ownership colours`);
-    const legacy=drawing(),enemy=drawing();drawCampArchitecture(legacy.ctx,0,0,28,type,tier,'E');drawCampArchitecture(enemy.ctx,0,0,28,type,tier,'E1');
-    assert.deepEqual(legacy.calls,enemy.calls,'legacy enemy uses blue as in the current enemy faction');
   }
 });
 
-test('raster failure renders the complete clipped Canvas fallback on the same frame',async()=>{
+test('raster failure immediately leaves a distinct text caption for each preview',async()=>{
   const geometries=new Set<string>();
   for(const type of kinds)for(const tier of [1,2,3]){
     await loaded();const d=drawing(true);drawCampArchitecture(d.ctx,0,0,28,type,tier,'P');d.balanced();
-    assert.equal(d.calls.filter(c=>c.op==='drawImage').length,1,'one failed atlas draw is enough to trigger the full Canvas fallback');
-    assert.ok(d.calls.some(c=>c.op==='fillRect'));
-    assert.ok(!d.calls.some(c=>/Text/.test(c.op)));
+    assert.equal(d.calls.filter(c=>c.op==='drawImage').length,1,'one failed atlas draw is enough to trigger the caption');
+    assert.ok(!d.calls.some(c=>['fillRect','moveTo','stroke','lineTo','clip'].includes(c.op)));
+    assert.equal(d.calls.filter(c=>c.op==='fillText').length,1);
     const second=drawing();drawCampArchitecture(second.ctx,0,0,28,type,tier,'P');second.balanced();
     assert.ok(!second.calls.some(c=>c.op==='drawImage'));
     geometries.add(JSON.stringify(second.calls));
@@ -86,32 +84,24 @@ test('raster failure renders the complete clipped Canvas fallback on the same fr
   assert.equal(geometries.size,12);
 });
 
-test('neutral painted camps use cool grey roofs and local stone washes; capture clears both immediately',async()=>{
+test('capturing neutral camps preserves the original roof and wall art',async()=>{
   await loaded();
   for(const type of kinds)for(const tier of [1,2,3]){
     const d=drawing();drawCampArchitecture(d.ctx,0,0,28,type,tier,null);d.balanced();
-    const roofs=d.calls.filter(c=>c.op==='fill'&&c.fill==='#858B96');
-    const walls=d.calls.filter(c=>c.op==='fill'&&c.fill==='#A5A8AA');
-    assert.ok(roofs.length>0&&walls.length>0,`${type}/${tier} has both grey tiles and stone`);
-    assert.ok(roofs.every(c=>Number(c.alpha)<=.35*.78)&&walls.every(c=>Number(c.alpha)<=.35*.42),'original painted texture remains under translucent washes');
-    assert.ok(!d.calls.some(c=>c.op==='fillRect'),'neutral stone follows small faces, not a rectangular tint over the whole image');
+    const neutral=[...d.calls];
     const start=d.calls.length;drawCampArchitecture(d.ctx,0,0,28,type,tier,'P');d.balanced();
     const captured=d.calls.slice(start),fresh=drawing();drawCampArchitecture(fresh.ctx,0,0,28,type,tier,'P');fresh.balanced();
-    assert.deepEqual(captured,fresh.calls,'the next render uses the new owner without cached grey overlays');
-    assert.ok(captured.some(c=>c.op==='fill'&&c.fill==='#D93829'));
-    assert.ok(!captured.some(c=>c.op==='fill'&&['#858B96','#A5A8AA'].includes(String(c.fill))));
+    assert.deepEqual(captured,fresh.calls);assert.deepEqual(captured,neutral);
   }
 });
 
-test('neutral architecture keeps grey court and tower walls when all images fail',async()=>{
+test('missing previews do not fabricate a different building after ownership changes',async()=>{
   for(const type of kinds)for(const tier of [1,2,3]){
     await loaded();const d=drawing(true);drawCampArchitecture(d.ctx,0,0,28,type,tier,null);d.balanced();
-    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#858B96'),'fallback main roof is grey');
-    assert.ok(d.calls.some(c=>['fill','fillRect'].includes(c.op)&&c.fill==='#D9DCDE'),'fallback walls are grey');
-    if(tier>1)assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#68727B'),'outer court roofs share the neutral palette');
+    const other=drawing();drawCampArchitecture(other.ctx,0,0,28,type,tier,'P');other.balanced();
+    assert.deepEqual(d.calls.filter(c=>c.op!=='drawImage'),other.calls);
   }
 });
-
 test('valid tower aim keeps its world direction and length at each tier, with assets or fallback',async()=>{
   for(const fail of [false,true])for(const tier of [1,2,3])for(const aim of [0,.37,Math.PI/2,Math.PI,-Math.PI/2]){
     await loaded();const d=drawing(fail);drawCampArchitecture(d.ctx,80,90,28,'fort',tier,'P',aim);d.balanced();
@@ -122,12 +112,11 @@ test('valid tower aim keeps its world direction and length at each tier, with as
   }
 });
 
-test('fallback tower has one default shaft for absent and non-finite aim',async()=>{
+test('missing towers never fabricate a shaft for absent and non-finite aim',async()=>{
   for(const tier of [1,2,3])for(const aim of [undefined,NaN,Infinity,-Infinity]){
     await loaded();const d=drawing(true);drawCampArchitecture(d.ctx,0,0,28,'fort',tier,'P',aim);d.balanced();
     const shafts=d.calls.filter((c,i)=>c.op==='lineTo'&&d.calls[i-1]?.op==='moveTo'&&d.calls[i-1]!.args.every(value=>value===0));
-    assert.equal(shafts.length,1);const [x,y]=shafts[0]!.args as number[];
-    assert.ok(Math.abs(x!-24)<1e-10&&Math.abs(y!+5)<1e-10);
+    assert.equal(shafts.length,0);
   }
 });
 

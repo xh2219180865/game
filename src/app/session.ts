@@ -1,19 +1,19 @@
 import {FinaleReview} from './finale-review.ts';
 import { DEFAULT_MATCH_DURATION, type MatchDuration } from '../core/pace.ts';
-import {encodeCampaign,parseCampaign,type Campaign} from '../core/campaign.ts';
+import {campaignFromBattle,encodeCampaign,parseCampaign,type Campaign} from '../core/campaign.ts';
 import {newBattleReview,observeReview} from '../core/battle-review.ts';
-import {bonusAvailable,syncCosmetics,type TitleId,type SkinId} from '../core/cosmetics.ts';
+import {BANNERS,bannerOpen,syncResultUnlocks,type BannerId,bonusAvailable,syncCosmetics,type TitleId,type SkinId} from '../core/cosmetics.ts';
 import type {AdService,AdPlacement} from '../platform/ads.ts';
 import { AI_CONFIG, type AiDifficulty } from '../core/ai-config.ts';
 import { strategyLoadoutOf, validStrategyLoadout, DEFAULT_LOADOUT, validLoadout } from '../core/tactics.ts';
 import type { ActiveCardId } from '../core/types.ts';
-import { generateTopology, PRESET_SEEDS, TEMPLATE_MAPS } from '../core/topology.ts';
+import { CURRENT_TOPOLOGY, generateTopology, isPreset, PRESET_SEEDS, TEMPLATE_MAPS } from '../core/topology.ts';
 import { advanceSimulation } from '../core/ai.ts';
 import { applyBattleAction, createBattle, factionOf } from '../core/battle.ts';
-import { MAPS, nextFormalMap } from '../core/maps.ts';
-import { claimChoice, freshProfile, lessonOpen, observeTime, settleMatch, weekIdAt } from '../core/progress.ts';
+import { battleMap, MAPS, nextFormalMap } from '../core/maps.ts';
+import { claimChoice, syncUnlocks, freshProfile, lessonOpen, observeTime, settleMatch, weekIdAt } from '../core/progress.ts';
 import type { Match, Profile } from '../core/progress.ts';
-import type { BattleAction, BattleEvent, CardId, MapId, PassiveCardId, TopologySpec, TopologyTemplate } from '../core/types.ts';
+import type { Battle, BattleAction, BattleEvent, CardId, MapId, PassiveCardId, TopologySpec, TopologyTemplate } from '../core/types.ts';
 import { SaveStore } from './storage.ts';
 import type { Envelope, StoragePort } from './storage.ts';
 
@@ -50,11 +50,12 @@ export class GameSession {
   rewardBusy=false;
   get rewardsEnabled():boolean{return this.options.rewardsEnabled===true&&!!this.options.ads;}
   get rewardDemo():boolean{return this.options.ads?.mode==='mock';}
-  async equipCosmetic(kind:'title'|'skin',id:TitleId|SkinId):Promise<boolean>{
+  async equipCosmetic(kind:'title'|'skin'|'banner',id:TitleId|SkinId|BannerId):Promise<boolean>{
     if(this.busy||this.match)return false;
     return this.transaction(p=>{syncCosmetics(p);const c=p.cosmetics!;
       if(kind==='title'&&c.unlockedTitles.includes(id as TitleId))c.title=id as TitleId;
       else if(kind==='skin'&&c.unlockedSkins.includes(id as SkinId))c.skin=id as SkinId;
+      else if(kind==='banner'&&BANNERS.some(b=>b.id===id)&&bannerOpen(c,id as BannerId))c.banner=id as BannerId;
       else throw new ActionRejected('外观尚未解锁');
     });
   }
@@ -62,7 +63,7 @@ export class GameSession {
     if(!this.rewardsEnabled||this.rewardBusy||this.busy||this.error||!this.profile||this.match||!['merit-double','map-reroll'].includes(placement))return false;
     const p=this.profile,generation=p.generation,matchId=p.latestResult?.matchId;
     if(placement==='merit-double'&&!bonusAvailable(p.latestResult))return false;
-    if(placement==='map-reroll'&&(this.page!=='prepare'||this.challenge||p.choice?.state==='pending'||p.latestResult&&!p.latestResult.resultAcknowledged))return false;
+    if(placement==='map-reroll'&&(this.page!=='prepare'||this.mapMode!=='random'||this.challenge||p.choice?.state==='pending'||p.latestResult&&!p.latestResult.resultAcknowledged))return false;
     const mapKey=placement==='map-reroll'?JSON.stringify([this.nextTopology,this.matchDuration,this.aiDifficulty]):'';this.rewardBusy=true;
     try{
       const outcome=await this.options.ads!.watch(placement,`${generation}:${placement}:${placement==='merit-double'?matchId:mapKey}`);
@@ -70,13 +71,14 @@ export class GameSession {
       if(this.resetting||this.error||this.profile?.generation!==generation||this.match)return false;
       if(placement==='map-reroll'){
         if(this.page!=='prepare'||this.challenge||this.busy||this.profile.choice?.state==='pending'||this.profile.latestResult&&!this.profile.latestResult.resultAcknowledged||JSON.stringify([this.nextTopology,this.matchDuration,this.aiDifficulty])!==mapKey)return false;
-        this.rerollMap();this.options.notify(this.rewardDemo?'演示完成，已换一张军图':'已换一张军图');return true;
+        if(!this.rerollMap())return false;
+        this.options.notify(this.rewardDemo?'演示完成，已换一张地图':'已换一张地图');return true;
       }
       const ok=await this.transaction(d=>{
         const r=d.latestResult,amount=bonusAvailable(r);
         if(d.generation!==generation||d.activeMatch||!r||r.matchId!==matchId||!amount)throw new ActionRejected('本局激励已处理或战报已变化');
         if(!Number.isSafeInteger(d.rankPoints+amount))throw new ActionRejected('军功已达记录上限');
-        r.bonusMerit=amount;d.rankPoints+=amount;d.highestRankPoints=Math.max(d.highestRankPoints,d.rankPoints);syncCosmetics(d);
+        r.bonusMerit=amount;d.rankPoints+=amount;d.highestRankPoints=Math.max(d.highestRankPoints,d.rankPoints);syncResultUnlocks(d,r);
       });
       if(ok)this.options.notify(this.rewardDemo?'演示奖励已保存，仅增加军功':'额外军功已保存');return ok;
     }catch{this.options.notify('激励未完成，未发放奖励');return false;}finally{this.rewardBusy=false;}
@@ -84,31 +86,69 @@ export class GameSession {
   importCampaign(input:unknown):boolean{
     const campaign=parseCampaign(input);if(!campaign){this.options.notify('战役令无效或版本不支持，请检查完整口令');return false;}
     if(!this.profile||this.busy||this.match||this.profile.choice?.state==='pending'||this.profile.latestResult&&!this.profile.latestResult.resultAcknowledged){this.deferredChallenge=encodeCampaign(campaign);this.options.notify('战役令已暂存，请先处理当前对局或战赏');return true;}
-    this.challenge=campaign;this.deferredChallenge=null;this.mapTemplate=campaign.topology.template;this.mapMode='random';this.mapSeed=campaign.topology.seed;this.matchDuration=campaign.durationMs;this.aiDifficulty=campaign.difficulty;this.page='prepare';
+    this.challenge=campaign;this.deferredChallenge=null;this.mapTemplate=campaign.topology.template;
+    this.mapMode=isPreset(campaign.topology)?'preset':'random';
+    // Editing the match conditions leaves the imported map (including old generators) intact.
+    this.selectedTopology={...campaign.topology};
+    this.matchDuration=campaign.durationMs;this.aiDifficulty=campaign.difficulty;this.page='prepare';
     this.options.notify('同图挑战已载入');return true;
   }
   preparationCode():string|null{
     if(!this.profile||this.match)return null;
-    return encodeCampaign({...this.challenge,...(!this.challenge?{engagementVersion:1 as const}:{}),topology:this.nextTopology,durationMs:this.matchDuration,difficulty:this.aiDifficulty,aiVersion:this.challenge?.aiVersion??2,passives:{...this.profile.passiveLevels},score:undefined});
+    return encodeCampaign(campaignFromBattle(this.formalPreview)!);
   }
   selectDuration(value:MatchDuration):void{if((value===180000||value===240000)&&!this.busy&&!this.match){this.challenge=null;this.matchDuration=value;}}
   selectDifficulty(value:AiDifficulty):void{if(Object.hasOwn(AI_CONFIG,value)&&!this.busy&&!this.match){this.challenge=null;this.aiDifficulty=value;}}
   mapTemplate:TopologyTemplate|null=null;
-  private mapSeed:number|null=null;
+  private selectedTopology:TopologySpec|null=null;
+  private preview:{key:string;battle:Battle}|null=null;
   get selectedTemplate():TopologyTemplate{return this.mapTemplate??({A01:'radial',A02:'pass',A03:'poisson'} as const)[this.nextMap as 'A01'|'A02'|'A03'];}
   get nextTopology():TopologySpec{
-    if(this.challenge)return {...this.challenge.topology};
     const template=this.selectedTemplate;
-    if(this.mapMode==='random'&&this.mapSeed===null)this.mapSeed=Math.floor(this.options.random()*4294967296)>>>0;
-    return {version:this.mapMode==='preset'?1:3,template,seed:this.mapMode==='preset'?PRESET_SEEDS[template]:this.mapSeed!};
+    if(this.selectedTopology?.template===template&&isPreset(this.selectedTopology)===(this.mapMode==='preset'))return {...this.selectedTopology};
+    if(this.mapMode==='preset')return {version:CURRENT_TOPOLOGY,template,seed:PRESET_SEEDS[template]};
+    const seed=Math.floor(this.options.random()*0x100000000)>>>0;
+    this.selectedTopology={version:CURRENT_TOPOLOGY,template,seed:seed===PRESET_SEEDS[template]?seed+1:seed};
+    return {...this.selectedTopology};
   }
-  get formalMap(){return generateTopology(this.nextTopology);}
+  private formalOptions(p:Profile,topology:TopologySpec|undefined,campaign:Campaign|null){
+    return {
+      topology,firstDragCompleted:p.firstDragCompleted,passives:p.passiveLevels,inventory:p.activeInventory,
+      ruleRevision:'1.8' as const,strategyLoadout:strategyLoadoutOf(p),passiveMilestoneVersion:1 as const,
+      ...(!campaign||campaign.tuningVersion?{tuningVersion:1 as const}:{}),
+      ...(!campaign||campaign.engagementVersion?{engagementVersion:1 as const}:{}),
+      ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},
+      pace:{version:1 as const,durationMs:this.matchDuration},
+    };
+  }
+  /** One game-time-zero snapshot for drawing and sharing. Never advance or save it. */
+  get formalPreview():Battle{
+    const topology=this.nextTopology,options=this.formalOptions(this.profile!,topology,this.challenge);
+    const key=JSON.stringify(options);
+    if(this.preview?.key!==key)this.preview={key,battle:createBattle(TEMPLATE_MAPS[topology.template],{id:'preview',...options})};
+    return this.preview.battle;
+  }
+  get formalMap(){return battleMap(this.formalPreview);}
   selectMap(template:TopologyTemplate,mode:'preset'|'random'=this.mapMode):void{
     if(!Object.hasOwn(TEMPLATE_MAPS,template)||!['preset','random'].includes(mode)||this.busy||this.match)return;
-    this.challenge=null;this.mapTemplate=template;this.mapMode=mode;this.mapSeed=null;
+    if(this.selectedTemplate===template&&this.mapMode===mode)return;
+    this.challenge=null;this.mapTemplate=template;this.mapMode=mode;this.selectedTopology=null;
   }
-  rerollMap():void{if(this.busy||this.match)return;const previous=this.nextTopology.seed;this.challenge=null;this.mapMode='random';this.mapSeed=(previous+0x9e3779b9)>>>0;}
-  async startFormal():Promise<boolean>{if(this.busy)return false;const topology=this.nextTopology,code=this.challenge?encodeCampaign(this.challenge):undefined;const ok=await this.start(TEMPLATE_MAPS[topology.template],false,topology,undefined,true,code);if(ok){this.mapSeed=null;this.challenge=null;}return ok;}
+  rerollMap():boolean{
+    if(this.busy||this.match||this.mapMode!=='random')return false;
+    const previous=this.nextTopology,map=generateTopology(previous);
+    // The generator retries multiple seeds and may reuse a fallback. Compare sites
+    // independently of the shuffled factions, so a reroll actually moves cities.
+    let seed=Math.floor(this.options.random()*0x100000000)>>>0;
+    for(let i=0;i<4;i++,seed=(seed+1)>>>0){
+      if(seed===previous.seed||seed===PRESET_SEEDS[previous.template])continue;
+      const next:TopologySpec={version:CURRENT_TOPOLOGY,template:previous.template,seed},candidate=generateTopology(next);
+      if(map.camps.length===candidate.camps.length&&map.camps.every(a=>candidate.camps.some(b=>a.x===b.x&&a.y===b.y)))continue;
+      this.challenge=null;this.selectedTopology=next;return true;
+    }
+    this.options.notify('未找到新地图，请再试一次');return false;
+  }
+  async startFormal():Promise<boolean>{if(this.busy)return false;const topology=this.nextTopology,code=this.challenge?encodeCampaign(this.challenge):undefined;const ok=await this.start(TEMPLATE_MAPS[topology.template],false,topology,undefined,true,code);if(ok){this.selectedTopology=null;this.challenge=null;this.preview=null;}return ok;}
   get strategyLoadout():ActiveCardId[]{return strategyLoadoutOf(this.profile??{});}
   async selectStrategies(ids:ActiveCardId[]):Promise<boolean>{
     if(!validStrategyLoadout(ids)||this.match||this.busy)return false;
@@ -159,7 +199,7 @@ export class GameSession {
       if(loaded.kind==='empty'){
         const p=freshProfile(this.options.now(),this.generation());const e=await this.store.save(p,this.options.now());this.profile=e.data;this.savedAt=e.writtenAt;
       }else{this.profile=loaded.envelope.data;this.savedAt=loaded.envelope.writtenAt;}
-      const p=JSON.parse(JSON.stringify(this.profile!)) as Profile,migrated=syncCosmetics(p),changed=observeTime(p,this.options.now());
+      const p=JSON.parse(JSON.stringify(this.profile!)) as Profile,cosmeticsChanged=syncCosmetics(p),migrated=syncUnlocks(p)||cosmeticsChanged,changed=observeTime(p,this.options.now());
       if(changed==='backward')throw new Error('设备时间早于已记录周，请校准时间后重试。原记录已保留。');
       if(p.activeMatch){
         if(p.activeMatch.battle.ai)this.aiDifficulty=p.activeMatch.battle.ai.difficulty;
@@ -203,13 +243,14 @@ export class GameSession {
     this.queue=task;return task;
   }
   primary():void {
+    if(this.busy)return;
     if(this.error){this.page='recovery';return;}
     const p=this.profile;if(!p)return;
     if(p.latestResult&&!p.latestResult.resultAcknowledged){this.page='result';return;}
     if(p.choice?.state==='pending'){this.page='choice';return;}
     if(p.activeMatch){this.page='pause';return;}
     if(!p.tutorialFirstWins.includes('L01')){void this.start('L01');return;}
-    this.page='prepare';
+    void this.startFormal();
   }
   async start(mapId:MapId,temporary=false,topology?:TopologySpec,loadout?:[ActiveCardId,ActiveCardId],openStrategies=false,challengeCode?:string):Promise<boolean>{
     if(this.resetting||loadout&&!validLoadout(loadout))return false;
@@ -224,13 +265,17 @@ export class GameSession {
       this.practiceVersion++;
       const now=this.options.now();
       this.temporary={battle:createBattle(mapId,{id:`practice-${this.generation()}`,firstDragCompleted:p?.firstDragCompleted}),modeId:'tutorial',rankedCommitment:false,realStartedAt:now,startWeekId:weekIdAt(now)};
-      this.inputSequence=0;this.page='battle';this.options.notify('临时练兵：不覆盖存档，不解锁、不计分');return true;
+      this.inputSequence=0;this.page='battle';this.options.notify('临时练兵不影响存档，不计分，也不发奖励');return true;
     }
     const version=this.practiceVersion,presentationVersion=this.presentationVersion;this.enteringBattle++;
     const ok=await this.transaction(d=>{
       if(d.activeMatch)throw new ActionRejected('已有对局，请先继续或放弃');
       const id=`${d.generation}:${d.nextMatchSequence++}`,now=d.maxObservedTime;
-      d.activeMatch={battle:createBattle(mapId,{id,firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,...(openStrategies?{ruleRevision:'1.8' as const,strategyLoadout:strategyLoadoutOf(d),passiveMilestoneVersion:1 as const,...(!campaign||campaign.engagementVersion?{engagementVersion:1 as const}:{}),ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},pace:{version:1 as const,durationMs:this.matchDuration}}:loadout?{ruleRevision:'1.7' as const,loadout}:{})}),
+      const options=openStrategies?this.formalOptions(d,topology,campaign):{
+        firstDragCompleted:d.firstDragCompleted,passives:d.passiveLevels,inventory:d.activeInventory,topology,
+        ...(loadout?{ruleRevision:'1.7' as const,loadout}:{}),
+      };
+      d.activeMatch={battle:createBattle(mapId,{id,...options}),
         modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,meritPolicy:'tiered-v2',realStartedAt:now,startWeekId:d.weekId};
       if(openStrategies)d.activeMatch.review=newBattleReview(d.activeMatch.battle);
       if(challengeCode)d.activeMatch.challengeCode=challengeCode;
@@ -309,9 +354,10 @@ export class GameSession {
   }
   async claim(id:CardId):Promise<void>{
     const choiceId=this.profile?.choice?.choiceId;if(!choiceId)return;
+    const banner=BANNERS.find(b=>b.id===id),wasOpen=banner&&this.profile?.cosmetics&&bannerOpen(this.profile.cosmetics,banner.id);
     const version=this.practiceVersion,presentationVersion=this.presentationVersion;let before:number|null=null;
     if(await this.transaction(p=>{if(id in p.passiveLevels)before=p.passiveLevels[id as PassiveCardId];if(!claimChoice(p,choiceId,id,this.options.now()))throw new ActionRejected('本次选择已处理或已到期');})&&version===this.practiceVersion&&!this.temporary){
-      this.options.notify('战赏已领');this.page='home';
+      this.options.notify(banner&&!wasOpen&&this.profile?.cosmetics&&bannerOpen(this.profile.cosmetics,banner.id)?`解锁${banner.name}，可在衣柜装备`:'战赏已领');this.page='home';
       const p=this.profile,after=p?.passiveLevels[id as PassiveCardId];
       if(presentationVersion===this.presentationVersion&&before!==null&&after===before+1&&p?.choice?.choiceId===choiceId&&p.choice.state==='claimed'&&p.choice.weekId===p.weekId)this.options.present?.({kind:'passive-claim',choiceId,cardId:id as PassiveCardId,before,after});
     }

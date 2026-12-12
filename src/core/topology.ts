@@ -1,8 +1,13 @@
 import type { CampSeed, FactionId, MapDefinition, MapId, Point, TopologySpec, TopologyTemplate } from './types.ts';
 
-export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'峡谷关隘',poisson:'山河散阵'};
+export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营'};
 export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03'};
 export const PRESET_SEEDS:Record<TopologyTemplate,number>={radial:101,pass:202,poisson:303};
+export const CURRENT_TOPOLOGY=4;
+export function isPreset({version,template,seed}:TopologySpec):boolean{
+  return (version===1||version===4)&&seed===PRESET_SEEDS[template];
+}
+// v1–3 use the original ellipse. Never change the sampler behind a saved seed.
 export const NODE_SPACING=88;
 // Tall buildings plus floating HUD need more vertical space on a 320px screen.
 export const NODE_VERTICAL_SPACING=124;
@@ -10,7 +15,7 @@ export const MAP_SIZE={width:360,height:540} as const;
 export function validTopology(value:unknown):value is TopologySpec {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const s=value as TopologySpec;
-  return Object.keys(s).length===3&&(s.version===1||s.version===2||s.version===3)&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
+  return Object.keys(s).length===3&&(s.version===1||s.version===2||s.version===3||s.version===4)&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
 }
 export function seededRandom(seed:number):()=>number {
   let state=seed>>>0;
@@ -101,6 +106,7 @@ const cache=new Map<string,MapDefinition>();
 export function generateTopology(spec:TopologySpec):MapDefinition{
   if(!validTopology(spec))throw new RangeError('Invalid topology specification');
   const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached;
+  if(spec.version===4&&isPreset(spec))return rememberTopology(key,spacedPreset(spec));
   if(spec.version>=2)return rememberTopology(key,constrainedTopology(spec));
   const id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed),camps:CampSeed[]=[],roads:[string,string][]=[];
   const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks',tier:CampSeed['tier']=1,garrison=owner?20:8)=>camps.push({id:`${id}-${suffix}`,x,y,owner,type,tier,garrison});
@@ -131,7 +137,7 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
     points.forEach((p,i)=>add(i<4?['P1','E1','E2','E3'][i]!: `N${i-3}`,p.x,p.y,i<4?['P','E1','E2','E3'][i] as FactionId:null,i<4?'barracks':random()<.35?'fort':random()<.5?'archery':'barracks'));
     for(const [a,b]of edges)roads.push([camps[a]!.id,camps[b]!.id]);
   }
-  const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'重城驻军 25，占领后产兵 ×2；四路可攻，外环可绕。':spec.template==='pass'?'一桥连两岸，先夺关隘塔营，再向对岸推进。':'疏密错落的营寨，沿近邻道路扩张，争夺过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+  const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'抢占中心重城，产兵翻倍。也能绕外圈包抄。':spec.template==='pass'?'一桥连两岸，先抢桥头，再过江攻城。':'沿路夺下相邻营地，抢占过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
   return rememberTopology(key,map);
 }
 
@@ -142,9 +148,90 @@ function rememberTopology(key:string,map:MapDefinition):MapDefinition{
   if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,map);return map;
 }
 
+// Reuse the frozen opening and road IDs, including the 11 sites of seed 303.
+// Only the sites and river change. Coordinates are keyed by suffix, not camp order.
+function spacedPreset(spec:TopologySpec):MapDefinition{
+  const original=generateTopology({...spec,version:1});
+  const layouts:Record<TopologyTemplate,{sites:Record<string,[number,number]>;river:Point[]}>={
+    radial:{
+      sites:{P1:[52,470],E1:[308,398],E2:[55,106],E3:[303,94],
+        N1:[180,78],N2:[54,251],N3:[306,244],N4:[188,462],N5:[180,270]},
+      river:[{x:-100,y:350},{x:105,y:327},{x:121,y:371},{x:140,y:640}],
+    },
+    pass:{
+      sites:{P1:[54,470],E1:[304,82],E2:[56,78],E3:[306,451],
+        N1:[180,76],N2:[89,342],N3:[306,216],N4:[180,470],N5:[182,205]},
+      river:[{x:-80,y:214},{x:65,y:292},{x:265,y:252},{x:440,y:358}],
+    },
+    poisson:{
+      sites:{P1:[54,468],E1:[306,78],E2:[53,80],E3:[308,464],
+        N1:[92,340],N2:[184,470],N3:[222,335],N4:[184,205],N5:[306,206],N6:[58,208],N7:[178,76]},
+      river:[{x:-100,y:242},{x:64,y:310},{x:250,y:239},{x:460,y:302}],
+    },
+  };
+  const {sites,river}=layouts[spec.template];
+  return {...original,river,camps:original.camps.map(c=>{
+    const [x,y]=sites[c.id.slice(4)]!;
+    return {...c,x,y};
+  })};
+}
+
 type RandomGeometry={points:Point[];roads:Edge[];river:Point[];starters:number[];hub:number};
 const mapDistance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
-/** New random maps use version 2. Version 1 above remains byte-for-byte reproducible for saves. */
+export const SITE_GAP={x:120,y:128} as const;
+export const SITE_BOUNDS={left:52,right:308,top:74,bottom:470} as const;
+
+/** Pick the budget once. Radial needs a central fort AND a later conquest. */
+export function siteCount(template:TopologyTemplate,seed:number):number{
+  const minimum=template==='radial'?10:9;
+  return minimum+Math.floor(seededRandom(seed)()*(13-minimum));
+}
+
+/** Stratify the exclusion sampler by bank. Reserve the four spawns first,
+ * then distribute the free space instead of painting the last site into a corner. */
+function sampleBanks(seed:number,count:number,template:TopologyTemplate):RandomGeometry|null{
+  const random=seededRandom(seed),pick=(lo:number,hi:number)=>lo+Math.floor(random()*(hi-lo+1));
+  const {x:dx,y:dy}=SITE_GAP;
+  const split=Math.floor(count/2)+(count%2)*pick(0,1);
+  const points:Point[]=[],extras:Point[]=[];
+  const bank=(n:number,south:boolean)=>{
+    const triple=n===6||n===5&&(template==='radial'||random()<.5);
+    const outer=n===6||n===5&&!triple;
+    const row=(inner:boolean,three:boolean)=>{
+      const margin=three||triple?8:inner?68:24;
+      const left=pick(SITE_BOUNDS.left,SITE_BOUNDS.left+margin),right=pick(SITE_BOUNDS.right-margin,SITE_BOUNDS.right);
+      const xs=three?[left,pick(left+dx,right-dx),right]:[left,right];
+      return xs.map((x,i)=>{
+        // A spare central slot lets the inner city move away from the river.
+        const offset=inner&&three&&!outer&&i===1?pick(54,dy+6):inner?pick(dy+3,dy+6):pick(0,3);
+        return {x,y:south?SITE_BOUNDS.bottom-offset:SITE_BOUNDS.top+offset};
+      });
+    };
+    const ends=row(false,outer);
+    points.push(ends[0]!,ends.at(-1)!);
+    if(outer)extras.push(ends[1]!);
+    extras.push(...row(true,triple));
+  };
+  bank(split,false);bank(count-split,true);
+  points.push(...extras);
+  const mid=pick(269,275),slope=(random()-.5)*.14,bend=pick(-22,22);
+  const river=[{x:-100,y:mid-280*slope},{x:60,y:mid-120*slope+bend},{x:300,y:mid+120*slope-bend},{x:460,y:mid+280*slope}];
+  const samples=sampleBezier(river);
+  if(points.some((p,i)=>riverDistance(p,samples)<60||points.slice(0,i).some(q=>Math.abs(p.x-q.x)<dx&&Math.abs(p.y-q.y)<dy)))return null;
+  return connectGeometry(points,river,samples,random,template,true,true);
+}
+
+function spacedGeometry(spec:TopologySpec,seed:number):RandomGeometry|null{
+  const count=siteCount(spec.template,spec.seed);
+  for(let attempt=0;attempt<32;attempt++){
+    const geometry=sampleBanks((seed+Math.imul(attempt,0x9e3779b9))>>>0,count,spec.template);
+    if(geometry)return geometry;
+  }
+  // Seed 561 passes the same river, road and fairness checks for all 11 template/size pairs.
+  return sampleBanks(561,count,spec.template);
+}
+
+/** Original v2/3 sampling and random stream, including partial samples. */
 function randomGeometry(seed:number,template:TopologyTemplate,reserveWeapon=false):RandomGeometry|null{
   const random=seededRandom(seed),jitter=(n:number,span:number)=>n+Math.round((random()-.5)*span);
   const anchors=[{x:jitter(60,24),y:jitter(450,24)},{x:jitter(300,24),y:jitter(112,24)},{x:jitter(60,24),y:jitter(112,24)},{x:jitter(300,24),y:jitter(450,24)}];
@@ -153,11 +240,16 @@ function randomGeometry(seed:number,template:TopologyTemplate,reserveWeapon=fals
   const samples=sampleBezier(river);
   const points=poissonPoints(seed,9+Math.floor(random()*4),anchors,p=>riverDistance(p,samples)>42);
   if(points.length<9)return null;
+  return connectGeometry(points,river,samples,random,template,reserveWeapon,false);
+}
+
+function connectGeometry(points:Point[],river:Point[],samples:Point[],random:()=>number,template:TopologyTemplate,reserveWeapon:boolean,spaced:boolean):RandomGeometry|null{
+  const anchors=points.slice(0,4);
   const candidates=delaunayEdges(points).flatMap(edge=>{
     const [a,b]=edge,length=mapDistance(points[a]!,points[b]!),crossings=riverCrossings(points[a]!,points[b]!,samples);
     if(a<4&&b<4||length>235||crossings.length>1||crossings.length&&(a<4||b<4))return [];
-    if(crossings.some(c=>c.sin<.5||Math.min(mapDistance(c,points[a]!),mapDistance(c,points[b]!))<46))return [];
-    if(points.some((p,i)=>i!==a&&i!==b&&segmentDistance(p,points[a]!,points[b]!)<38))return [];
+    if(crossings.some(c=>c.sin<(spaced?.7:.5)||Math.min(mapDistance(c,points[a]!),mapDistance(c,points[b]!))<(spaced?62:46)))return [];
+    if(points.some((p,i)=>i!==a&&i!==b&&segmentDistance(p,points[a]!,points[b]!)<(spaced?76:38)))return [];
     return [{edge,length,crossings:crossings.length,weight:length*(.7+random()*.6)}];
   });
   // Four distinct, equally defended first conquests, on the same bank as their source.
@@ -181,7 +273,10 @@ function randomGeometry(seed:number,template:TopologyTemplate,reserveWeapon=fals
   const chosen=new Set<typeof candidates[number]>(),degree=points.map(()=>0);let bridges=0;
   const add=(e:typeof candidates[number])=>{chosen.add(e);const [a,b]=e.edge;degree[a]!++;degree[b]!++;parent[root(a)]=root(b);bridges+=e.crossings;};
   for(const e of first)add(e);
-  const ordered=candidates.filter(e=>template!=='pass'||!e.crossings||starters.includes(e.edge[0])===starters.includes(e.edge[1])).sort((a,b)=>a.crossings-b.crossings||a.weight-b.weight||a.edge[0]-b.edge[0]||a.edge[1]-b.edge[1]);
+  // Give the hub its spokes before the cheaper bank roads use all four exits.
+  const radial=spaced&&template==='radial';
+  if(radial)for(const e of candidates)if(e.edge.includes(hub))e.weight*=.4;
+  const ordered=candidates.filter(e=>template!=='pass'||!e.crossings||starters.includes(e.edge[0])===starters.includes(e.edge[1])).sort((a,b)=>(radial?0:a.crossings-b.crossings)||a.weight-b.weight||a.edge[0]-b.edge[0]||a.edge[1]-b.edge[1]);
   const bridgeLimit=template==='pass'?1:2;
   for(const e of ordered)if(root(e.edge[0])!==root(e.edge[1])&&bridges+e.crossings<=bridgeLimit&&e.edge.every(n=>degree[n]!<4))add(e);
   if(chosen.size!==points.length-1||!bridges)return null;
@@ -203,9 +298,10 @@ function randomGeometry(seed:number,template:TopologyTemplate,reserveWeapon=fals
 
 function constrainedTopology(spec:TopologySpec):MapDefinition{
   const salt={radial:0x13579bdf,pass:0x2468ace0,poisson:0x31415926}[spec.template];let geometry:RandomGeometry|null=null;
-  for(let attempt=0;attempt<384&&!geometry;attempt++)geometry=randomGeometry((spec.seed+salt+Math.imul(attempt,0x9e3779b9))>>>0,spec.template,spec.version>=3);
+  if(spec.version===4)geometry=spacedGeometry(spec,(spec.seed+salt)>>>0);
+  else for(let attempt=0;attempt<384&&!geometry;attempt++)geometry=randomGeometry((spec.seed+salt+Math.imul(attempt,0x9e3779b9))>>>0,spec.template,spec.version>=3);
   // Certified layouts prevent an unlucky seed from blocking entry; no spacing or fairness rule is relaxed.
-  if(!geometry){
+  if(!geometry&&spec.version!==4){
     const backups=spec.template==='radial'?(spec.version>=3?[302,444,847,1043]:[62,99,156,302]):[4,8,27,31];
     geometry=randomGeometry(backups[spec.seed%backups.length]!,spec.template,spec.version>=3);
   }
@@ -223,5 +319,5 @@ function constrainedTopology(spec:TopologySpec):MapDefinition{
     const samples=sampleBezier(river);
     for(const [a,b]of roads)if(riverCrossings(points[a]!,points[b]!,samples).length)for(const slot of [a,b])if(!starters.includes(slot))camps.find(c=>c.id===ids[slot])!.type='fort';
   }
-  return {id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'四方随机落位，先取近城，再争产兵翻倍的中心重城。':spec.template==='pass'?'四方先取同岸近城，争夺连接两岸的唯一桥梁。':'四方随机落位，沿变化的路网扩张，争夺中立据点。',tutorial:false,camps,roads:roads.map(([a,b])=>[ids[a]!,ids[b]!] as const),river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+  return {id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'先占附近营地，再抢产兵翻倍的中心重城。':spec.template==='pass'?'先占本岸营地，再抢唯一的过江大桥。':'沿路抢占中立营地，把自己的城池连成一片。',tutorial:false,camps,roads:roads.map(([a,b])=>[ids[a]!,ids[b]!] as const),river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
 }

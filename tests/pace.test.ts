@@ -42,7 +42,7 @@ test('departure snapshots new speed; phase entry never reschedules existing troo
 });
 test('eight strategy cooldowns are not multiplied, and repeated terminal ticks neither produce nor dispatch',()=>{
   const b=quiet(fixture(),135000),p=factionOf(b,'P')!,c=b.camps[0]!;c.garrison=1;
-  assert.deepEqual(Object.values(TACTICS).map(t=>t.cooldown),[24000,30000,28000,26000,34000,24000,22000,30000]);
+  assert.deepEqual(Object.values(TACTICS).map(t=>t.cooldown),[24000,30000,32000,26000,34000,24000,24000,34000]);
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:1}).ok);assert.equal(p.orders!.readyAt.supply,159000);b.gameMs=158999;assert.equal(orderReady(b,p,'supply'),false);b.gameMs=159000;assert.equal(orderReady(b,p,'supply'),true);
   advanceBattle(b,180000);assert.equal(b.result!.reason,'deadline');assert.equal(b.result!.atMs,180000);const before=JSON.stringify(b);assert.deepEqual(advanceBattle(b,240000),[]);assert.equal(JSON.stringify(b),before);validateBattle(b);
 });

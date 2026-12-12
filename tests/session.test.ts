@@ -25,7 +25,7 @@ test('U17: a live weekly transition notifies once, expires inventory and retains
   assert.deepEqual(notifications,['新周已开始，旧锦囊到期，本局兵法保留']);assert.equal(s.weekNotice,true);assert.equal(s.page,'battle');
   assert.equal(s.match!.battle.gameMs,before.gameMs);assert.deepEqual(s.match!.battle.camps,before.camps);assert.deepEqual(s.match!.battle.factions.find(f=>f.id==='P')!.passives,before.factions.find(f=>f.id==='P')!.passives);
   assert.deepEqual(s.profile!.activeInventory,{mobilize:0,march:0,supply:0,feint:0});assert.deepEqual(s.profile!.passiveLevels,{farming:0,logistics:0,fortification:0});
-  assert.equal(s.profile!.rankPoints,72);assert.equal(s.profile!.weeklyHonors!.appliedMerit,12);assert.equal(s.profile!.highestRankPoints,90);assert.deepEqual(s.profile!.tutorialFirstWins,p.tutorialFirstWins);assert.deepEqual(s.profile!.unlockedCardIds,p.unlockedCardIds);
+  assert.equal(s.profile!.rankPoints,78);assert.equal(s.profile!.weeklyHonors!.appliedMerit,18);assert.equal(s.profile!.highestRankPoints,90);assert.deepEqual(s.profile!.tutorialFirstWins,p.tutorialFirstWins);assert.deepEqual(s.profile!.unlockedCardIds,p.unlockedCardIds);
   assert.equal(await s.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4'}),true);assert.equal(s.match!.battle.armies.length,1);s.tick(100);await idle(s);assert.equal(notifications.length,1);
   await s.pause('home');s.weekNotice=false;const saved=structuredClone(s.profile);await s.load();assert.equal(s.weekNotice,false);assert.equal(notifications.length,1);assert.deepEqual(s.profile,saved);
   const restored=new GameSession({storage,now:()=>monday,random:()=>.3,notify:m=>notifications.push(m),events:()=>{}});await restored.load();assert.equal(restored.weekNotice,false);assert.deepEqual(restored.profile,saved);assert.equal(notifications.length,1);
@@ -171,7 +171,7 @@ test('all teaching maps can run through session transactions, validation and res
     }
     assert.equal(s.error,'',`${id}: ${s.error}`);assert.equal(s.page,'result',id);assert.equal(s.profile!.latestResult!.result!.independentWinner,'P',`${id} must be winnable without hidden bonuses`);
     assert.ok(s.profile!.tutorialFirstWins.includes(id));assert.equal(s.profile!.rankPoints,0);assert.equal(s.profile!.qualifiedArenaWins,0);assert.equal(s.profile!.formalCompleted,0);assert.equal(s.profile!.choice,null);assert.ok(Object.values(s.profile!.activeInventory).every(n=>n===0));assert.ok(Object.values(s.profile!.passiveLevels).every(n=>n===0));
-    assert.deepEqual(s.profile!.unlockedCardIds,id==='L01'?['mobilize','supply','farming']:id==='L02'?['mobilize','supply','feint','farming','fortification']:[...CARD_IDS]);validateProfile(s.profile);await s.acknowledge();
+    assert.deepEqual(s.profile!.unlockedCardIds,id==='L01'?['mobilize','supply','farming','logistics','fortification']:id==='L02'?['mobilize','supply','feint','farming','logistics','fortification']:[...CARD_IDS]);validateProfile(s.profile);await s.acknowledge();
   }
   assert.equal(s.profile!.unlockedCardIds.length,7);assert.equal(s.profile!.rankPoints,0);
 });
@@ -258,5 +258,5 @@ test('W09: a terminal result accepted before Monday keeps its settlement week af
   for(const c of b.camps){if(c.owner==='P')c.garrison=50;else if(c.owner)c.garrison=0;if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}
   onNextWrite(()=>setTime(monday));s.tick(1);await idle(s);
   assert.equal(s.page,'result');assert.equal(s.profile!.latestResult!.settledAt,monday-100);assert.equal(s.profile!.latestResult!.settlementWeek,'2026-09-07');
-  assert.equal(s.profile!.rankPoints,33);assert.equal(s.profile!.weeklyHonors!.appliedMerit,3);assert.equal(s.profile!.qualifiedArenaWins,0);assert.equal(s.profile!.choice!.state,'expired');assert.equal(s.profile!.weekId,'2026-09-14');validateProfile(s.profile);
+  assert.equal(s.profile!.rankPoints,35);assert.equal(s.profile!.weeklyHonors!.appliedMerit,5);assert.equal(s.profile!.qualifiedArenaWins,0);assert.equal(s.profile!.choice!.state,'expired');assert.equal(s.profile!.weekId,'2026-09-14');validateProfile(s.profile);
 });

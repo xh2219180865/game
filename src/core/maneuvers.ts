@@ -1,7 +1,7 @@
 import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
 import { armyPosition, distance } from './geometry.ts';
 import { battleMap } from './maps.ts';
-import { CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
+import { AMBUSH, RECALL, ambushDuration, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
 
 export function roadId(a:string,b:string):string{return [a,b].sort().join('|');}
 export function roadEndpoints(b:Battle,id:string):readonly [string,string]|undefined{return battleMap(b).roads.find(([a,z])=>roadId(a,z)===id);}
@@ -21,7 +21,7 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
  const segments:MotionSegment[]=[],zones=(b.ambushes??[]).filter(z=>z.roadId===roadId(a.sourceId,a.targetId)&&z.faction!==a.faction&&z.untilMs>clock);
  const at=(v:number):Point=>({x:a.from.x+ux*v,y:a.from.y+uy*v});
  while(pos<finish-1e-9){
-   const active=zones.some(z=>z.untilMs>clock),slowed=active&&pos>=lo-1e-9&&pos<hi-1e-9,speed=a.speed*(slowed?.55:1);
+   const active=zones.some(z=>z.untilMs>clock),slowed=active&&pos>=lo-1e-9&&pos<hi-1e-9,speed=a.speed*(slowed?(100-AMBUSH.slowPercent)/100:1);
    const edge=active&&pos<lo-1e-9?lo:active&&pos<hi-1e-9?hi:finish;
    const expiry=zones.reduce((n,z)=>z.untilMs>clock?Math.min(n,z.untilMs):n,Infinity);
    const travel=Math.max(1,Math.ceil((edge-pos)*1000/speed-1e-9)),end=Math.min(clock+travel,expiry);
@@ -30,7 +30,7 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
  }
  if(!segments.length){segments.push({atMs:clock,untilMs:clock+1,from:{...start},to:at(finish)});clock++;}
  a.maneuver={homeId:a.maneuver?.homeId??a.sourceId,returning,segments};a.arrivalAtMs=clock;
- if(returning){a.volleyState=null;a.volleyCheckAtMs=null;a.volleySkipReason=null;delete a.relayTargetId;}
+ if(returning){delete a.charging;a.volleyState=null;a.volleyCheckAtMs=null;a.volleySkipReason=null;delete a.relayTargetId;}
  else if(a.volleyState==='pending'){
    const threshold=length-VOLLEY_RANGE;
    let due=clock;
@@ -42,19 +42,48 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
 export function recallArmy(b:Battle,a:Army):void{
  const p=armyPosition(a,b.gameMs),home=a.sourceId;a.sourceId=a.targetId;a.targetId=home;
  const from=a.from;a.from=a.to;a.to=from;
+ // Save the accelerated speed once. Ambush replans and reloads reuse it.
+ if(b.tuningVersion===1)a.speed=Math.min(RECALL.speedLimit,a.speed*RECALL.multiplier);
  a.maneuver={homeId:home,returning:true,segments:[]};planMovement(b,a,p,true);
 }
 export function placeAmbush(b:Battle,id:string,faction:FactionId):void{
  const zones=b.ambushes??(b.ambushes=[]);const old=zones.find(z=>z.roadId===id&&z.faction===faction);
- if(old)old.untilMs=Math.max(b.gameMs,old.untilMs)+8000;else zones.push({roadId:id,faction,untilMs:b.gameMs+8000});
+ if(old){
+   if(old.untilMs<=b.gameMs)delete old.triggered;
+   old.untilMs=Math.max(b.gameMs,old.untilMs)+ambushDuration(b);
+ }else zones.push({roadId:id,faction,untilMs:b.gameMs+ambushDuration(b)});
  for(const a of b.armies)if(a.faction!==faction&&roadId(a.sourceId,a.targetId)===id)planMovement(b,a,armyPosition(a,b.gameMs),!!a.maneuver?.returning);
+}
+/** Segment boundaries already include the exact time a column enters the slowed stretch. */
+export function ambushEntry(a:Army):number{
+ const legs=a.maneuver?.segments;
+ if(!legs)return Infinity;
+ const length=distance(a.from,a.to),r=ambushRadius(length);
+ for(const leg of legs){
+   const x=distance(a.from,leg.from);
+   if(x>=length/2-r-1e-9&&x<length/2+r-1e-9)return leg.atMs;
+ }
+ return Infinity;
+}
+export function nextAmbush(b:Battle):number{
+ let next=Infinity;
+ if(b.tuningVersion!==1)return next;
+ for(const z of b.ambushes??[]){
+   if(z.triggered||z.untilMs<=b.gameMs)continue;
+   for(const a of b.armies){
+     if(a.faction===z.faction||roadId(a.sourceId,a.targetId)!==z.roadId)continue;
+     const entry=ambushEntry(a);
+     if(entry>b.gameMs&&entry<z.untilMs)next=Math.min(next,entry);
+   }
+ }
+ return next;
 }
 /** Save validation stays in core with the movement rules; old snapshots may not carry these fields. */
 export function validManeuverState(b:Battle):boolean{
  if(b.maneuverVersion===undefined)return b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined)&&b.factions.every(f=>f.orders?.equipped===undefined);
  if(b.maneuverVersion!==1||b.ruleRevision!=='1.8'||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
  if(b.ambushes.length>battleMap(b).roads.length*b.factions.length)return false;
- const keys=new Set<string>();for(const z of b.ambushes){if(!z||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
+ const keys=new Set<string>();for(const z of b.ambushes){if(!z||z.triggered!==undefined&&(z.triggered!==true||b.tuningVersion!==1)||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
  for(const a of b.armies){const m=a.maneuver;if(!m)continue;
    if(!m||typeof m.returning!=='boolean'||!b.camps.some(c=>c.id===m.homeId)||m.homeId!==(m.returning?a.targetId:a.sourceId)||!Array.isArray(m.segments)||!m.segments.length||m.segments.length>20)return false;
    const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;

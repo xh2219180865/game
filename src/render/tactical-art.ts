@@ -1,4 +1,5 @@
 import type { Battle, BattleEvent, FactionId, Point, TroopType } from '../core/types.ts';
+import type { Rect } from './battle-presentation.ts';
 import { battleMap } from '../core/maps.ts';
 import { arrow, factionColor, marchingSoldier } from './art.ts';
 
@@ -6,53 +7,74 @@ export function tacticalDuration(type:BattleEvent['type']):number {
   return type==='capture'?800:type==='dispatch'?450:type==='tower-shot'||type==='volley'?300:type==='arrival'?550:600;
 }
 
+// Project the fixed icon onto the road. Only shorten the approach facing it.
+function roadInset(origin:Point,ux:number,uy:number,padding:number,arrow?:Rect):number{
+  if(!arrow)return padding;
+  const radius=arrow.w/2,dx=arrow.x+radius-origin.x,dy=arrow.y+radius-origin.y;
+  // The 28-unit approach includes an 8-unit shoulder and its offset shadow.
+  if(Math.abs(dx*uy-dy*ux)>radius+padding*10/28)return padding;
+  return Math.max(padding,dx*ux+dy*uy+radius+3);
+}
+
 /** Ground roads stop at the city footprint; their endpoints never cover counters. */
-export function roadSegment(from:Point,to:Point,padding:number):{from:Point;to:Point}|null {
+export function roadSegment(from:Point,to:Point,padding:number,fromArrow?:Rect,toArrow?:Rect):{from:Point;to:Point}|null {
   const length=Math.hypot(to.x-from.x,to.y-from.y);
   if(!Number.isFinite(length)||length<=padding*2)return null;
   const x=(to.x-from.x)/length,y=(to.y-from.y)/length;
-  return {from:{x:from.x+x*padding,y:from.y+y*padding},to:{x:to.x-x*padding,y:to.y-y*padding}};
+  const start=roadInset(from,x,y,padding,fromArrow),end=roadInset(to,-x,-y,padding,toArrow);
+  // Keep even the shortest playable link visible on a compact board.
+  const available=Math.max(0,length-2*padding-1);
+  const a=Math.min(start,padding+available),z=Math.min(end,2*padding+available-a);
+  return {from:{x:from.x+x*a,y:from.y+y*a},to:{x:to.x-x*z,y:to.y-y*z}};
 }
 
 /** Each side follows the real centreline; only the earth edge is irregular. */
 function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:number,seed:number,color:string):void{
   const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy),nx=-dy/length,ny=dx/length;
-  const steps=Math.max(5,Math.min(12,Math.ceil(length/14))),points:Point[]=[];
-  for(const side of [-1,1])for(let j=0;j<=steps;j++){
+  const steps=Math.max(5,Math.min(12,Math.ceil(length/14)));
+  ctx.fillStyle=color;ctx.beginPath();
+  for(let side=-1;side<=1;side+=2)for(let j=0;j<=steps;j++){
     const i=side<0?j:steps-j,t=i/steps;
     const edge=halfWidth*(.86+.08*Math.sin(i*.9+seed+side*2.4)+.06*Math.sin(i*2.2+seed*.7));
-    points.push({x:from.x+dx*t+nx*side*edge,y:from.y+dy*t+ny*side*edge});
+    const x=from.x+dx*t+nx*side*edge,y=from.y+dy*t+ny*side*edge;
+    if(side<0&&!j)ctx.moveTo(x,y);else ctx.lineTo(x,y);
   }
-  ctx.fillStyle=color;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();
+  ctx.closePath();ctx.fill();
 }
 
-export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
+export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1,badges?:ReadonlyMap<string,{arrow?:Rect}>):void {
   if(b.ruleRevision==='1.5'||!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
-  const palette=snow?['#59605428','#93988B48','#B7BBA982','#343D354C']:sand?['#69563D2B','#AA8E624D','#C1A98088','#493A264C']:['#594B362A','#A38B624B','#BBA68188','#352C204B'];
-  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  const palette=snow?['#373C3B65','#67655EC4','#C5BDABD4','#48454087']:sand?['#51301670','#80532BC7','#E5BE83D9','#805C3490']:['#35221170','#714A29C9','#D5B079D9','#724D2F91'];
+  ctx.save();ctx.setLineDash([]);ctx.lineCap='round';ctx.lineJoin='round';
   for(const [index,[a,z]] of battleMap(b).roads.entries()){
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
-    const segment=roadSegment(point(source),point(target),Math.max(16,28*scale));if(!segment)continue;
+    const segment=roadSegment(point(source),point(target),Math.max(16,28*scale),badges?.get(a)?.arrow,badges?.get(z)?.arrow);if(!segment)continue;
     const active=a===selectedId||z===selectedId,seed=index*1.71+b.mapId.charCodeAt(0);
     const {from,to}=segment,dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy),ux=dx/length,uy=dy/length;
-    // Translucent shoulders expose the actual terrain instead of outlining an opaque ribbon.
+    // Feathered verge, packed earth and a worn centre, with a brighter surface on legal exits.
+    ctx.save();ctx.translate(1.1*scale,1.5*scale);
     roadRibbon(ctx,from,to,8*scale,seed,palette[0]!);
-    roadRibbon(ctx,from,to,6.2*scale,seed,palette[1]!);
-    roadRibbon(ctx,from,to,4.2*scale,seed,palette[2]!);
-    ctx.strokeStyle=palette[3]!;ctx.lineWidth=.7*scale;ctx.beginPath();
-    const marks=Math.max(2,Math.min(10,Math.floor(length/(15*scale))));
+    ctx.restore();
+    roadRibbon(ctx,from,to,6.9*scale,seed,palette[1]!);
+    roadRibbon(ctx,from,to,5.3*scale,seed,active?'#FFDB91EF':palette[2]!);
+    // Catch the sun on the uphill shoulder, regardless of the road's stored direction.
+    const edge=(ux*1.5-uy*1.1>0?-1:1)*4.85*scale;
+    ctx.strokeStyle=snow?'#FFFAEAB5':'#FFE1A396';ctx.lineWidth=1.05*scale;ctx.beginPath();
+    ctx.moveTo(from.x-uy*edge,from.y+ux*edge);ctx.lineTo(to.x-uy*edge,to.y+ux*edge);ctx.stroke();
+    ctx.strokeStyle=palette[3]!;ctx.lineWidth=1.1*scale;ctx.beginPath();
+    const marks=Math.max(2,Math.min(16,Math.floor(length/(12*scale))));
     for(let i=0;i<marks;i++)for(const side of [-1,1]){
       // Offset and length vary independently, so neither rut reads as a continuous rail.
-      const t=(i+.5+side*.12)/marks,step=length*t,offset=side*(1.8+.5*Math.sin(i*1.8+seed+side))*scale;
+      const t=(i+.5+side*.12)/marks,step=length*t,offset=side*(2.25+.45*Math.sin(i*1.8+seed+side))*scale;
       const run=Math.min((4+4*(.5+.5*Math.sin(seed+i*2.1+side)))*scale,length-step);
       const x=from.x+ux*step-uy*offset,y=from.y+uy*step+ux*offset;
       ctx.moveTo(x,y);ctx.lineTo(x+ux*run,y+uy*run);
     }
     ctx.stroke();
     // Sparse worn patches break the centre's flat fill; all marks stay within the road shoulder.
-    ctx.fillStyle=snow?'#343D3522':'#30271925';ctx.beginPath();
+    ctx.fillStyle=snow?'#F4F2DE88':'#FFE1A96B';ctx.beginPath();
     for(let i=0;i<Math.min(4,marks);i++){
       const t=(i+.65)/(Math.min(4,marks)+.4),step=length*t,offset=Math.sin(seed+i*2.3)*2*scale;
       const x=from.x+ux*step-uy*offset,y=from.y+uy*step+ux*offset,run=Math.min(6*scale,length-step);
@@ -61,13 +83,11 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
     }
     ctx.fill();
     if(active){
-      // A temporary bronze guide marks legal exits; the physical road stays on its real centreline.
-      ctx.strokeStyle='#6D6654';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
-      ctx.strokeStyle='#E8D4A680';ctx.lineWidth=1;ctx.stroke();
       const start=a===selectedId?from:to,end=a===selectedId?to:from;
       const mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
-      arrow(ctx,{x:mid.x-(end.x-start.x)/length*5,y:mid.y-(end.y-start.y)/length*5},{x:mid.x+(end.x-start.x)/length*5,y:mid.y+(end.y-start.y)/length*5},'#F0EBD8',1.6);
-      ctx.fillStyle='#6D6654';ctx.beginPath();ctx.arc(end.x,end.y,2.5,0,Math.PI*2);ctx.fill();
+      const vx=(end.x-start.x)/length,vy=(end.y-start.y)/length;
+      arrow(ctx,{x:mid.x-vx*6,y:mid.y-vy*6},{x:mid.x+vx*6,y:mid.y+vy*6},'#604021',2.4);
+      ctx.fillStyle='#604021';ctx.beginPath();ctx.arc(end.x,end.y,2.5,0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();
@@ -107,23 +127,37 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
   for(let i=0;i<(hastened?2:1);i++){const x=8+i*6;ctx.moveTo(x,-4);ctx.lineTo(x+5,0);ctx.lineTo(x,4);}ctx.stroke();
   ctx.strokeStyle=factionColor(faction);ctx.lineWidth=1.5;ctx.stroke();}
   if(!reduced&&!crowded){
-    if(hastened){ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;for(let i=0;i<3;i++){const t=((clock/430+i/3)%1+1)%1;ctx.globalAlpha*=.65;ctx.beginPath();ctx.moveTo(-10-t*18,(i-1)*5);ctx.lineTo(-29-t*23,(i-1)*5);ctx.stroke();}ctx.restore();}
-    ctx.fillStyle='#C6AF84';
+    if(hastened){
+      ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;const base=ctx.globalAlpha;
+      for(let i=0;i<3;i++){
+        const t=((clock/370+i/3)%1+1)%1;
+        ctx.globalAlpha=base*Math.sin(t*Math.PI);ctx.beginPath();
+        ctx.moveTo(-7-t*18,(i-1)*11);ctx.lineTo(-21-t*27,(i-1)*13);ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.fillStyle='#F5D9A3';
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
-      const t=((clock/(hastened?380:650)+i/3)%1+1)%1;ctx.globalAlpha=opacity*(hastened?.54:.42)*(1-t);ctx.beginPath();ctx.ellipse(-14-t*(hastened?30:18),(i%2?1:-1)*(3+t*3),2+t*(hastened?7:4),1.2+t*2,0,0,Math.PI*2);ctx.fill();
+      const t=((clock/(hastened?380:650)+i/3)%1+1)%1;ctx.globalAlpha=opacity*(hastened?.54:.42)*(1-t);ctx.beginPath();ctx.ellipse(-14-t*(hastened?30:18),(i%2?1:-1)*(3+t*3),1.2+t*1.8,1+t*.8,0,0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();
 }
 
-/** A short timber assembly surrounds the committed new building; it never substitutes for its tier. */
+/** A single ground wave, with a fixed outline in reduced motion. */
 export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,scale:number,age:number,reduced:boolean):void {
-  if(![age,scale,p.x,p.y].every(Number.isFinite)||age<0||age>=500||scale<=0||tier<2)return;
-  ctx.save();ctx.globalAlpha*=reduced?.10:.16*Math.sin(Math.PI*age/500);
-  const radius=(tier===3?34:29)*scale;
-  ctx.fillStyle='#C5A36B';ctx.beginPath();ctx.ellipse(p.x,p.y+10,radius,radius*.42,0,0,Math.PI*2);ctx.fill();
-  ctx.strokeStyle='#BDA577';ctx.lineWidth=1;ctx.stroke();ctx.restore();
+  if(![age,scale,p.x,p.y].every(Number.isFinite)||age<0||age>=500||scale<=0||(tier!==2&&tier!==3))return;
+  const t=age/500,progress=reduced?.55:1-(1-t)**2;
+  const radius=(25+(tier===3?24:18)*progress)*scale;
+  ctx.save();ctx.setLineDash([]);
+  ctx.beginPath();ctx.ellipse(p.x,p.y,radius,radius*.43,0,0,Math.PI*2);
+  const alpha=ctx.globalAlpha;
+  ctx.globalAlpha=alpha*(reduced?.10:.16*(1-t));ctx.fillStyle='#C5A36B';ctx.fill();
+  ctx.globalAlpha=alpha*(reduced?.8:1-t*t);
+  ctx.strokeStyle='#A26523';ctx.lineWidth=reduced?2:4-2*t;ctx.stroke();
+  ctx.strokeStyle=tier===3?'#FFF0A1':'#FFD47A';ctx.lineWidth=reduced?1:2.5-1.5*t;ctx.stroke();
+  ctx.restore();
 }
 
 export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {
@@ -176,8 +210,11 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
       if(!reduced&&!crowded&&contact){
         ctx.save();ctx.globalAlpha*=.55;ctx.fillStyle='#FFF1BF';ctx.beginPath();
         for(let i=0;i<12;i++){const a=i*Math.PI/6,r=i%2?6:19;const x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();ctx.fill();ctx.restore();
-        ctx.strokeStyle='#DFAB4E';ctx.lineWidth=2;
-        for(const [sx,sy]of [[-1,-1],[1,-1],[1,1]] as const){const r=7+phase*7;ctx.beginPath();ctx.moveTo(sx*r,sy*r*.8);ctx.lineTo(sx*(r+4),sy*(r+4)*.8);ctx.stroke();}
+        // Real assaults have a single burst in BattleParticles at the contact point.
+        if(!assault){
+          ctx.strokeStyle='#DFAB4E';ctx.lineWidth=2;
+          for(const [sx,sy]of [[-1,-1],[1,-1],[1,1]] as const){const r=7+phase*7;ctx.beginPath();ctx.moveTo(sx*r,sy*r*.8);ctx.lineTo(sx*(r+4),sy*(r+4)*.8);ctx.stroke();}
+        }
       }
     }
     if(kind==='arrival'&&age>=120&&!reduced&&!crowded){const settle=(age-120)/430;ctx.fillStyle='#C2AA7B';ctx.globalAlpha*=.48*(1-settle);for(let i=0;i<2;i++){ctx.beginPath();ctx.arc(-7-settle*10,(-1+i*2)*(5+settle*6),2+settle*4,0,Math.PI*2);ctx.fill();}}

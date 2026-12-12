@@ -1,15 +1,15 @@
-import {ENGAGEMENT_V1} from './config.ts';
+import {AMBUSH, BARRAGE, ENGAGEMENT_V1, FEINT, MARCH, MOBILIZE, RAMPART, RECALL, SUPPLY_CAP, mobilizeCapacity} from './config.ts';
 import type { ActiveCardId, Battle, Faction } from './types.ts';
 
 export const TACTICS: Record<ActiveCardId, { cooldown: number; role: string; description: string }> = {
-  recall:{cooldown:24000,role:'调度止损',description:'己方在途部队沿原路返回出发城，保持原移速；出发城已失守或正在返程时不可用。'},
-  ambush:{cooldown:30000,role:'路权控制',description:'道路中段布置伏兵 8 秒，敌军减速 45%，己军不受影响；重复布置延长 8 秒，不叠加减速。'},
-  barrage: { cooldown: 28000, role:'箭雨破阵', description:'邻城接应，穿透削减敌城最多 6 兵，38 范围内最近三队各 3 兵，合计最多 15 兵；无视百分比减伤。' },
-  rampart: { cooldown: 26000, role:'坚壁守城', description:'己城减伤 40%，持续 6 秒；与固有防御乘算，总减伤最多 50%。火袭下已建木障减伤降至 25%。' },
-  mobilize: { cooldown: 34000, role:'蓄兵强攻', description:'己城持续 6 秒每秒额外征兵 4，最多 24 兵；可达容量的 120%，停产时暂停征兵。' },
-  supply: { cooldown: 24000, role:'临阵救援', description:'己城立即补充最多 10 兵，不超过容量；适合救城或补足出征兵力。' },
-  march: { cooldown: 22000, role:'抢先抵达', description:'下次出征速度最高提升 60%，本队临时上限 64；可抢城或抢先救援。' },
-  feint: { cooldown: 30000, role:'压制破阵', description:'敌城停产并压制能力 6 秒，阻止新建坚壁；已建坚壁减伤降至 25%。' },
+  recall:{cooldown:24000,role:'回师守城',description:`己军按出发速度的 ${RECALL.multiplier} 倍原路返回，移速上限 ${RECALL.speedLimit}，仍受伏兵影响。出发城必须仍由我方占领。每队可折返一次，折返取消突击、待发齐射和续派。`},
+  ambush:{cooldown:30000,role:'据道设伏',description:`在道路中段设伏 ${AMBUSH.durationMs/1000} 秒，重复设伏只延时。首队敌军损失 ${AMBUSH.burstPercent}% 兵力，最多 ${AMBUSH.maximum} 兵。经过的敌军减速 ${AMBUSH.slowPercent}%，己军不受影响。`},
+  barrage:{cooldown:32000,role:'箭雨破阵',description:`相邻己城向敌城齐射，无视城防。守军损失 ${BARRAGE.percent}%（${BARRAGE.minimum} 至 ${BARRAGE.maximum} 兵）。守军不足时全部消灭。半径 ${BARRAGE.radius} 内最近的 ${BARRAGE.armies} 队敌军各损失最多 ${BARRAGE.perArmy} 兵。`},
+  rampart:{cooldown:26000,role:'铁壁护城',description:`铁壁保护己城 ${RAMPART.durationMs/1000} 秒，驻军减伤 ${RAMPART.reduction}%。叠加其他防护后，最多减伤 ${RAMPART.maximum}%。受到火攻时，铁壁减伤降至 ${RAMPART.suppressed}%。无法抵挡万箭齐发。`},
+  mobilize:{cooldown:34000,role:'鸣鼓聚兵',description:`连续征兵 ${MOBILIZE.durationMs/1000} 秒，每秒增加 ${MOBILIZE.perSecond} 兵。最多增加 ${MOBILIZE.budget} 兵，停产时暂停征兵，倒计时继续。驻军可达容量的 ${mobilizeCapacity(100)}%。`},
+  supply:{cooldown:24000,role:'临阵救援',description:`选一座己城，立即补充最多 ${SUPPLY_CAP['1.8']} 兵。空位不足时，只补到满营。`},
+  march:{cooldown:24000,role:'抢先抵达',description:`下一队行军速度最高提升至 ${MARCH.multiplier} 倍。急行期间，移速上限为 ${MARCH.speedLimit}。突击敌城时，按抵达净兵力的 ${MARCH.chargePercent}% 追加伤害。最多追加 ${MARCH.maximum} 点，与战鼓合计不超过 ${MARCH.combinedPercent}%。`},
+  feint:{cooldown:34000,role:'压制城防',description:`敌城停产 ${FEINT.durationMs/1000} 秒，守军每秒损失 ${FEINT.burnPerSecond} 兵。城防暂时失效，无法施放铁壁。已有铁壁的减伤降至 ${RAMPART.suppressed}%。`},
 };
 export const ALL_ACTIVE_IDS: ActiveCardId[] = ['mobilize','march','supply','feint','barrage','rampart'];
 export const SELECTABLE_ACTIVE_IDS:ActiveCardId[]=[...ALL_ACTIVE_IDS,'recall','ambush'];
@@ -44,6 +44,8 @@ export function rewardCapture(b:Battle,f:Faction):number{
   return largest;
 }
 
-export function tacticCooldown(b:Pick<Battle,'ruleRevision'>,id:ActiveCardId):number {
+const legacyCooldown={feint:30000,barrage:28000,march:22000} as const;
+export function tacticCooldown(b:Pick<Battle,'ruleRevision'|'tuningVersion'>,id:ActiveCardId):number {
+  if(!b.tuningVersion&&(id==='march'||id==='feint'||id==='barrage'))return legacyCooldown[id];
   return b.ruleRevision==='1.7'&&id==='mobilize'?36000:b.ruleRevision==='1.7'&&id==='supply'?28000:TACTICS[id].cooldown;
 }

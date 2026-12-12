@@ -8,7 +8,7 @@ function harness(){
   const start=source.indexOf('const controls='),end=source.indexOf('let last=',start);assert.ok(start>=0&&end>start);
   const code=transformSync(source.slice(start,end),{loader:'ts',target:'es2022'}).code;
   const outside={};
-  type Button={textContent:string;dataset:{action?:string};onclick:null|(()=>void);focus:()=>void};
+  type Button={textContent:string;dataset:{action?:string};attributes:Record<string,string>;setAttribute:(key:string,value:string)=>void;onclick:null|(()=>void);focus:()=>void};
   const controls={
     children:[] as Button[],
     contains(node:unknown){return this.children.includes(node as Button);},
@@ -17,9 +17,9 @@ function harness(){
   const document={
     activeElement:outside as unknown,
     querySelector:()=>controls,
-    createElement(){const button:Button={textContent:'',dataset:{},onclick:null,focus(){document.activeElement=button;}};return button;},
+    createElement(){const button:Button={textContent:'',dataset:{},attributes:{},setAttribute(k,v){button.attributes[k]=v;},onclick:null,focus(){document.activeElement=button;}};return button;},
   };
-  const view={regions:[] as {id:string;label:string;run:()=>void}[],modal:null as object|null};
+  const view={regions:[] as {id:string;label:string;toggle?:{name:string;enabled:boolean};run:()=>void}[],modal:null as object|null};
   const audio={unlock(){},click(){}};
   const sync=new Function('document','view','audio','session',code+'\nreturn accessibleControls;')(document,view,audio,{profile:{settings:{sound:false}}}) as ()=>void;
   const set=(...ids:string[])=>{view.regions=ids.map(id=>({id,label:id,run(){}}));sync();};
@@ -29,8 +29,20 @@ function harness(){
 }
 
 test('U04 U18: changing a focused card label retains keyboard focus on the same action',()=>{
-  const h=harness();h.set('pause','card-supply');h.button('card-supply').focus();h.view.regions[1]!.label='乡勇 × 1';h.sync();
-  assert.equal(h.focused(),'card-supply');assert.equal(h.button('card-supply').textContent,'乡勇 × 1');
+  const h=harness();h.set('pause','card-supply');h.button('card-supply').focus();h.view.regions[1]!.label='驰援 × 1';h.sync();
+  assert.equal(h.focused(),'card-supply');assert.equal(h.button('card-supply').textContent,'驰援 × 1');
+});
+test('a sound switch keeps its name and focus while the state and preview availability change',()=>{
+  const h=harness();
+  for(const enabled of [true,false]){
+    h.view.regions=[{id:'setting-sound',label:enabled?'声音：已开启':'声音：已关闭',toggle:{name:'声音',enabled},run(){}}];
+    if(enabled)h.view.regions.push({id:'test-sound',label:'试听',run(){}});
+    h.sync();
+    const sound=h.button('setting-sound');
+    assert.deepEqual(sound.attributes,{role:'switch','aria-label':'声音','aria-checked':String(enabled)});
+    if(enabled){sound.focus();assert.deepEqual(h.button('test-sound').attributes,{});}
+    assert.equal(h.focused(),'setting-sound');
+  }
 });
 test('U04 U18: a keyboard-opened confirmation focuses cancel and closing restores the invoking control',()=>{
   const h=harness();h.set('back','reset');h.button('reset').focus();h.view.modal={};h.set('modal-cancel','modal-confirm');assert.equal(h.focused(),'modal-cancel');

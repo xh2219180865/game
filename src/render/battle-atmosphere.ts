@@ -3,54 +3,75 @@ import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
 import { decisiveStart, isDecisive } from '../core/pace.ts';
 
-const CAPACITY=128;
-type Particle={x:number;y:number;vx:number;vy:number;start:number;life:number;radius:number;smoke:boolean;color:string;stone:boolean};
+import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
+
+const CAPACITY=VFX_LIMITS.impacts;
+type ParticleKind='smoke'|'stone'|'spark'|'dot'|'ember';
+type Particle={x:number;y:number;vx:number;vy:number;start:number;life:number;radius:number;color:string;kind:ParticleKind};
 /** Fixed storage, numeric snapshots only. No gameplay RNG, per-frame particle allocations or catch-up bursts. */
 export class BattleParticles {
-  private readonly pool:Particle[]=Array.from({length:CAPACITY},()=>({x:0,y:0,vx:0,vy:0,start:0,life:0,radius:0,smoke:false,color:'#e3ac62',stone:false}));
+  private readonly pool:Particle[]=Array.from({length:CAPACITY},()=>({x:0,y:0,vx:0,vy:0,start:0,life:0,radius:0,color:'#e3ac62',kind:'dot' as const}));
   private cursor=0;private seen=0;
   reset():void{for(const p of this.pool)p.life=0;this.cursor=0;this.seen=0;}
   get capacity():number{return CAPACITY;}
   active(at:number):number{let n=0;for(const p of this.pool)if(p.life&&at>=p.start&&at<p.start+p.life)n++;return n;}
-  private burst(x:number,y:number,at:number,count:number,seed:number,smoke=false,color='#e3ac62',stone=false):void{
+  private burst(x:number,y:number,at:number,count:number,seed:number,color:string,kind:ParticleKind='dot'):void{
+    const smoke=kind==='smoke',spark=kind==='spark';
     for(let i=0;i<count;i++){
       const p=this.pool[this.cursor]!;this.cursor=(this.cursor+1)%CAPACITY;
-      const angle=(seed%37)*.31+i*2.39996,speed=10+(i*7+seed)%24;
-      p.x=x;p.y=y;p.start=at;p.life=smoke?1100:650+(i%3)*100;p.radius=smoke?3: .8+(i%3)*.4;p.smoke=smoke;p.color=color;p.stone=stone;
-      p.vx=Math.cos(angle)*speed;p.vy=smoke?-14-i*2:Math.sin(angle)*speed*.45-20;
+      const angle=(seed%37)*.31+i*2.39996,speed=(spark?18:10)+(i*7+seed)%24;
+      p.x=x;p.y=y;p.start=at;p.life=smoke?1100:650+(i%3)*100;p.radius=smoke?3: .8+(i%3)*.4;p.kind=kind;p.color=color;
+      p.vx=Math.cos(angle)*speed;p.vy=smoke?-14-i*2:spark?Math.sin(angle)*speed-5:Math.sin(angle)*speed*.45-20;
+      if(kind==='ember'){p.vx*=1.45;p.vy=-24-(i%4)*9;p.life=450+(i%3)*95;}
+      if(kind==='stone'){p.vx*=1.4;p.vy-=12;p.life=430+(i%3)*80;}
     }
   }
   consume(b:Readonly<Battle>,events:readonly Readonly<BattleEvent>[],reduced:boolean):void{
     for(const e of events){
-      if(e.id<=this.seen)continue;this.seen=e.id;
-      if(reduced||e.atMs>b.gameMs||b.gameMs-e.atMs>1000)continue;
+      if(!Number.isFinite(e.atMs)||e.atMs<0||e.atMs>b.gameMs||e.id<=this.seen)continue;
+      this.seen=e.id;if(reduced||b.gameMs-e.atMs>1000)continue;
       const camp=b.camps.find(c=>c.id===e.targetId),p=e.type==='volley'?camp:e.position??camp;if(!p)continue;
-      if(e.type==='capture')this.burst(p.x,p.y,e.atMs,12,e.id,false,factionColor(e.faction??null));
-      else if(e.type==='arrival'&&e.reason==='enemy')this.burst(p.x,p.y,e.atMs,6,e.id);
+      if(e.type==='arrival'&&e.reason==='enemy'){
+        const from=b.camps.find(c=>c.id===e.sourceId);
+        const angle=from?Math.atan2(from.y-p.y,from.x-p.x):0;
+        this.burst(p.x+Math.cos(angle)*39,p.y+Math.sin(angle)*39,e.atMs,6,e.id,'#FFD574','spark');
+      }else if((e.type==='army-loss'||e.type==='garrison-loss')&&e.reason==='barrage'&&(e.amount??0)>0){
+        this.burst(p.x,p.y-7,e.atMs+BARRAGE_FLIGHT_MS,5,e.id,'#FFCD58','spark');
+      }else if(e.type==='capture')this.burst(p.x,p.y,e.atMs,12,e.id,factionColor(e.faction??null));
       else if(e.type==='volley'||e.type==='tower-shot'){
-        this.burst(p.x,p.y,e.atMs+(e.type==='volley'?240:e.ability==='stone'?425:380),e.ability==='fire'?12:6,e.id,false,e.ability==='stone'?'#b4a48a':'#efad57',e.ability==='stone');
-        if(e.ability==='fire')this.burst(p.x,p.y-8,e.atMs,3,e.id,true,'#473b32');
+        if(e.splash)continue;
+        if(e.ability==='fire'){
+          this.burst(p.x,p.y-5,e.atMs,2,e.id,'#473b32','smoke');
+          this.burst(p.x,p.y,e.atMs,9,e.id,'#FF8B36','ember');
+        }else if(e.ability==='stone')this.burst(p.x,p.y,e.atMs+CITY_FLIGHT_MS.stone,7,e.id,'#D6BD94','stone');
+        else if(e.ability==='tower')this.burst(p.x,p.y,e.atMs+CITY_FLIGHT_MS.tower,5,e.id,'#FFDA78','spark');
+        else this.burst(p.x,p.y,e.atMs+(e.type==='volley'?CITY_FLIGHT_MS.volley:380),6,e.id,'#efad57');
       }
     }
   }
   draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,ox:number,oy:number,k:number,reduced:boolean):void{
     if(reduced){for(const p of this.pool)p.life=0;return;}
-    // Persistent fire is evaluated from game time, independent of frames visited.
-    c.save();const base=c.globalAlpha;let emitters=0;
-    for(const camp of b.camps)if(camp.feintUntil>b.gameMs&&emitters++<8){
-      for(let i=0;i<5;i++){
-        const phase=((b.gameMs+emitters*71+i*173)%1100)/1100,smoke=i>=3;
-        c.globalAlpha=base*(1-phase)*(smoke?.18:.75);c.fillStyle=smoke?'#473b32':'#efa74e';
-        c.beginPath();c.arc(ox+(camp.x+(i-2)*4+Math.sin(phase*6+i)*3)*k,oy+(camp.y-8-phase*(smoke?32:24))*k,(smoke?2+phase*4:1.1)*k,0,Math.PI*2);c.fill();
-      }
-    }c.restore();
     c.save();const opacity=c.globalAlpha;
     for(const p of this.pool){
       if(!p.life)continue;const age=b.gameMs-p.start;if(age<0)continue;if(age>=p.life){p.life=0;continue;}
       const t=age/1000,fade=1-age/p.life;
-      c.globalAlpha=opacity*fade*(p.smoke?.22:.75);c.fillStyle=p.color;
-      if(p.stone){c.fillRect(ox+(p.x+p.vx*t)*k,oy+(p.y+p.vy*t+25*t*t)*k,2.5*k,2*k);continue;}
-      c.beginPath();c.arc(ox+(p.x+p.vx*t)*k,oy+(p.y+p.vy*t+(p.smoke?0:10*t*t))*k,p.radius*(p.smoke?1+t*2:1)*Math.max(.6,k),0,Math.PI*2);c.fill();
+      if(p.kind==='spark'){
+        const u=age/p.life,x=ox+(p.x+p.vx*t*1.6)*k,y=oy+(p.y+p.vy*t*1.8+29*t*t)*k;
+        c.globalAlpha=opacity*fade*fade;c.strokeStyle=p.color;c.lineWidth=2.6-u*1.5;c.lineCap='round';
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.25*k,y+p.vy*.25*k);c.stroke();continue;
+      }
+      c.globalAlpha=opacity*fade*(p.kind==='smoke'?.22:.75);c.fillStyle=p.color;
+      if(p.kind==='stone'){
+        const x=ox+(p.x+p.vx*t)*k,y=oy+(p.y+p.vy*t+78*t*t)*k;
+        c.fillStyle='#483529';c.fillRect(x,y,3.6*k,3*k);c.fillStyle=p.color;c.fillRect(x,y,2.8*k,1.6*k);continue;
+      }
+      if(p.kind==='ember'){
+        const x=ox+(p.x+p.vx*t)*k,y=oy+(p.y+p.vy*t)*k;
+        c.lineCap='round';c.strokeStyle=p.color;c.lineWidth=4*fade*k;
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.05*k,y-8*fade*k);c.stroke();
+        c.strokeStyle='#FFE47E';c.lineWidth=1.5*fade*k;c.stroke();continue;
+      }
+      c.beginPath();c.arc(ox+(p.x+p.vx*t)*k,oy+(p.y+p.vy*t+(p.kind==='smoke'?0:10*t*t))*k,p.radius*(p.kind==='smoke'?1+t*2:1)*Math.max(.6,k),0,Math.PI*2);c.fill();
     }c.restore();
   }
 }
@@ -74,14 +95,21 @@ export class DecisiveAtmosphere {
   }
 }
 
-/** At most 24 diagonal ripples, positioned along the existing river centreline. */
-export function drawRiverFlow(c:CanvasRenderingContext2D,points:readonly Point[],width:number,clock:number,reduced:boolean):void{
-  if(reduced||points.length<2||!Number.isFinite(clock)||width<=0)return;
-  c.save();c.strokeStyle='#d0e6dd';c.globalAlpha*=.22;c.lineWidth=1;
-  const count=Math.min(24,points.length-1);
-  for(let i=0;i<count;i++){
-    const index=Math.floor(i*(points.length-1)/count),a=points[index]!,b=points[index+1]!,t=((clock/1700+i*.31)%1+1)%1;
-    const x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,r=Math.min(3,width*.2);
-    c.beginPath();c.moveTo(x-r,y+r*.5);c.lineTo(x+r,y-r*.5);c.stroke();
-  }c.restore();
+/** Count the glints against the same field budget as marching trails. */
+export function drawRiverFlow(c:CanvasRenderingContext2D,points:readonly Point[],width:number,clock:number,reduced:boolean,slots:number=VFX_LIMITS.field):number{
+  if(reduced||points.length<2||!Number.isFinite(clock+width+slots)||width<=0||slots<1)return 0;
+  c.save();c.strokeStyle='#E0FFF6';c.lineWidth=1.1;c.lineCap='round';
+  const count=Math.min(8,points.length-1),opacity=c.globalAlpha;
+  let used=0;
+  for(let i=0;i<count&&used<Math.floor(slots);i++){
+    const index=Math.floor((i+.5)*(points.length-1)/count),a=points[index]!,b=points[index+1]!;
+    const t=(Math.max(0,clock)/2400+i*.618)%1,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+    if(!len||!Number.isFinite(len))continue;
+    const u=dx/len,v=dy/len,offset=width*.15*Math.sin(i*9+t*2);
+    const x=a.x+dx*t-v*offset,y=a.y+dy*t+u*offset,r=Math.min(5,width*.34);
+    c.globalAlpha=opacity*.54*Math.sin(t*Math.PI);
+    c.beginPath();c.moveTo(x-u*r,y-v*r);c.quadraticCurveTo(x-v*r*.42,y+u*r*.42,x+u*r,y+v*r);c.stroke();
+    used++;
+  }
+  c.restore();return used;
 }

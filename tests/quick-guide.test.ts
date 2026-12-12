@@ -5,7 +5,7 @@ import {GameView,type Region} from '../src/render/game.ts';
 import {GameSession} from '../src/app/session.ts';
 import {applyBattleAction,createBattle} from '../src/core/battle.ts';
 import {UPGRADE} from '../src/core/config.ts';
-import {PLAQUE} from '../src/render/plaque-material.ts';
+import {CAMP_COUNT_FONT} from '../src/render/art.ts';
 
 const NOW=Date.parse('2026-09-13T12:00:00+08:00'),SIZES=[[320,568],[375,812],[430,932],[280,454]] as const;
 async function idle(s:GameSession){for(let i=0;i<60&&s.busy;i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(s.busy,0);}
@@ -40,7 +40,7 @@ async function harness(width:number,height:number,origin:'home'|'pause'='home',r
 test('manual chapter change fades only the new illustration and instructions for 120 ms with stable controls',async()=>{
   for(const reduced of [false,true]){
     const h=await harness(375,812,'pause',reduced);h.draw(50000);const before=h.snapshot(),alpha:number[]=[],titles:number[]=[];
-    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='行军须知')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
+    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='玩法说明')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
     const rects=()=>h.v.regions.map(({run,...r})=>r);
     h.tap(h.find('about-chapter-2'));h.draw(50000);const controls=rects();h.draw(50060);h.draw(50120);
     assert.deepEqual(alpha,reduced?[1,1,1]:[.55,.775,1]);assert.deepEqual(titles,[1,1,1]);assert.deepEqual(rects(),controls);assert.deepEqual(h.snapshot(),before);
@@ -50,8 +50,14 @@ test('manual chapter change fades only the new illustration and instructions for
 
 test('upgrade illustrations pair each required garrison with its real post-upgrade remainder',async()=>{
   const h=await harness(375,812),before=h.snapshot(),counts:string[]=[],levels:string[]=[];
-  const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(h.ctx.font.startsWith('700 ')&&h.ctx.font.endsWith('14px '+PLAQUE.serif))counts.push(label);if(['一级','二级','三级'].includes(label))levels.push(label);original.call(h.ctx,label,x,y);};
+  const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(h.ctx.font===CAMP_COUNT_FONT)counts.push(label);if(['一级','二级','三级'].includes(label))levels.push(label);original.call(h.ctx,label,x,y);};
   h.tap(h.find('about-chapter-1'));h.draw(100000);
+  assert.ok(h.labels.some(l=>l.text.includes('轻点军徽右上角的金箭头升级')));
+  assert.equal(h.labels.filter(l=>l.text==='↑').length,2,'when art is unavailable only the two eligible examples show the arrow');
+  assert.ok(h.labels.some(l=>l.text.includes('军徽顶部亮起 1～3 格表示等级')));
+  assert.ok(h.labels.some(l=>l.text.includes('三格全亮即满级')));
+  const cells=(h.calls as unknown[][]).filter(c=>c[0]==='fillRect'&&c[3]===4&&c[4]===4&&c[2]===-22);
+  assert.equal(cells.length,12,'all four examples use the three slots from battle');
   const expected:string[]=[];
   for(const tier of [1,2] as const){
     const b=createBattle('L01',{id:'manual-upgrade-check',firstDragCompleted:true}),c=b.camps.find(c=>c.owner==='P')!;c.tier=tier;c.garrison=UPGRADE[tier].threshold;expected.push(String(c.garrison));
@@ -65,7 +71,7 @@ for(const [width,height]of SIZES){
     const h=await harness(width,height),before=h.snapshot();
     const fixed=['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);assert.ok(w>=44&&rh>=44);assert.ok(y>=48&&y+rh<=height-12);return {id,x,y,w,h:rh};});
     assert.ok(!h.v.regions.some(r=>r.id.startsWith('about-section-')));
-    let text='';for(const chapter of [0,1,2]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','锦囊','兼行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
+    let text='';for(const chapter of [0,1,2]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','驰援','急行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
     assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-chapter-0','about-chapter-1','about-chapter-2','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
     assert.deepEqual(['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);return {id,x,y,w,h:rh};}),fixed);
     h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'about');assert.deepEqual(h.snapshot(),before);
@@ -86,7 +92,7 @@ for(const origin of ['home','pause'] as const)test(`quick guide from ${origin}: 
   h.tap(h.find('about-guide'));h.draw();stale.run();
   h.tap(h.find('about-rules'));h.draw();assert.match(h.find('about-section-0').label,/\+$/,'the stale callback cannot invalidate the current tab controls or reopen a section');
   h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'settings');assert.equal(h.s.returnPage,origin);stale.run();assert.equal(h.s.page,'settings');
-  h.tap(h.find('settings-done'));h.draw();assert.equal(h.s.page,origin);assert.deepEqual(h.snapshot(),before);if(origin==='pause'){assert.equal(h.s.match!.battle.status,'paused');assert.equal(h.s.match!.battle.gameMs,250);}
+  h.tap(h.find('back'));h.draw();assert.equal(h.s.page,origin);assert.deepEqual(h.snapshot(),before);if(origin==='pause'){assert.equal(h.s.match!.battle.status,'paused');assert.equal(h.s.match!.battle.gameMs,250);}
 });
 
 for(const reduced of [false,true])test(`quick guide motion reduced=${reduced}: static until explicit replay, then stops without changing player state`,async()=>{

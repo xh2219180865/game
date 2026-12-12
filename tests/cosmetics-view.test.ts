@@ -7,7 +7,7 @@ async function harness(width:number,height:number,enabled=false){
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`permanent collection ${width}: three safe home entries, all unlock controls reachable, read-only draw`,async()=>{
  const h=await harness(width!,height!);h.s.profile!.tutorialFirstWins=['L01'];h.draw();const before=JSON.stringify(h.s.profile),ids=['lessons','library','mansion'];
  const controls=ids.map(id=>h.v.regions.find(r=>r.id===id)!);for(const r of controls){assert.ok(r&&r.w>=44&&r.h>=44&&r.y+r.h<=height!-34);for(const q of controls)if(q!==r)assert.ok(r.x+r.w<=q.x||q.x+q.w<=r.x);}
- assert.ok(h.d.texts.filter(t=>t.visible).map(t=>t.text).join('').includes('外观永存'));
+ assert.doesNotMatch(h.d.texts.filter(t=>t.visible).map(t=>t.text).join(''),/周一清零|外观永存/);
  controls[2]!.run();assert.equal(h.s.page,'ranks');h.draw();h.v.regions.find(r=>r.id==='mansion-wardrobe')!.run();assert.equal(h.s.page,'wardrobe');const seen=new Set<string>(),texts=new Set<string>();for(let i=0;i<110;i++){h.draw();h.v.regions.forEach(r=>{seen.add(r.id);assert.ok(r.x>=0&&r.x+r.w<=width!&&r.h>=44);});h.d.texts.filter(t=>t.visible).forEach(t=>texts.add(t.text));h.v.wheel(20);}
  for(const t of TITLES)assert.ok(seen.has(`title-${t.id}`));for(const skin of SKINS)assert.ok(seen.has(`skin-${skin.id}`));assert.ok([...texts].join('').includes('永久收藏'));assert.equal(JSON.stringify(h.s.profile),before);
  h.v.regions.find(r=>r.id==='back')!.run();assert.equal(h.s.page,'home');

@@ -1,7 +1,7 @@
 import { BALANCE_WEIGHTS, aiConfig, aiInterval, strategicSituation, strategicTargetBonus } from './ai-config.ts';
 import { orderReady } from './tactics.ts';
 import { advanceBattle, applyBattleAction, factionOf } from './battle.ts';
-import { campCapacity, productionRate, movementSpeed, UPGRADE } from './config.ts';
+import { campCapacity, productionRate, movementSpeed, upgradeRule, RAMPART, mobilizeRule } from './config.ts';
 import { asNumber } from './fraction.ts';
 import { distance, travelTime } from './geometry.ts';
 import { battleMap, connected, MAPS, neighbors } from './maps.ts';
@@ -53,7 +53,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
   }
   if(b.ruleRevision==='1.8'){
     if(orderReady(b,actor,'rampart'))for(const threat of threats){
-      if(threat.at>b.gameMs+6000||threat.camp.feintUntil>b.gameMs)continue;
+      if(threat.at>b.gameMs+RAMPART.durationMs||threat.camp.feintUntil>b.gameMs)continue;
       const action:BattleAction={...base,kind:'card',cardId:'rampart',targetId:threat.camp.id};
       if(campAt(forecast(b,threat.at,action).battle,threat.camp.id).owner===id)return action;
     }
@@ -82,7 +82,8 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     }
   }
   if((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')&&(!policy||b.gameMs>=policy.mobilizeAt)&&orderReady(b,actor,'mobilize')) {
-    const muster=owned.filter(c=>!threats.some(t=>t.camp.id===c.id)&&c.feintUntil<=b.gameMs&&campCapacity(c,actor)-c.garrison>=18).sort((a,z)=>z.garrison-a.garrison)[0];
+    const minimumRoom=b.ruleRevision==='1.8'&&!b.tuningVersion?18:mobilizeRule(b).budget;
+    const muster=owned.filter(c=>!threats.some(t=>t.camp.id===c.id)&&c.feintUntil<=b.gameMs&&campCapacity(c,actor)-c.garrison>=minimumRoom).sort((a,z)=>z.garrison-a.garrison)[0];
     if(muster)return {...base,kind:'card',cardId:'mobilize',targetId:muster.id};
   }
   const attacks: { action: BattleAction; score: number; t: number; targetId: string; sourceId: string }[] = [];
@@ -129,8 +130,13 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
   attacks.sort((a,z)=>z.score-a.score || a.t-z.t || a.targetId.localeCompare(z.targetId) || a.sourceId.localeCompare(z.sourceId));
   if(attacks[0]&&(!policy||attacks[0].score>=BALANCE_WEIGHTS.preferredAttackFloor))return attacks[0].action;
   const safety=forecast(b,b.gameMs+8000);
-  const upgrades=owned.filter(c=>(!policy||(b.gameMs>=(c.tier===1?policy.tier2At:policy.tier3At)&&(actor.aiLastUpgradeAt===undefined||b.gameMs-actor.aiLastUpgradeAt>=policy.upgradeGap))) && c.tier<3 && c.garrison>=UPGRADE[c.tier as 1|2].threshold && c.garrison-UPGRADE[c.tier as 1|2].cost>=10
-    && !safety.events.some(e=>e.targetId===c.id && ((e.type==='arrival' && e.faction!==id) || e.type==='tower-shot' || (e.type==='volley' && (e.amount??0)>0))))
+  const upgrades=owned.filter(c=>{
+    if(c.tier===3)return false;
+    if(policy&&(b.gameMs<(c.tier===1?policy.tier2At:policy.tier3At)||actor.aiLastUpgradeAt!==undefined&&b.gameMs-actor.aiLastUpgradeAt<policy.upgradeGap))return false;
+    const rule=upgradeRule(b,c,actor);
+    return c.garrison>=rule.threshold&&c.garrison-rule.cost>=10
+    && !safety.events.some(e=>e.targetId===c.id && ((e.type==='arrival' && e.faction!==id) || e.type==='tower-shot' || (e.type==='volley' && (e.amount??0)>0)));
+  })
     .sort((a,z)=>asNumber(productionRate(b,z,actor,b.gameMs)) / (z.tier===1?1:1.3)-asNumber(productionRate(b,a,actor,b.gameMs))/(a.tier===1?1:1.3) || a.id.localeCompare(z.id));
   if(upgrades[0])return {...base,kind:'upgrade',targetId:upgrades[0].id};
   const enemies=b.camps.filter(c=>c.owner && c.owner!==id);

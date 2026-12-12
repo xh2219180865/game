@@ -53,15 +53,17 @@ test('strategy selection highlights exactly the legal targets, including suppres
   const point=(c:typeof city)=>(v as unknown as {point(c:typeof city):{x:number;y:number}}).point(c);
   const originalStroke=d.ctx.stroke,originalTranslate=d.ctx.translate;let translated={x:0,y:0};const highlighted:string[]=[];
   d.ctx.translate=(x,y)=>{translated={x,y};originalTranslate.call(d.ctx,x,y);};
-  d.ctx.stroke=()=>{if(d.ctx.strokeStyle==='#BDA577'&&d.ctx.lineWidth<.1){const camp=b.camps.find(c=>{const p=point(c);return Math.abs(p.x-translated.x)<1e-8&&Math.abs(p.y+12-translated.y)<1e-8;});assert.ok(camp);highlighted.push(camp.id);}originalStroke.call(d.ctx);};
-  for(const card of ['feint','barrage','rampart'] as const)for(const boundary of ['ready','suppressed','active','cooldown'] as const){
+  let scrims=0;const fillRect=d.ctx.fillRect;
+  d.ctx.fillRect=(x,y,w,h)=>{if(d.ctx.fillStyle==='rgba(0,0,0,0.2)'){assert.deepEqual([x,y,w,h],[0,142,280,260]);scrims++;}fillRect.call(d.ctx,x,y,w,h);};
+  d.ctx.stroke=()=>{if(d.ctx.strokeStyle==='#FFDB82'&&d.ctx.lineWidth===1.3){const camp=b.camps.find(c=>{const p=point(c);return Math.abs(p.x-translated.x)<1e-8&&Math.abs(p.y-5-translated.y)<1e-8;});assert.ok(camp);highlighted.push(camp.id);}originalStroke.call(d.ctx);};
+  for(const card of ['feint','barrage','rampart','mobilize','supply'] as const)for(const boundary of ['ready','suppressed','active','cooldown'] as const){
     city.feintUntil=boundary==='suppressed'?6000:0;city.rampartUntil=boundary==='active'?6000:0;
     b.factions.find(f=>f.id==='P')!.orders!.readyAt[card]=boundary==='cooldown'?6000:0;
-    const before=JSON.stringify(b);highlighted.length=0;v.card=card;v.draw(0);
+    const before=JSON.stringify(b);highlighted.length=0;scrims=0;v.card=card;v.draw(0);assert.equal(scrims,1);
     assert.deepEqual(highlighted,b.camps.filter(c=>cardTargetPreview(b,card,c).valid).map(c=>c.id));
     const hint=v.regions.find(r=>r.id==='card-hint')!;assert.ok(hint.y>=v.viewport.top+68,'selection instructions clear the faction count row');
     assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
     b.factions.find(f=>f.id==='P')!.orders!.readyAt[card]=0;
   }
-  v.cancel();highlighted.length=0;v.draw(0);assert.deepEqual(highlighted,[]);
+  v.cancel();scrims=0;highlighted.length=0;v.draw(0);assert.deepEqual(highlighted,[]);assert.equal(scrims,0);
 });

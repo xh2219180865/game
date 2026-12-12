@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PNG } from 'pngjs';
 import { ART_SOURCES, type ArtImage } from '../src/render/assets.ts';
 
 const ART_COUNT=Object.keys(ART_SOURCES).length;
@@ -19,13 +21,95 @@ function fail(image:ArtImage){image.onerror?.call(image as HTMLImageElement,new 
 test('art: current source manifest adds the polished atlas without reviving retired atlases',async()=>{
   const art=await fresh(),images:ArtImage[]=[];await art.loadArt(imageFactory(images,'success'));
   assert.deepEqual(images.map(image=>image.src),[
-    'assets/art/warfront-home.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/drill-yard.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
+    'assets/art/warfront-home.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/drill-yard.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/strategy-orders.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
+    'assets/art/upgrade-arrow.png','assets/art/warfront-bridges.png','assets/art/home-nav.png',
   ]);
   let draws=0;const ctx={drawImage(){draws++;}} as unknown as CanvasRenderingContext2D;
   for(const id of ['buildings','troops','building-barracks-1','building-archery-2','building-relay-3','building-fort-3','troop-infantry-0','troop-archer-1','troop-cavalry-0','troop-guard-1']){
     assert.equal(art.drawArt(ctx,id as never,0,0,40,40),false,id);
   }
   assert.equal(draws,0);assert.equal(images.length,ART_COUNT);
+});
+
+test('art: home tiles have transparent margins, smooth edges and red accents on the drum, bamboo and banner',async()=>{
+  const art=await fresh(),factory=imageFactory([],'success');
+  const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES['home-nav'],import.meta.url)));
+  assert.equal(width,3*height);assert.ok(height>=32*3);
+  await art.loadArt(()=>{const image=factory();image.width=width;image.height=height;return image;});
+  for(const [index,id] of (['nav-lessons','nav-library','nav-mansion'] as const).entries()){
+    let opaque=0,edges=0,shadows=0,highlights=0,crimson=0;
+    for(let y=0;y<height;y++)for(let x=0;x<height;x++){
+      const i=(y*width+index*height+x)*4,alpha=data[i+3]!;
+      if(!x||!y||x===height-1||y===height-1)assert.equal(alpha,0);
+      if(alpha>32&&alpha<224)edges++;
+      if(alpha!==255)continue;
+      opaque++;
+      const red=data[i]!,green=data[i+1]!,blue=data[i+2]!;
+      assert.ok(red>green&&green>blue,id);
+      if(green<60)shadows++;
+      const isRed=red>green*1.6&&green-blue<28;
+      if(isRed&&red>=90)crimson++;
+      // Red cloth catches light in the red channel, unlike pale hide and bamboo.
+      if(id==='nav-mansion'?isRed&&red>=150:green>=150)highlights++;
+    }
+    assert.ok(opaque>height*height*.3&&edges>height,id);
+    assert.ok(shadows>opaque*.1&&highlights>opaque*.03,id);
+    assert.ok(crimson>opaque*.05,id);
+    assert.equal(crimson>opaque*.35,id==='nav-mansion',id);
+    const crops:number[][]=[];
+    const ctx={drawImage(image:ArtImage,...coords:number[]){assert.equal(image.src,ART_SOURCES['home-nav']);crops.push(coords);}} as unknown as CanvasRenderingContext2D;
+    assert.ok(art.drawArt(ctx,id,8,10,32,32));
+    assert.deepEqual(crops,[[index*height,0,height,height,8,10,32,32]]);
+  }
+});
+
+test('art: each bridge has a clear gutter and an opaque continuous crossing at 3x',async()=>{
+  const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES.bridges,import.meta.url)));
+  const rows=height/3;
+  assert.ok(Number.isInteger(rows)&&width>=28*3&&rows>=21*3);
+  for(let row=0;row<3;row++){
+    const alpha=(x:number,y:number)=>data[((row*rows+y)*width+x)*4+3]!;
+    for(let x=0;x<width;x++){
+      assert.equal(alpha(x,0)+alpha(x,rows-1),0,'filtering must never sample the neighbouring bridge');
+      if(x>width*.05&&x<width*.95)assert.ok(alpha(x,Math.floor(rows/2))>240,'no gaps above water');
+    }
+    for(let y=0;y<rows;y++)assert.equal(alpha(0,y)+alpha(width-1,y),0);
+  }
+});
+
+test('art: the gold upgrade arrow has a solid centre and transparent corners',async()=>{
+  const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES['upgrade-arrow'],import.meta.url)));
+  assert.equal(width,height);assert.ok(width>=36);
+  for(const i of [0,width-1,width*(height-1),width*height-1])assert.equal(data[i*4+3],0);
+  assert.ok(data[4*(Math.floor(height/2)*width+Math.floor(width/2))+3]!>240);
+});
+
+test('art: the four new orders retain all visible pixels and transparent gutters inside their own cells',async()=>{
+  const sheet=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES.orders,import.meta.url)));
+  const side=sheet.width/2;assert.equal(sheet.width,sheet.height);
+  const art=await fresh(),factory=imageFactory([],'success');
+  await art.loadArt(()=>{const image=factory();image.width=sheet.width;image.height=sheet.height;return image;});
+  const frames=['card-barrage','card-rampart','card-recall','card-ambush'] as const;
+  for(const [index,id]of frames.entries()){
+    const x=index%2*side,y=Math.floor(index/2)*side;
+    let checked=false;
+    const ctx={drawImage(image:ArtImage,sx:number,sy:number,sw:number,sh:number,dx:number,dy:number,dw:number,dh:number){
+      assert.equal(image.src,ART_SOURCES.orders);
+      assert.ok(sx>=x&&sy>=y&&sx+sw<=x+side&&sy+sh<=y+side,id);
+      assert.ok(Math.abs(dw/dh-sw/sh)<1e-9);
+      assert.equal(dx+dw/2,16);assert.equal(dy+dh/2,16);
+      let opaque=0,transparent=0;
+      for(let v=y;v<y+side;v++)for(let u=x;u<x+side;u++){
+        const alpha=sheet.data[4*(v*sheet.width+u)+3]!;
+        if(alpha>30)assert.ok(u>sx&&v>sy&&u<sx+sw-1&&v<sy+sh-1,id+' clips a visible edge');
+        if(alpha>200)opaque++;
+        if(alpha===0)transparent++;
+      }
+      assert.ok(opaque>side*side*.08&&transparent>side*side*.15,id+' must be a transparent cutout');
+      checked=true;
+    }} as unknown as CanvasRenderingContext2D;
+    assert.ok(art.drawArt(ctx,id,0,0,32,32));assert.ok(checked);
+  }
 });
 
 test('art: unavailable, invalid IDs and nonfinite destinations never draw',async()=>{
@@ -166,4 +250,33 @@ test('panel nine-slice covers its destination without stretching corner aspect r
   ctx.drawImage=()=>{throw Error('lost texture');};assert.equal(art.drawPanelFrame(ctx,0,0,296,340),false);await art.retryArt();assert.equal(art.getArtStatus().failed,0);
   const {readFile}=await import('node:fs/promises');const m=JSON.parse(await readFile(new URL('../assets/art/panel-frame.json',import.meta.url),'utf8'));
   assert.deepEqual(art.PANEL_FRAME,{width:m.width,height:m.height,...m.slices});
+});
+
+test('city previews invalidate only changed slots, reject stale decodes and recover from corrupt replacements',async()=>{
+  const art=await fresh(),images:ArtImage[]=[];
+  await art.loadArt(imageFactory(images,'success'));
+  await art.loadArt(imageFactory(images));
+  const initial=art.getArtRevision();
+  const old=art.refreshCityArt({'badge-wood':'one'});
+  await Promise.resolve();const first=images.at(-1)!;
+  const current=art.refreshCityArt({'badge-wood':'two'});
+  await Promise.resolve();const second=images.at(-1)!;
+  assert.equal(images.length,ART_COUNT+2);
+  assert.equal(second.src,'assets/art/ability_wood.png?v=two');
+  succeed(second);await current;
+  succeed(first);await old;
+  assert.equal(art.getArtRevision(),initial+1);
+  const seen:string[]=[];
+  const ctx={drawImage(img:ArtImage){seen.push(img.src);}} as unknown as CanvasRenderingContext2D;
+  const draw=()=>art.drawArt(ctx,'badge-wood',0,0,16,16);
+  assert.ok(draw());assert.deepEqual(seen,[second.src]);
+  const broken=art.refreshCityArt({'badge-wood':'three'});await Promise.resolve();
+  fail(images.at(-1)!);await broken;
+  assert.equal(draw(),false);assert.equal(art.getArtStatus().failed,1);
+  const fixed=art.refreshCityArt({'badge-wood':'four'});await Promise.resolve();
+  succeed(images.at(-1)!);await fixed;assert.ok(draw());assert.equal(art.getArtStatus().failed,0);
+  assert.ok(await art.refreshCityArt({}));assert.equal(draw(),false);
+  assert.equal(art.getArtStatus().total,ART_COUNT);
+  assert.equal(art.getArtStatus().ready,ART_COUNT);
+  assert.equal(await art.refreshCityArt({}),false);
 });

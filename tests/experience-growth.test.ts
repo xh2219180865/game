@@ -11,7 +11,7 @@ async function ready(){
   let now=NOW,fail=false;const data=new Map<string,string>();
   const storage={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){if(fail)throw new Error('injected');data.set(k,v);},async remove(k:string){data.delete(k);}};
   const make=()=>new GameSession({storage,now:()=>now,random:()=>0,notify:()=>{},events:()=>{}}),s=make();await s.load();
-  Object.assign(s.profile!,{firstDragCompleted:true,tutorialFirstWins:['L01'],unlockedCardIds:['mobilize','supply','farming'],rankPoints:60,highestRankPoints:90});
+  Object.assign(s.profile!,{firstDragCompleted:true,tutorialFirstWins:['L01'],unlockedCardIds:['mobilize','supply','farming','logistics','fortification'],rankPoints:60,highestRankPoints:90});
   return {s,make,data,setTime:(n:number)=>{now=n;},fail:(v:boolean)=>{fail=v;}};
 }
 async function idle(s:GameSession){for(let i=0;s.busy&&i<100;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);assert.equal(s.error,'');}
@@ -31,7 +31,7 @@ test('weekly memorial commits once, retains only known results, and never create
   const {s,setTime,make}=await ready();s.profile!.qualifiedArenaWins=5;s.profile!.activeInventory.supply=3;s.profile!.passiveLevels.farming=8;
   await s.setting('vibration');setTime(Date.parse('2026-11-09T00:00:00+08:00'));await s.load();
   assert.deepEqual(s.profile!.weeklyRecord,{archivedWeeks:1,totalWins:5,bestWins:5,lastWeekId:'2026-11-02',lastWeekWins:5});
-  assert.equal(s.profile!.rankPoints,91);assert.equal(s.profile!.weeklyHonors!.appliedMerit,31);assert.equal(s.profile!.activeInventory.supply,0);assert.equal(s.profile!.passiveLevels.farming,0);
+  assert.equal(s.profile!.rankPoints,109);assert.equal(s.profile!.weeklyHonors!.appliedMerit,49);assert.equal(s.profile!.activeInventory.supply,0);assert.equal(s.profile!.passiveLevels.farming,0);
   const expected=structuredClone(s.profile),restored=make();await restored.load();assert.deepEqual(restored.profile,expected);
   // Skipped weeks are not invented as completed weeks. An observed zero-win week is valid.
   setTime(Date.parse('2026-11-30T00:00:00+08:00'));await restored.load();assert.equal(restored.profile!.weeklyRecord!.archivedWeeks,2);
@@ -65,5 +65,5 @@ test('new formal tied-first settlement persists, grants passive choices, and exp
  assert.equal(s.profile!.qualifiedArenaWins,0);assert.equal(s.profile!.choice!.candidateIds.length,2);validateProfile(s.profile);
  const restored=make();await restored.load();assert.deepEqual(restored.profile,s.profile);
  const invalid=structuredClone(s.profile!);invalid.latestResult!.playerDispatched=false;assert.throws(()=>validateProfile(invalid));
- setTime(Date.parse('2026-11-09T00:00:00+08:00'));await restored.load();assert.equal(restored.profile!.choice!.state,'expired');assert.equal(restored.profile!.rankPoints,98);assert.equal(restored.profile!.weeklyHonors!.champions,0);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,18);assert.equal(restored.profile!.passiveLevels.farming,0);
+ setTime(Date.parse('2026-11-09T00:00:00+08:00'));await restored.load();assert.equal(restored.profile!.choice!.state,'expired');assert.equal(restored.profile!.rankPoints,107);assert.equal(restored.profile!.weeklyHonors!.champions,0);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,27);assert.equal(restored.profile!.passiveLevels.farming,0);
 });

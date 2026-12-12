@@ -1,11 +1,12 @@
-import { weaponOf, weaponRange } from '../core/city-abilities.ts';
+import { defenseMultiplier, drumBonus, weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { orderReady } from '../core/tactics.ts';
-import { battleStats, factionOf } from '../core/battle.ts';
-import { CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed } from '../core/config.ts';
+import { barrageVictims, battleStats, factionOf } from '../core/battle.ts';
+import { barrageLoss, chargeDamage, feintDuration, mobilizeRule, RAMPART, FEINT, SUPPLY_CAP, CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
-import { armyPosition, distance, travelTime } from '../core/geometry.ts';
+import { distance, travelTime } from '../core/geometry.ts';
 import type { ActiveCardId, Army, Battle, BattleEvent, BattleResult, Camp, Point } from '../core/types.ts';
+import { VFX_LIMITS } from './vfx-budget.ts';
 
 /** Public, current standings; never predicts unissued orders or a guaranteed win. */
 export function standingSummary(b:Battle):string {
@@ -24,9 +25,17 @@ export function incomingSummary(b:Battle,target:Camp):{faction:Army['faction'];c
   return first?{faction:first.faction,count:first.remainingCount,etaMs:Math.max(0,first.arrivalAtMs-b.gameMs),teams:incoming.length}:null;
 }
 
+export function resultTitle(r:BattleResult):string {
+  if(r.independentWinner==='P')return '大胜';
+  if(r.reason==='eliminated'||r.stats.some(s=>s.faction==='P'&&s.camps===0))return '败北';
+  if(r.playerRank===1)return '平局';
+  return r.playerRank===2?'惜败':r.playerRank===3?'落败':'败北';
+}
+
 export function resultExplanation(r:BattleResult):string {
-  if(r.reason==='eliminated')return '最后一城失守，在途部队随之撤离；出征时也要留意末城来敌。';
+  if(r.reason==='eliminated')return '最后一城失守，在途部队已撤离。下次出征记得留兵守城。';
   if(r.reason==='last-camp')return '只剩一方持有营地，本局结束。';
+  if(r.playerRank===1&&r.independentWinner===null)return '时间到，城数和总兵力都相同，并列第一。';
   const duration=r.atMs===180000?'三分钟':'四分钟';
   const player=r.stats.find(s=>s.faction==='P');
   const leader=[...r.stats].filter(s=>s.rank!==null).sort((a,z)=>a.rank!-z.rank!)[0];
@@ -38,7 +47,7 @@ export function resultExplanation(r:BattleResult):string {
 
 export interface DispatchPreview {
   valid:boolean; reason:string; sent:number; retained:number; normalMs:number; travelMs:number;
-  conversion:string; volleyDamage:number|null; towerIds:string[];
+  conversion:string; chargeBonus:number|null; volleyDamage:number|null; towerIds:string[];
 }
 function segmentDistance(point:Point,start:Point,end:Point):number {
   const dx=end.x-start.x,dy=end.y-start.y,length=dx*dx+dy*dy;
@@ -53,16 +62,22 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     !target?'移到目标营地，松手派兵':source.id===target.id?'拖回源营，松手取消':
     b.awaitingFirstDispatch&&(source.id!=='L01-P1'||target.id!=='L01-N1')?'请先拖到提示的营地':
     !connected(b,source.id,target.id)?'道路不相连，请先到相邻城池':
-    march&&!orderReady(b,actor,'march')?'兼行未携带或不可用':march&&travelMs>=normalMs?'此路线无需加急，松手取消':'';
+    march&&!orderReady(b,actor,'march')?'急行未上阵或正在冷却':march&&travelMs>=normalMs?'这条路线无法再加速，松手取消':'';
   let towerIds:string[]=[];
   if(target&&source.id!==target.id&&connected(b,source.id,target.id)){
     const d=distance(source,target),dx=(target.x-source.x)/d,dy=(target.y-source.y)/d;
     const from={x:source.x+dx*CAMP_RADIUS,y:source.y+dy*CAMP_RADIUS},to={x:target.x-dx*CAMP_RADIUS,y:target.y-dy*CAMP_RADIUS};
-    towerIds=b.camps.filter(c=>weaponOf(b,c)&&c.owner&&c.owner!=='P'&&segmentDistance(c,from,to)<=weaponRange(weaponOf(b,c)!)).map(c=>c.id);
+    towerIds=b.camps.filter(c=>{
+      const kind=weaponOf(b,c);
+      if(!kind||!c.owner||c.owner==='P'||c.feintUntil>=b.gameMs+travelMs)return false;
+      return segmentDistance(c,from,to)<=weaponRange(kind);
+    }).map(c=>c.id);
   }
-  return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,
+  const chargeBonus=!reason&&march&&b.tuningVersion===1&&target?.owner&&target.owner!=='P'
+    ?chargeDamage(sent,sent,drumBonus(source.ability==='drum'&&source.feintUntil<=b.gameMs?sent:0)):null;
+  return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,chargeBonus,
     conversion:target?`${CAMP_CONFIG[source.type].troopName} → ${CAMP_CONFIG[target.type].troopName}（${target.owner==='P'?'到达后':'占领后'}）`:'',
-    volleyDamage:source.type==='archery'?Math.floor(sent*3/10):null};
+    volleyDamage:source.type==='archery'?volleyDamage(sent):null};
 }
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
   if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'请选择己方在途部队':'请选择道路中段'};
@@ -72,20 +87,25 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
   if(id==='barrage'){
     if(b.ruleRevision!=='1.8')return {valid:false,message:'本局不支持此策略'};
     const support=b.camps.some(c=>c.owner==='P'&&c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id));
-    if(target.owner&&target.owner!=='P'&&support&&target.garrison===0&&!b.armies.some(a=>a.faction!=='P'&&a.remainingCount>0&&distance(armyPosition(a,b.gameMs),target)<=38))return {valid:false,message:'此处没有可打击的敌军'};
-    return target.owner&&target.owner!=='P'&&support?{valid:true,message:'箭雨 · 敌营最多 −6，附近三队各 −3（穿透）'}:{valid:false,message:'选择有相邻己城接应的敌营'};
+    if(!target.owner||target.owner==='P'||!support)return {valid:false,message:'选择有相邻己城接应的敌营'};
+    const victims=barrageVictims(b,target,actor.id);
+    if(!target.garrison&&!victims.length)return {valid:false,message:'此处没有可打击的敌军'};
+    const splash=victims.length?`，附近 ${victims.length} 队共 −${victims.reduce((total,v)=>total+v.loss,0)}`:'';
+    return {valid:true,message:`箭雨穿透 · 守军 −${barrageLoss(b,target.garrison)}${splash}`};
   }
-  if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:'坚壁 6 秒 · 本城驻军减伤 40%'}:{valid:false,message:'选择未受火袭、未在坚壁中的己城'};
+  if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:`铁壁 ${RAMPART.durationMs/1000} 秒 · 有驻军时合计减伤 ${(10000-defenseMultiplier(b,target,true,Math.max(1,target.garrison)))/100}%`}:{valid:false,message:target.owner!=='P'?'请选择己方城池':target.feintUntil>b.gameMs?'受到火攻时，无法施放铁壁':'铁壁仍在生效'};
   if(id==='feint')return target.owner&&target.owner!=='P'
-    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?6:4)).toFixed(1)} 秒${b.ruleRevision==='1.8'?'，同时压制城池能力':target.type==='fort'?'，同时停射':''}`}
+    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+feintDuration(b)/1000).toFixed(1)} 秒${b.tuningVersion===1?`，每秒损失 ${FEINT.burnPerSecond} 兵并压制城防`:b.ruleRevision==='1.8'?'，同时压制城池能力':target.type==='fort'?'，同时停射':''}`}
     :{valid:false,message:'请选择敌方营地，不消耗'};
   if(target.owner!=='P')return {valid:false,message:'请选择己方营地，不消耗'};
   if((id==='mobilize'&&b.ruleRevision==='1.8'?mobilizeCapacity(campCapacity(target,actor))-target.garrison:room)<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
-  if(id==='supply'){const added=Math.min(b.ruleRevision==='1.8'?10:b.ruleRevision==='1.7'?12:6,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
+  if(id==='supply'){const added=Math.min(SUPPLY_CAP[b.ruleRevision],room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
   if(target.feintUntil>b.gameMs)return {valid:false,message:'停产中不能征兵，不消耗'};
-  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+6).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+(b.ruleRevision==='1.8'?24:b.ruleRevision==='1.7'?18:8)).toFixed(1)}`};
+  const rule=mobilizeRule(b);
+  return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+rule.durationMs/1000).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+rule.budget).toFixed(1)}`};
 }
 export function isMarching(b:Battle,a:Army):boolean {
+  if(a.maneuver?.returning)return false;
   const source=b.camps.find(c=>c.id===a.sourceId),f=factionOf(b,a.faction);
   return !!source&&!!f&&a.speed>movementSpeed(b,source,f)+1e-8;
 }
@@ -115,86 +135,104 @@ export class LastCampAlerts {
 }
 export interface Rect {x:number;y:number;w:number;h:number}
 export function battleAccentCost(e:BattleEvent):number{
-  if(e.type==='tower-shot'&&e.ability==='stone'||e.type==='card'&&(e.reason==='barrage'||e.reason==='rampart'))return 7;
-  if(e.type==='tower-shot'&&e.ability==='fire')return 5;
-  if(e.type==='tower-shot'&&e.ability==='tower')return 3;
-  return e.type==='capture'?11:e.type==='arrival'&&e.reason==='enemy'?8:e.type==='dispatch'?2:['volley','card'].includes(e.type)?3:1;
+  if(e.type==='upgrade')return 2; // Ground wave and brief building highlight.
+  if(e.type==='volley')return 5;
+  if(e.type==='card'&&(e.reason==='barrage'||e.reason==='rampart'))return 7;
+  // Chips, embers and sparks already have their own slots in the impact pool.
+  if(e.type==='tower-shot'&&e.ability)return e.ability==='fire'?2:3;
+  return e.type==='capture'?11:e.type==='arrival'&&e.reason==='enemy'?8:e.type==='dispatch'?2:e.type==='card'?3:1;
 }
-/** One transient accent per destination; the limit is decorative, never a rule cap. */
-export function selectBattleAccents(events:BattleEvent[]):Set<number>{
+/** One accent per destination and one projectile per firing city. */
+export function selectBattleAccents(events:BattleEvent[],budget:number=VFX_LIMITS.field):Set<number>{
   const priority=(e:BattleEvent)=>e.type==='capture'?10:e.type==='arrival'?9:e.type==='upgrade'?8:e.type==='card'?6:e.type==='volley'||e.type==='tower-shot'?5:e.type==='dispatch'?4:0;
   const selected=new Map<string,BattleEvent>();
-  for(const e of events){const key=e.type==='dispatch'?e.sourceId:e.targetId;if(!key||!priority(e))continue;const old=selected.get(key);
+  for(const e of events){
+    if(e.splash)continue;
+    const key=e.type==='dispatch'?e.sourceId:e.type==='tower-shot'&&e.sourceId?`shot:${e.sourceId}`:e.targetId;
+    if(!key||!priority(e))continue;const old=selected.get(key);
     if(!old||priority(e)>priority(old)||priority(e)===priority(old)&&e.id>old.id)selected.set(key,e);
   }
   const result=new Set<number>();let cost=0;
   for(const e of [...selected.values()].sort((a,b)=>priority(b)-priority(a)||b.id-a.id)){
-    const next=battleAccentCost(e);if(cost+next>80)continue;cost+=next;result.add(e.id);
+    const next=battleAccentCost(e);if(cost+next>Math.min(budget,VFX_LIMITS.field))continue;cost+=next;result.add(e.id);
   }
   return result;
 }
 const overlaps=(a:Rect,b:Rect):boolean=>a.x<b.x+b.w+3&&a.x+a.w+3>b.x&&a.y<b.y+b.h+3&&a.y+a.h+3>b.y;
-interface ArmyLabelOffset {x:number;y:number;anchor:0|0.5|1}
-/** Keeps a label beside its own army. Hidden labels remain individually queryable. */
+interface ArmyLabel {id:string;point:Point;width:number;routeIndex:number}
+interface LabelFrame {gameMs:number;reduced:boolean;compact:boolean;pixelRatio:number}
+interface ArmyLabelOffset {above?:string;lift:number}
+const PENNANT_HEIGHT=24,ROW_GAP=20; // The cloth has a 3px inset on each edge.
+const ENTER_GAP=4,RELEASE_GAP=12,STAGGER_MS=160;
+
+/** Only two nearby columns on the same road may stagger. Never search around scenery or soldiers. */
 export class StableArmyLabels {
   private offsets=new Map<string,ArmyLabelOffset>();
-  reset():void {this.offsets.clear();}
-  layout(items:{id:string;point:Point;width:number}[],bounds:Rect,obstacles:Rect[]):Map<string,Rect> {
-    const active=new Set(items.map(item=>item.id));
-    for(const id of this.offsets.keys())if(!active.has(id))this.offsets.delete(id);
-    const placed=new Map<string,Rect>(),occupied=[...obstacles,...items.map(item=>({x:item.point.x-10,y:item.point.y-22,w:20,h:32}))];
-    const candidates:ArmyLabelOffset[]=[
-      {x:14,y:-26,anchor:0},{x:-14,y:-26,anchor:1},
-      {x:14,y:-38,anchor:0},{x:-14,y:-38,anchor:1},
-      {x:14,y:0,anchor:0},{x:-14,y:0,anchor:1},
-      {x:0,y:-50,anchor:0.5},{x:0,y:-62,anchor:0.5},{x:0,y:-74,anchor:0.5},
-      {x:0,y:14,anchor:0.5},
-      {x:14,y:14,anchor:0},{x:-14,y:14,anchor:1},
-      {x:32,y:-26,anchor:0},{x:-32,y:-26,anchor:1},
-      {x:32,y:-38,anchor:0},{x:-32,y:-38,anchor:1},
-      {x:24,y:-50,anchor:0},{x:-24,y:-50,anchor:1},
-      {x:24,y:-62,anchor:0},{x:-24,y:-62,anchor:1},
-    ];
-    const attempt=(item:typeof items[number],offset:ArmyLabelOffset):boolean=>{
-      if(![item.point.x,item.point.y,item.width,bounds.x,bounds.y,bounds.w,bounds.h,bounds.x+bounds.w,bounds.y+bounds.h].every(Number.isFinite)||item.width<=0||item.width>bounds.w||bounds.h<24)return false;
-      const r={x:Math.max(bounds.x,Math.min(bounds.x+bounds.w-item.width,item.point.x+offset.x-item.width*offset.anchor)),
-        y:Math.max(bounds.y,Math.min(bounds.y+bounds.h-24,item.point.y+offset.y)),w:item.width,h:24};
-      // Measure the gap to the visible figure, not its feet: a nearby overhead flag is still attached.
-      const dx=Math.max(r.x-(item.point.x+10),0,item.point.x-10-r.x-r.w),
-        dy=Math.max(r.y-(item.point.y+9),0,item.point.y-27-r.y-r.h);
-      if(Math.hypot(dx,dy)>24||occupied.some(o=>overlaps(r,o)))return false;
-      occupied.push(r);placed.set(item.id,r);
-      // Anchor at the edge nearest the army, so digit growth does not swap sides.
-      this.offsets.set(item.id,{x:r.x+item.width*offset.anchor-item.point.x,y:r.y-item.point.y,anchor:offset.anchor});
-      return true;
-    };
-    // Reserve existing placements before new arrivals can take their positions.
-    for(const item of items){const previous=this.offsets.get(item.id);if(previous)attempt(item,previous);}
-    for(const item of items)if(!placed.has(item.id)){
-      // Camp roofs can leave only a narrow strip between two avoidance boxes. Fit that local edge
-      // instead of increasing the search radius or dropping an ordinary, uncrowded army count.
-      const roofEdges=obstacles.filter(o=>item.point.x+item.width/2>o.x-3.5&&item.point.x-item.width/2<o.x+o.w+3.5)
-        .map(o=>({x:0,y:o.y-27.5-item.point.y,anchor:0.5 as const}))
-        .filter(o=>o.y<=-49&&o.y>=-75).sort((a,b)=>b.y-a.y);
-      const sideEdges=items.length<=40?obstacles.flatMap(o=>[-38,-26,0,14].flatMap(y=>[
-        {x:o.x-3.5-item.point.x,y,anchor:1 as const},
-        {x:o.x+o.w+3.5-item.point.x,y,anchor:0 as const},
-      ])):[];
-      for(const candidate of [...candidates.slice(0,6),...roofEdges,...candidates.slice(6),...sideEdges])if(attempt(item,candidate))break;
-      if(!placed.has(item.id)&&items.length<=40){
-        // Floating plaques create narrow side/bottom pockets. Try exact obstacle corners,
-        // retaining the same 24px attachment limit and every collision check.
-        const corners=occupied.flatMap(o=>[o.y-27.5-item.point.y,o.y+o.h+3.5-item.point.y].flatMap(y=>[
-          {x:o.x-3.5-item.point.x,y,anchor:1 as const},
-          {x:o.x+o.w+3.5-item.point.x,y,anchor:0 as const},
-          {x:0,y,anchor:.5 as const},
-        ]));
-        for(const corner of corners)if(attempt(item,corner))break;
+  private lastMs=0;
+  reset():void {this.offsets.clear();this.lastMs=0;}
+  layout(items:ArmyLabel[],bounds:Rect,frame:LabelFrame):Map<string,Rect> {
+    const placed=new Map<string,Rect>(),right=bounds.x+bounds.w,bottom=bounds.y+bounds.h;
+    if(![bounds.x,bounds.y,right,bottom].every(Number.isFinite)||bounds.h<PENNANT_HEIGHT||bounds.w<=0){
+      this.reset();return placed;
+    }
+    const visible=items.filter(({point:p,width})=>Number.isFinite(width)&&width>0&&width<=bounds.w&&
+      p.x>=bounds.x&&p.x<=right&&p.y>=bounds.y&&p.y<=bottom);
+    const next=new Map<string,ArmyLabelOffset>();
+    for(const item of visible)next.set(item.id,{lift:0});
+    // Route indices are undirected, including when recall reverses the endpoints.
+    for(let i=0;i<visible.length;i++){
+      const a=visible[i]!,offsetA=next.get(a.id)!;
+      if(a.routeIndex<0)continue;
+      for(let j=0;j<i;j++){
+        const b=visible[j]!;
+        if(a.routeIndex!==b.routeIndex)continue;
+        const offsetB=next.get(b.id)!;
+        if(offsetB.above!==undefined)continue;
+        const keepA=this.offsets.get(a.id)?.above===b.id,keepB=this.offsets.get(b.id)?.above===a.id;
+        // Enter near contact, release with 8px extra clearance. Keep the same side through a crossing.
+        const clearance=Math.max(Math.abs(a.point.x-b.point.x)-(a.width+b.width)/2,Math.abs(a.point.y-b.point.y)-ROW_GAP);
+        if(clearance>=(keepA||keepB?RELEASE_GAP:ENTER_GAP))continue;
+        const raiseA=keepA||(!keepB&&(a.point.y<b.point.y||a.point.y===b.point.y&&a.id>b.id));
+        const upper=raiseA?offsetA:offsetB;
+        upper.above=raiseA?b.id:a.id;
+        // Reduced motion follows actual proximity with no timed animation or sudden row change.
+        upper.lift=frame.reduced?Math.min(ROW_GAP,Math.max(0,ENTER_GAP-clearance)*2):ROW_GAP;
+        if(raiseA)break;
       }
     }
+    const step=Math.max(0,frame.gameMs-this.lastMs)*ROW_GAP/STAGGER_MS;
+    const centreHeight=frame.compact?39:48;
+    this.lastMs=frame.gameMs;
+    const occupied:Rect[]=[];
+    for(const {id,point:p,width} of visible){
+      const offset=next.get(id)!,previous=this.offsets.get(id);
+      if(previous&&!frame.reduced)offset.lift=previous.lift+Math.max(-step,Math.min(step,offset.lift-previous.lift));
+      const y=p.y-centreHeight-PENNANT_HEIGHT/2-Math.round(offset.lift*frame.pixelRatio)/frame.pixelRatio;
+      const rect={x:Math.max(bounds.x,Math.min(right-width,p.x-width/2)),
+        y:Math.max(bounds.y,Math.min(bottom-PENNANT_HEIGHT,y)),w:width,h:PENNANT_HEIGHT};
+      // Under heavy load keep the existing omission policy, never move a count across the board.
+      if(items.length>40){
+        if(occupied.some(other=>overlaps(rect,other)))continue;
+        occupied.push(rect);
+      }
+      placed.set(id,rect);
+    }
+    this.offsets=next;
     return placed;
   }
 }
+export interface FieldObstacle extends Rect {buildingId?:string}
+
+/** Reserve the whole rise above the roof before placing combat captions or losses. */
+export function placeUpgradeCost(campId:string,x:number,roof:number,width:number,bounds:Rect,obstacles:FieldObstacle[]):Rect|undefined{
+  if(!Number.isFinite(x)||!Number.isFinite(roof)||!Number.isFinite(width)||width<=0||width>bounds.w)return;
+  // On crowded maps the upper storey of this city can back the price. Counts always win.
+  for(const [dx,dy] of [[0,-34],[width+4,-34],[-width-4,-34],[0,-14],[0,6],[width+12,-10],[-width-12,-10]] as const){
+    const r={x:Math.max(bounds.x,Math.min(bounds.x+bounds.w-width,x+dx-width/2)),y:Math.max(bounds.y,roof+dy),w:width,h:28};
+    if(r.y+r.h<=bounds.y+bounds.h&&!obstacles.some(o=>o.buildingId!==campId&&overlaps(r,o)))return r;
+  }
+}
+
 /** Important armies are passed first. Omitted labels never imply merged forces. */
 export function placeArmyLabels(items:{id:string;point:Point;width:number}[],bounds:Rect,obstacles:Rect[],searchBoard=false):Map<string,Rect> {
   const placed=new Map<string,Rect>(),occupied=[...obstacles,...items.map(i=>({x:i.point.x-10,y:i.point.y-22,w:20,h:32}))];

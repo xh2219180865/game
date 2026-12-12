@@ -16,7 +16,7 @@ export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Recor
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
-export interface TopologySpec { version: 1 | 2 | 3; template: TopologyTemplate; seed: number }
+export interface TopologySpec { version: 1 | 2 | 3 | 4; template: TopologyTemplate; seed: number }
 
 export interface CampSeed extends Point {
   id: string;
@@ -54,6 +54,7 @@ export interface MapDefinition {
 }
 
 export interface Faction {
+  tuningVersion?:1;
   id: FactionId;
   eliminated: boolean;
   rank: number | null;
@@ -71,6 +72,7 @@ export interface Army {
   relayTargetId?: string;
   /** Snapshot of the source drum at departure; never free extra soldiers. */
   inspired?: boolean;
+  charging?:true;
   id: string;
   faction: FactionId;
   sourceId: string;
@@ -100,8 +102,10 @@ export interface BattleResult {
 export interface BattlePace { version:1; durationMs:180000|240000 }
 
 export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
-export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number }
+export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number; triggered?:true }
 export interface Battle {
+  /** Absent in legacy battles and MD1/MD2 campaigns. */
+  tuningVersion?:1;
   maneuverVersion?:1;
   ambushes?:RoadAmbush[];
   id: string;
@@ -130,6 +134,10 @@ export interface Battle {
 
 export interface BattleEvent {
   ability?: CityAbility;
+  /** Transient impact metadata, including hits completely absorbed by armour. */
+  protection?: 'wood' | 'guard';
+  /** Secondary oil victims share the primary hit's visual origin. */
+  splash?: true;
   id: number;
   atMs: number;
   type: 'dispatch' | 'arrival' | 'capture' | 'tower-shot' | 'volley' | 'volley-skipped' | 'upgrade' | 'card' | 'eliminated' | 'result' | 'production' | 'garrison-loss' | 'army-loss' | 'garrison-change' | 'overflow';
@@ -141,6 +149,7 @@ export interface BattleEvent {
   defenderLoss?: number;
   /** Largest actual cooldown reduction granted by this capture, in game milliseconds. */
   cooldownRefundMs?: number;
+  chargeBonus?:number;
   position?: Point;
   reason?: string;
 }

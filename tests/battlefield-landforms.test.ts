@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle } from '../src/core/battle.ts';
 import { MAPS } from '../src/core/maps.ts';
+import { ART_SOURCES } from '../src/render/assets.ts';
+import { canvasRecorder } from './canvas-recorder.ts';
+import { loadPaintedFixture } from './painted-fixture.ts';
 import { battlefieldLandforms, bridgeCrossings, drawBattlefieldBridges, drawBattlefieldLandforms, planBattlefieldLandforms } from '../src/render/battlefield-landforms.ts';
 import type { SceneryPoint } from '../src/render/battlefield-scenery.ts';
 import {generateTopology,PRESET_SEEDS,TEMPLATE_MAPS} from '../src/core/topology.ts';
@@ -28,7 +31,32 @@ test('bridge roots solve the Bézier crossing and its derivative; disconnected, 
   const camps=[{x:40,y:100},{x:300,y:400}],plan=planBattlefieldLandforms(360,540,camps,[],'A01',{river:curve,scale:1});assert.equal(plan.bridges.length,0);
 });
 
-for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]] as const)test(`landforms ${width}: safe camp footprints, road-aligned crossings, deterministic map geometry`,()=>{
+const straightRiver=[{x:0,y:250},{x:120,y:250},{x:240,y:250},{x:360,y:250}];
+function crossingPlan(from:SceneryPoint,to:SceneryPoint,mapId='A01',scale=1){
+  return planBattlefieldLandforms(360,540,[from,to],[{from,to}],mapId,{river:straightRiver,scale});
+}
+
+test('angled and reversed crossings extend the span to dry ground without widening the lane',()=>{
+  for(const scale of [.6,1,1.2]){
+    const direct=crossingPlan({x:180,y:150},{x:180,y:350},'A01',scale).bridges[0]!;
+    const a={x:30,y:150},b={x:330,y:350};
+    for(const [from,to] of [[a,b],[b,a]] as const){
+      const plan=crossingPlan(from,to,'A01',scale),deck=plan.bridges[0]!;
+      assert.equal(plan.bridges.length,1);
+      assert.equal(deck.angle,Math.atan2(to.y-from.y,to.x-from.x));
+      assert.equal(deck.width,direct.width);assert.ok(deck.length>direct.length);
+      assert.ok(deck.width*.56>10.6*scale&&deck.width*.56<13.8*scale,'clear lane fits between road track and shoulders');
+      for(const end of [-1,1]){
+        const y=deck.y+end*deck.length/2*Math.sin(deck.angle);
+        assert.ok(Math.abs(y-250)>plan.river!.width/2+plan.river!.bank);
+      }
+    }
+  }
+  const shallow=crossingPlan({x:0,y:249},{x:360,y:251});
+  assert.equal(shallow.bridges.length,0,'an impossible span must not extend past its camps');
+});
+
+for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]] as const)test(`landforms ${width}: safe camp footprints, road-aligned crossings, deterministic map geometry`,()=>{
   for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[]){
     const g=geometry(id,width,height),before=JSON.stringify(g),plan=planBattlefieldLandforms(width,g.height,g.camps,g.routes,id);
     assert.deepEqual(plan,planBattlefieldLandforms(width,g.height,g.camps,g.routes,id));assert.equal(JSON.stringify(g),before);
@@ -40,8 +68,8 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]] as const)te
       for(const bridge of plan.bridges){
         const route=g.routes[bridge.routeIndex]!;assert.ok(distance(bridge,route.from,route.to)<1e-6,'bridge must be on an actual route');
         assert.ok(riverDistance(bridge,plan.river.points)<.05,'exact curve intersection stays within .05px of its 64-segment raster path');
-        const segment=plan.river.points.slice(1).map((p,i)=>({a:plan.river!.points[i]!,b:p,d:distance(bridge,plan.river!.points[i]!,p)})).sort((a,b)=>a.d-b.d)[0]!;
-        assert.ok(Math.abs(Math.cos(bridge.angle-Math.atan2(segment.b.y-segment.a.y,segment.b.x-segment.a.x)))<.025,'deck is normal to the local river tangent');
+        assert.equal(bridge.angle,Math.atan2(route.to.y-route.from.y,route.to.x-route.from.x),'deck follows the road exactly');
+        for(const camp of [route.from,route.to])assert.ok(Math.hypot(camp.x-bridge.x,camp.y-bridge.y)>=bridge.length/2+30*plan.scale);
       }
       for(const [i,route]of g.routes.entries())for(let t=0;t<=1;t+=.005){
         const p={x:route.from.x+(route.to.x-route.from.x)*t,y:route.from.y+(route.to.y-route.from.y)*t};
@@ -82,7 +110,7 @@ test('landforms: layered drawings restore canvas state, use finite coordinates a
   const g=geometry('A01',375,812),plan=planBattlefieldLandforms(375,g.height,g.camps,g.routes,'A01');
   let state:Record<string,unknown>={fillStyle:'red',strokeStyle:'blue',lineWidth:9,lineCap:'butt',lineJoin:'miter'},stack:typeof state[]=[],ops:string[]=[];const initial={...state};
   const ctx=new Proxy({}, {get(_t,key){if(key in state)return state[String(key)];return(...args:unknown[])=>{ops.push(String(key));for(const arg of args)if(typeof arg==='number')assert.ok(Number.isFinite(arg));if(key==='save')stack.push({...state});if(key==='restore'){assert.ok(stack.length);state=stack.pop()!;}};},set(_t,key,v){state[String(key)]=v;return true;}}) as CanvasRenderingContext2D;
-  drawBattlefieldLandforms(ctx,plan,'A01');drawBattlefieldBridges(ctx,plan);assert.equal(stack.length,0);assert.deepEqual(state,initial);
+  drawBattlefieldLandforms(ctx,plan);drawBattlefieldBridges(ctx,plan);assert.equal(stack.length,0);assert.deepEqual(state,initial);
   assert.ok(!ops.includes('fillText'));assert.ok(ops.length<1300,'bounded number of geography objects');
 });
 
@@ -100,4 +128,28 @@ test('ambient pockets stay bounded, reproducible and outside camps, roads, bridg
       for(const b of p.bridges)assert.ok(Math.hypot(d.x-b.x,d.y-b.y)>=b.length/2+b.width/2+d.radius);
     }
   }
+});
+
+test('bridges reuse one atlas draw per crossing, with screen-space shadows and an unobstructed fallback',async()=>{
+  await loadPaintedFixture();
+  for(const [row,ids] of [['A01','L01'],['A02','L02'],['A03','L03']].entries())for(const id of ids)for(const dpr of [2,3]){
+    const plan=crossingPlan({x:60,y:100},{x:300,y:400},id),deck=plan.bridges[0]!;
+    const {ctx,depth}=canvasRecorder(),draws:number[][]=[],angles:number[]=[];
+    ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
+    ctx.rotate=angle=>angles.push(angle);
+    ctx.drawImage=(image:CanvasImageSource,...coords:number[])=>{
+      const sheet=image as HTMLImageElement;
+      if(sheet.src===ART_SOURCES.bridges)draws.push([coords[1]!/sheet.height,coords[3]!/sheet.height,...coords.slice(4),ctx.shadowBlur/dpr,ctx.shadowOffsetX/dpr,ctx.shadowOffsetY/dpr]);
+    };
+    drawBattlefieldBridges(ctx,plan,[0],dpr);
+    assert.deepEqual(angles,[deck.angle]);assert.equal(draws.length,1);
+    assert.deepEqual(draws[0]!.slice(0,6),[row/3,1/3,-deck.length/2,-deck.width/2,deck.length,deck.width]);
+    assert.ok(draws[0]!.slice(6).every(size=>size>1&&size<4),'offset and softness stay small in logical pixels');
+    assert.equal(depth(),0);assert.equal(ctx.shadowBlur+ctx.shadowOffsetX+ctx.shadowOffsetY,0);
+  }
+  const {ctx,depth}=canvasRecorder(),plan=crossingPlan({x:60,y:100},{x:300,y:400});
+  let attempts=0,marks=0;
+  ctx.drawImage=()=>{attempts++;throw Error('missing atlas');};ctx.fillRect=()=>{marks++;};
+  drawBattlefieldBridges(ctx,plan,[0]);drawBattlefieldBridges(ctx,plan,[0]);
+  assert.equal(attempts,1);assert.equal(marks,0);assert.equal(depth(),0);
 });

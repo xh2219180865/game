@@ -1,9 +1,9 @@
 import type {Battle,Point} from '../core/types.ts';
 
 const COURTS={
-  A01:{edge:'#433C3014',earth:'#8C785F26',center:'#756C5640',yard:'#BFA57930',stone:'#8B847555',joint:'#655E4F80',slab:'#A5937340',slabEdge:'#75684E50',seam:'#645F4166'},
-  A02:{edge:'#778D8A20',earth:'#8D9B8826',center:'#7B837340',yard:'#87937B30',stone:'#AAB6B066',joint:'#82989060',slab:'#A7B39F40',slabEdge:'#96A79F50',seam:'#E4EBE470'},
-  A03:{edge:'#8F826E20',earth:'#98866A26',center:'#84745440',yard:'#9D876330',stone:'#A0927266',joint:'#94897360',slab:'#AA977740',slabEdge:'#A2988150',seam:'#9C927B55'},
+  A01:{edge:'#433C3014',earth:'#8C785F26',center:'#756C5640',yard:'#BFA57930',stone:'#8B847555',joint:'#655E4F80',seam:'#645F4166'},
+  A02:{edge:'#778D8A20',earth:'#8D9B8826',center:'#7B837340',yard:'#87937B30',stone:'#AAB6B066',joint:'#82989060',seam:'#E4EBE470'},
+  A03:{edge:'#8F826E20',earth:'#98866A26',center:'#84745440',yard:'#9D876330',stone:'#A0927266',joint:'#94897360',seam:'#9C927B55'},
 } as const;
 
 /** Settled earth and flush stone courts. These marks do not add terrain or rules. */
@@ -37,18 +37,6 @@ export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:
       ctx.quadraticCurveTo(-w*1.12,h*.04,-w*.84,-h*.42);ctx.closePath();ctx.fill();
     };
     court(0,palette.edge);court(3,palette.earth);court(7,central?palette.center:palette.yard);
-    // Worn forecourts join the settlement to its land, with small type-specific working yards.
-    if(!central){
-      ctx.save();ctx.globalAlpha*=.5;
-      ctx.fillStyle=b.mapId==='A02'?'#777D68':'#826F49';
-      ctx.beginPath();ctx.moveTo(-35,9);ctx.lineTo(-14,5);ctx.lineTo(-6,20);ctx.lineTo(-29,25);ctx.closePath();ctx.fill();
-      ctx.strokeStyle=b.mapId==='A02'?'#A6AB94':'#B19B6F';ctx.lineWidth=.8;
-      for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(-32+i*5,10);ctx.lineTo(-27+i*5,22);ctx.stroke();}
-      ctx.restore();
-    }
-    // A shared upper-left light grounds the roof above the flat yard, without a token-shaped base.
-    ctx.fillStyle='#29271F25';ctx.beginPath();ctx.moveTo(-21,1);ctx.lineTo(18,-3);
-    ctx.lineTo(34,13);ctx.lineTo(16,20);ctx.lineTo(-12,16);ctx.closePath();ctx.fill();
     if(central){
       // A chamfered stone square defines the central objective; paths can meet every side.
       ctx.save();ctx.beginPath();ctx.moveTo(-35,-19);ctx.lineTo(32,-19);ctx.lineTo(43,-10);
@@ -60,12 +48,6 @@ export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:
         for(let col=-3;col<=3;col++){const x=col*15+(row%2)*7.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+9);ctx.stroke();}
       }
       ctx.restore();
-    }else{
-      // A few broad worn slabs sit at the gate. The open centre stays free of decoration.
-      ctx.fillStyle=palette.slab;ctx.strokeStyle=palette.slabEdge;ctx.lineWidth=.6;
-      for(const [x,y,w]of [[-23,13,14],[-7,15,16],[11,12,12]] as const){
-        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+w,y-1);ctx.lineTo(x+w+1,y+5);ctx.lineTo(x+1,y+6);ctx.closePath();ctx.fill();ctx.stroke();
-      }
     }
     // Flat grass, wind-scoured snow or sandstone seams stay inside each court.
     ctx.strokeStyle=palette.seam;ctx.lineWidth=.8;ctx.lineCap='round';

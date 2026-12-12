@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
 import { CARD_IDS } from '../src/core/progress.ts';
-import { applyBattleAction, factionOf } from '../src/core/battle.ts';
+import { applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
+import { cardTargetPreview } from '../src/render/battle-presentation.ts';
 import { ALL_ACTIVE_IDS, TACTICS } from '../src/core/tactics.ts';
 import { CARDS, PASSIVE_IDS } from '../src/core/progress.ts';
 
@@ -25,9 +26,69 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
   assert.ok(!v.regions.some(r=>r.id==='orders-next'));
   for(const r of v.regions.filter(r=>r.id.startsWith('card-')))assert.ok(r.w>=44&&r.h>=44&&r.x>=0&&r.x+r.w<=width!&&r.y+r.h<=height!-24);
   assert.ok(!labels.includes('就绪'));
-  tap('card-rampart');draw();assert.equal(v.card,'rampart');assert.ok(labels.includes('已选'));v.cancel();draw();
-  const city=s.match!.battle.camps.find(c=>c.owner==='P')!;assert.equal(await s.action({kind:'card',cardId:'supply',targetId:city.id}),true);draw();assert.ok(labels.includes('24秒'));assert.ok(!labels.includes('就绪'));
+  tap('card-rampart');draw();assert.equal(v.card,'rampart');assert.ok(!labels.includes('已选'));v.cancel();draw();
+  const city=s.match!.battle.camps.find(c=>c.owner==='P')!;assert.equal(await s.action({kind:'card',cardId:'supply',targetId:city.id}),true);draw();
+  const title=labels.indexOf(CARDS.supply.short);assert.ok(title>=0);
+  assert.deepEqual(labels.slice(title+1,title+3),['24','s']);assert.ok(!labels.includes('就绪'));
+  assert.equal(v.regions.find(r=>r.id==='card-supply')!.label,`${CARDS.supply.name}，冷却 24 秒`);
   tap('card-supply');draw();assert.equal(v.card,null);assert.equal(factionOf(s.match!.battle,'P')!.orders!.readyAt.supply,24000);
+});
+
+for(const revision of ['1.6','1.7','1.8'] as const)test(`selected ${revision} order eases up with its hit region at 390×844`,async()=>{
+  const {s,v,draw,tap}=await harness(390,844);
+  await s.start('A01');s.profile!.settings.reducedMotion=false;
+  const b=createBattle('A01',{id:'lift',ruleRevision:revision,firstDragCompleted:true,inventory:{march:1}});
+  s.match!.battle=b;draw();
+  const find=()=>v.regions.find(r=>r.id==='card-march')!;
+  const initial=find(),state=JSON.stringify(b);
+  tap('card-march');assert.equal(v.card,'march');
+  v.draw(110);assert.equal(initial.y-find().y,7);
+  v.draw(190);assert.equal(initial.y-find().y,8);
+  const lifted=find();assert.equal(lifted.x,initial.x);assert.equal(lifted.h,initial.h);
+  v.down(2,lifted.x+lifted.w/2,lifted.y+2);v.up(2,lifted.x+lifted.w/2,lifted.y+2);
+  assert.equal(v.card,null);v.draw(220);assert.equal(find().y,initial.y);
+  s.profile!.settings.reducedMotion=true;tap('card-march');v.draw(221);assert.equal(find().y,initial.y-8);
+  assert.equal(JSON.stringify(b),state);
+});
+
+for(const [revision,cap] of [['1.5',6],['1.6',6],['1.7',12],['1.8',10]] as const){
+  test(`supply ${revision}: selection, target preview and execution share the same limit`,async()=>{
+    const h=await harness(390,844);
+    await h.s.start('A01');
+    const b=createBattle('A01',{id:'supply',ruleRevision:revision,firstDragCompleted:true,loadout:['supply','march'],inventory:{mobilize:0,march:0,supply:1,feint:0}});
+    h.s.match!.battle=b;
+    h.draw();h.tap('card-supply');h.draw();
+    assert.equal(h.v.card,'supply');assert.ok(h.labels.join('').includes(`最多补 ${cap} 兵`));
+    const city=b.camps.find(c=>c.owner==='P')!;
+    for(const [count,expected] of [[20,cap],[48,2],[50,0]] as const){
+      const copy=structuredClone(b),target=copy.camps.find(c=>c.id===city.id)!;target.garrison=count;
+      const preview=cardTargetPreview(copy,'supply',target);
+      assert.equal(preview.valid,expected>0);
+      if(expected)assert.ok(preview.message.includes(`松手补 ${expected} 兵`));
+      const before=JSON.stringify(copy);
+      const result=applyBattleAction(copy,{kind:'card',cardId:'supply',targetId:city.id,faction:'P',sequence:1});
+      assert.equal(result.ok,preview.valid);assert.equal(target.garrison,count+expected);
+      if(!expected)assert.equal(JSON.stringify(copy),before);
+    }
+  });
+}
+
+test('home routes outstanding rewards and reports directly and handles failed battle saves',async()=>{
+  const h=await harness(390,844);
+  await h.s.startFormal();await h.s.forfeit();
+  const p=h.s.profile!,report=p.latestResult!;report.resultAcknowledged=false;
+  p.choice={choiceId:'pending',matchId:report.matchId,kind:'mixed',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  h.draw();h.tap('primary');assert.equal(h.s.page,'result');assert.equal(h.s.match,null);
+  report.resultAcknowledged=true;h.s.page='home';
+  h.draw();h.tap('primary');assert.equal(h.s.page,'choice');assert.equal(h.s.match,null);
+  p.choice=null;h.s.page='home';h.draw();h.failWrites();h.tap('primary');await idle(h.s);
+  assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);
+});
+
+test('leaderboard gives the local score and availability without cloud or multiplayer disclaimers',async()=>{
+  const h=await harness(390,844);h.s.profile!.qualifiedArenaWins=7;h.s.page='leaderboard';h.draw();
+  assert.match(h.labels.join(''),/7 胜.*好友榜暂未开放.*本机/);
+  assert.doesNotMatch(h.labels.join(''),/不是真人对战|云存档|不会上传/);
 });
 
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open strategy catalogue ${width}: every card and current rule remain reachable without writes`,async()=>{
@@ -42,11 +103,15 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
 });
 
 test('arrow rain feedback displays actual capped casualties instead of its nominal damage',async()=>{
-  for(const guard of [20,3]){
+  for(const [guard,loss] of [[20,6],[3,3],[41,9]] as const){
     const {s,v,draw,labels}=await harness(375,812);await s.startFormal();const b=s.match!.battle,target=b.camps.find(c=>c.id==='A01-N4')!;
     target.owner='E1';target.garrison=guard;target.nextShotAtMs=4800;draw();
     const r=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});assert.equal(r.ok,true);v.events(r.events);draw();
-    assert.ok(labels.includes(`-${Math.min(6,guard)}`));assert.equal(target.garrison,Math.max(0,guard-6));
+    assert.equal(target.garrison,guard-loss);
+    assert.equal(r.events.find(e=>e.type==='garrison-loss')?.amount,loss);
+    b.gameMs=279;draw();assert.ok(!labels.includes(`-${loss}`));
+    for(const t of [280,355,979]){b.gameMs=t;draw();assert.equal(labels.filter(value=>value===`-${loss}`).length,1);}
+    b.gameMs=980;draw();assert.ok(!labels.includes(`-${loss}`));
   }
 });
 
@@ -86,7 +151,7 @@ test('tap failure clears selection; subsequent upgrade and normal troop drag rem
 test('tap march then troop drag preserves accelerated dispatch and consumes its own cooldown',async()=>{
   const h=await battleHarness();h.tap('card-march');h.draw();const p=h.point('A01-P1'),t=h.point('A01-N4');
   h.v.down(1,p.x,p.y);h.v.up(1,t.x,t.y);await idle(h.s);assert.equal(h.v.card,null);
-  assert.equal(h.s.match!.battle.armies.length,1);assert.equal(factionOf(h.s.match!.battle,'P')!.orders!.readyAt.march,22000);
+  assert.equal(h.s.match!.battle.armies.length,1);assert.equal(factionOf(h.s.match!.battle,'P')!.orders!.readyAt.march,24000);
 });
 for(const change of ['full','captured','cooling'] as const)test(`drag release rechecks target and availability after ${change}`,async()=>{
   const h=await battleHarness(),city=h.s.match!.battle.camps.find(c=>c.owner==='P')!,p=h.point(city.id),r=h.v.regions.find(r=>r.id==='card-supply')!;

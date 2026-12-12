@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle } from '../src/core/battle.ts';
 import { MAPS, neighbors } from '../src/core/maps.ts';
-import { drawRoads, marchTrail, roadSegment, shotAccent, tacticalAccent, tacticalDuration } from '../src/render/tactical-art.ts';
+import { drawRoads, marchTrail, roadSegment, shotAccent, tacticalAccent, tacticalDuration, upgradeAccent } from '../src/render/tactical-art.ts';
+import { battleAccentCost, placeUpgradeCost } from '../src/render/battle-presentation.ts';
 import { arrivalAccent, departureAccent } from '../src/render/art.ts';
 
 type Call={op:string;args:unknown[];style:Record<string,unknown>};
@@ -21,12 +22,46 @@ function drawing(){
   return {ctx,calls,balanced(){assert.equal(stack.length,0);assert.deepEqual(state,initial);}};
 }
 
+test('upgrade waves share the node centre, expand once and respect reduced motion and field limits',()=>{
+  const wave=(age:number,tier=3,reduced=false,scale=1)=>{
+    const d=drawing();upgradeAccent(d.ctx,{x:32,y:60},tier,scale,age,reduced);d.balanced();return d.calls;
+  };
+  const radius=(age:number,tier=3)=>{
+    const ops=wave(age,tier),rings=ops.filter(c=>c.op==='ellipse');
+    assert.equal(rings.length,1);assert.deepEqual(rings[0]!.args.slice(0,2),[32,60]);
+    assert.ok(!ops.some(c=>c.op==='fillText'||c.op==='strokeText'));
+    return Number(rings[0]!.args[2]);
+  };
+  assert.ok(radius(0)<radius(200)&&radius(200)<radius(499)&&radius(499)<=49);
+  assert.ok(radius(200,2)<radius(200));
+  assert.deepEqual(wave(0,3,true),wave(499,3,true));
+  for(const age of [-1,500,NaN,Infinity])assert.deepEqual(wave(age),[]);
+  for(const tier of [0,1,2.5,4,NaN])assert.deepEqual(wave(100,tier),[]);
+  for(const scale of [0,-1,NaN,Infinity])assert.deepEqual(wave(100,2,false,scale),[]);
+  assert.equal(battleAccentCost({id:1,type:'upgrade',atMs:0}),2);
+});
+
+test('upgrade costs prefer the roof and avoid nearby marching counts and the top bar',()=>{
+  const bounds={x:8,y:100,w:374,h:600};
+  const center=placeUpgradeCost('home',160,210,40,bounds,[])!;
+  assert.equal(center.x+center.w/2,160);assert.ok(center.y+center.h<210);
+  const side=placeUpgradeCost('home',160,210,40,bounds,[center])!;
+  assert.ok(side.x>=center.x+center.w&&side.x<=center.x+60);
+  assert.equal(placeUpgradeCost('home',10,110,40,bounds,[])!.y,100);
+  assert.equal(placeUpgradeCost('home',10,110,40,bounds,[bounds]),undefined);
+  const blocked={x:8,y:100,w:374,h:103},roof={x:100,y:210,w:120,h:40};
+  assert.equal(placeUpgradeCost('home',160,210,40,bounds,[blocked,{...roof,buildingId:'home'}])!.y,216);
+  assert.equal(placeUpgradeCost('home',160,210,40,bounds,[blocked,{...roof,buildingId:'other'}]),undefined);
+});
+
 test('roads expose only the selected real exits, stay under cities and leave legacy games unchanged',()=>{
   for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])for(const scale of [.6,.997,1.15]){
     const b=createBattle(id,{id:'roads',firstDragCompleted:true}),before=JSON.stringify(b),source=b.camps.find(c=>c.owner==='P')!;
     const d=drawing();drawRoads(d.ctx,b,p=>({x:p.x*scale,y:p.y*scale}),source.id,scale);d.balanced();
-    assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===3&&c.style.strokeStyle==='#6D6654').length,neighbors(b,source.id).length);
-    assert.equal(d.calls.filter(c=>c.op==='fill'&&['#594B362A','#59605428','#69563D2B'].includes(String(c.style.fillStyle))).length,MAPS[id].roads.length,'one translucent soil envelope for each real route');
+    assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===2.4&&c.style.strokeStyle==='#604021').length,neighbors(b,source.id).length);
+    assert.equal(d.calls.filter(c=>c.op==='fill'&&c.style.fillStyle==='#FFDB91EF').length,neighbors(b,source.id).length);
+    assert.equal(d.calls.filter(c=>c.op==='fill'&&['#35221170','#373C3B65','#51301670'].includes(String(c.style.fillStyle))).length,MAPS[id].roads.length,'one dark soil envelope for each real route');
+    assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===1.1*scale).length,MAPS[id].roads.length,'broken wheel tracks stay on each route');
     for(const [a,z]of MAPS[id].roads){
       const from=b.camps.find(c=>c.id===a)!,to=b.camps.find(c=>c.id===z)!;
       const segment=roadSegment(from,to,28)!;

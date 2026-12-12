@@ -90,8 +90,9 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
   for(const id of ['settings','primary','lessons','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
-  if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('旧锦囊、兵法、待选已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
-  if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 55'));}
+  assert.doesNotMatch(seen.text,/周一清零|外观永存/);
+  if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('上周兵法、库存和奖励已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
+  if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 61'));}
   unchanged(h,before);
   find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
 });
@@ -137,7 +138,7 @@ for(const [width,height]of SIZES)test(`painted library ${width}×${height}: lock
   p.choice={choiceId:'pending-painted',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
   h.s.page='library';h.s.returnPage='home';h.draw();const before=baseline(h),seen=scan(h);assert.ok(!seen.ids.has('library-claim'));
   open(h,'fortification');h.draw();const detail=scan(h);
-  assert.ok(detail.text.includes('解锁条件：通关'));assert.ok(detail.text.includes('塔营与升级'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes('首张容量 +4%'));assert.ok(detail.text.includes('不补兵、不减伤'));
+  assert.ok(detail.text.includes('解锁条件：通关'));assert.ok(detail.text.includes('第一次夺城'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes('首张容量 +10%'));assert.ok(detail.text.includes('升级所需驻军减少 6 兵'));assert.doesNotMatch(detail.text,/不补兵|不减伤|不免费补兵/);
   tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'home-result').label,'待领战赏');tap(h,'home-result');h.draw();assert.equal(h.s.page,'choice');unchanged(h,before);
 });
 
@@ -169,14 +170,20 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: selec
     h.s.page='home';h.draw();const claims=choice(h,candidates),before=baseline(h);
     for(const id of candidates){
       select(h,id);assert.equal(h.v.selectedChoice,id);
+      assert.equal((h.v as any).maxScroll,0,`${id}: core reward information fits on the first screen`);
+      assert.ok(h.d.texts.filter(t=>/库存|层数|% →/.test(t.text)).every(t=>t.visible&&t.y+t.size/2<=height-h.v.viewport.bottom-114));
       const seen=scan(h),card=CARDS[id],p=h.s.profile!,value=card.kind==='active'?p.activeInventory[id as keyof typeof p.activeInventory]:p.passiveLevels[id as keyof typeof p.passiveLevels];
       assert.ok(seen.text.includes(`${card.kind==='active'?'库存':'层数'} ${value} → ${value+1}`),`${id}: exact quantity`);
       if(card.kind==='passive'){
-        const expected=id==='farming'?'产速 +10.00% → +11.11%':id==='logistics'?'移速 +8.33% → +9.00%':'容量 +12.00% → +12.73%';
+        const expected=id==='farming'?'产速 +8.00% → +8.33%':id==='logistics'?'普通移速 +17.50% → +17.86%':'一级城容量 63 → 64';
         assert.ok(seen.text.includes(expected),`${id}: before/after passive bonus`);
       }
       // Tap the focused card to read the complete rule, then return without claiming.
-      find(h,`choice-${id}`);tap(h,`choice-${id}`);h.draw();find(h,'card-rules');tap(h,'card-rules');h.draw();
+      find(h,`choice-${id}`);tap(h,`choice-${id}`);h.draw();
+      assert.equal((h.v as any).detailMaxScroll,0,`${id}: no scrolling for basic card rules`);
+      assert.ok(h.v.regions.some(r=>r.id==='card-rules'&&r.h>=44&&r.y+r.h<=height-h.v.viewport.bottom-64));
+      assert.ok(h.d.texts.some(t=>t.visible&&t.text===card.name));
+      tap(h,'card-rules');h.draw();
       assert.ok(scan(h).text.includes(description(id)),`${id}: complete rule is reachable`);tap(h,'card-sheet-done');h.draw();
       const confirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(confirm.label,`领赏 · ${card.short} ×1`);assert.ok(confirm.h>=44);unchanged(h,before);
     }
@@ -245,5 +252,11 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: callb
 
 for(const count of [1,2,3])test(`choice ${count}: default centered candidate can be claimed without selecting a card`,async()=>{
   const h=await harness(375,812),ids=(['mobilize','supply','farming'] as CardId[]).slice(0,count),claims=choice(h,ids);
+  assert.ok(scan(h).text.includes(['','领取兵法','兵法二选一','兵法三选一'][count]!));
+  assert.equal(find(h,'abandon-choice').label,'放弃奖励');
+  tap(h,'abandon-choice');h.draw();
+  assert.equal(h.v.modal?.title,'确定放弃本次奖励？');
+  assert.equal(h.v.modal?.body,'放弃后本次战赏不再补发。');
+  tap(h,'modal-cancel');h.draw();
   assert.equal(h.v.selectedChoice,ids[Math.floor(count/2)]);tap(h,'claim');await idle();assert.deepEqual(claims,[ids[Math.floor(count/2)]]);
 });

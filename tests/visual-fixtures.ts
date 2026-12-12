@@ -6,10 +6,12 @@ import type { Page } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
 import { createBattle, applyBattleAction, advanceBattle, factionOf } from '../src/core/battle.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
-import { freshProfile, CARD_IDS,observeTime,nextWeekAt } from '../src/core/progress.ts';
+import { freshProfile, CARD_IDS,TIERED_MERIT,observeTime,nextWeekAt } from '../src/core/progress.ts';
 import { fraction } from '../src/core/fraction.ts';
 import type { BattleEvent } from '../src/core/types.ts';
-import { COLORS, building, campPennant, marchingSoldier, soldier } from '../src/render/art.ts';
+import { COLORS, building, campPennantWidth, marchingSoldier, soldier } from '../src/render/art.ts';
+import { CAMP_EMBLEM_WIDTH, drawBattleBuilding, drawCityPlaque } from '../src/render/city-identity.ts';
+import { BASE_CAPACITY, CAMP_CONFIG, CURRENT_RULES } from '../src/core/config.ts';
 import { createStatePressure } from './pressure-fixture.ts';
 import { loadArt } from '../src/render/assets.ts';
 import { infantryWalkFrame, infantryDistanceFrame } from '../src/render/sample-sprite-regions.ts';
@@ -104,13 +106,9 @@ if(['reinforce','capture','supply','mobilize','feint','dispatch','march'].includ
   }
   p.activeInventory={...factionOf(b,'P')!.inventory};
 }
-if(scene==='readability'||scene==='readability-live'){
-  b=createBattle('A01',{id:'readability',ruleRevision:'1.8',firstDragCompleted:true});
-  if(scene==='readability'){
-  const types=['barracks','archery','relay','fort'] as const;
-  b.camps.forEach((c,i)=>{c.type=types[i%4]!;c.tier=(i%3+1) as 1|2|3;c.garrison=[43,76,140][i%3]!;});
-  factionOf(b,'P')!.orders!.readyAt.supply=12000;
-  }
+if(scene==='readability-live'){
+  const map=params.get('map');
+  b=createBattle(map==='A02'||map==='A03'?map:'A01',{id:'readability-live',...CURRENT_RULES,firstDragCompleted:true});
 }
 // Isolated art fixture: synthetic committed-event samples, never persisted or ranked.
 if(scene==='fx-showcase'||scene==='fx-weapons'){
@@ -142,7 +140,7 @@ if(settingsPreview){
   profile.settings.reducedMotion=params.get('motion')==='reduced';
   session.profile=profile;
 }
-if(session.page==='recovery')session.error='存档校验失败。原记录已保留，可以重新读取、恢复完整副本或进入临时无奖励练兵。';
+if(session.page==='recovery')session.error='存档校验异常，请尝试重新读取，原有记录已为您保留。';
 if(session.page==='pause'){b.status='paused';p.activeMatch!.realStartedAt=now-86400001;}
 if(scene==='friend-invite'){
  p.activeMatch=null;p.choice=null;p.latestResult=null;session.page='home';
@@ -151,7 +149,15 @@ if(scene==='friend-invite'){
 if(scene==='first-session'){p.rankPoints=0;p.highestRankPoints=0;p.activeMatch=null;p.choice=null;p.latestResult=null;p.firstDragCompleted=false;p.tutorialFirstWins=[];session.page='home';}
 if(scene?.startsWith('result-')){
  p.activeMatch=null;const r=p.latestResult!;
- if(scene==='result-tie'||scene==='result-reversal'){r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;}
+ if(scene==='result-tie'){
+   const result=r.result!,own=result.stats[0]!;
+   result.independentWinner=null;result.ranks.E1=1;
+   Object.assign(result.stats[1]!,{camps:own.camps,troops:own.troops,rank:1});
+   r.qualified=false;r.winsAfter=r.winsBefore;r.meritPolicy='tiered-v2';r.playerDispatched=true;
+   r.rankDeltaApplied=r.rankDeltaRequested=TIERED_MERIT.tied;r.rankPointsBefore=r.rankPointsAfter-r.rankDeltaApplied;
+   p.choice!.candidateIds=r.fixedChoices=['logistics','fortification'];
+ }
+ if(scene==='result-reversal'){r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;}
  if(scene==='result-reversal'){session.finale.matchId=r.matchId;session.finale.reversed=true;}
  if(scene==='result-loss'){p.choice=null;r.result!.playerRank=2;r.result!.independentWinner='E1';r.result!.stats[0]!.camps=2;r.result!.stats[0]!.rank=2;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.rank=1;r.result!.ranks={P:2,E1:1,E2:3,E3:4};r.rankDeltaRequested=0;r.rankDeltaApplied=0;r.rankPointsBefore=r.rankPointsAfter;}
  r.campaignCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});
@@ -197,21 +203,30 @@ if(scene==='fx-showcase'||scene==='fx-weapons'){b.gameMs=134999;view.draw(0);b.g
 if(feedback.length){view.events(feedback);const at=Number(params.get('at'));view.events(advanceBattle(b,b.gameMs+(params.has('at')&&[0,80,120,159,160,180,219,220,279,280,300,400,449,450,549,550,799,800].includes(at)?at:scene==='march'?400:80)));}
 function identitySheet(){
   const {width:w,height:h}=view.viewport;
-  ctx.fillStyle=COLORS.paper;ctx.fillRect(0,0,w,h);ctx.fillStyle=COLORS.ink;ctx.textAlign='center';ctx.font='600 18px sans-serif';ctx.fillText('阵营配色与四类三级营地',w/2,28);
-  for(const [i,id]of (['P','E1','E2','E3',null] as const).entries()){
-    const x=w*(i+.5)/5;building(ctx,x,53,22,'barracks',2,id);ctx.fillStyle=COLORS.ink;ctx.font='12px sans-serif';ctx.fillText(['赤·你','蓝·电脑','绿·电脑','紫·电脑','中立'][i]!,x,87);
+  const heading=Math.min(76,h*.09),rowHeight=(h-heading-20)/4;
+  const unit=Math.min(w/440,rowHeight/118),font=Math.min(24,w/27);
+  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#F6F0E2';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#352D23';ctx.fillRect(0,0,w,heading);
+  ctx.font=`600 ${font}px sans-serif`;ctx.fillStyle='#F9E8C6';
+  ['一级城池','二级城池','三级城池','行军兵种'].forEach((label,i)=>ctx.fillText(label,w*(i+.5)/4,heading/2));
+  for(const [row,type]of (['barracks','archery','relay','fort'] as const).entries()){
+    const top=heading+row*rowHeight,mid=top+rowHeight/2;
+    if(row%2){ctx.fillStyle='#EEE6D6';ctx.fillRect(0,top,w,rowHeight);}
+    for(const tier of [1,2,3] as const){
+      const camp={...b.camps[0]!,type,tier,owner:'P' as const,ability:undefined};
+      ctx.save();ctx.translate(w*(tier-.5)/4,mid+11*unit);ctx.scale(unit,unit);
+      drawBattleBuilding(ctx,0,16-22*1.2,33.6,camp,true);
+      drawCityPlaque(ctx,{x:CAMP_EMBLEM_WIDTH/2,y:27,width:campPennantWidth(ctx,camp.garrison)},camp,BASE_CAPACITY[tier],0,true,false,false);
+      ctx.restore();
+    }
+    const cfg=CAMP_CONFIG[type],x=w*7/8;
+    marchingSoldier(ctx,x,mid+6*unit,cfg.troop,'P',unit*2.4,0,0,1,1);
+    ctx.fillStyle='#563D28';ctx.font=`600 ${font}px sans-serif`;
+    const name=type==='fort'?'铁卫营':cfg.troopName+'营';
+    ctx.fillText(w>=700?`${name} · ${cfg.troopName}`:cfg.troopName,x,mid+34*unit);
   }
-  const rowHeight=Math.min(105,(h-180)/4);
-  for(const [row,type]of (['barracks','archery','relay','fort'] as const).entries())for(const tier of [1,2,3]){
-    const x=w*(tier-.5)/3,y=121+row*rowHeight;
-    building(ctx,x,y+13,23,type,tier,'E2');
-    campPennant(ctx,x,y+43,30,'E2',false,tier);
-    ctx.fillStyle=COLORS.ink;
-    ctx.font='13px sans-serif';ctx.fillText(['步兵营','弓营','骑营','塔营'][row]!,x,y+66);
-  }
-  for(const [i,type]of (['infantry','archer','cavalry','guard'] as const).entries()){
-    const x=w*(i+.5)/4,y=h-47;soldier(ctx,x,y,type,'P',1.4);ctx.fillStyle=COLORS.ink;ctx.font='12px sans-serif';ctx.fillText(['步兵','弓兵','骑兵','守备兵'][i]!,x,y+25);
-  }
+  ctx.restore();
 }
 function sampleSheet(t:number){
   const {width:w,height:h}=view.viewport;
@@ -236,7 +251,7 @@ function troopSheet(t:number){
   const rowHeight=Math.min(165,(h-110)/4);
   for(const [row,type]of (['infantry','archer','cavalry','guard'] as const).entries()){
     const y=105+row*rowHeight;
-    ctx.fillStyle=COLORS.ink;ctx.font='600 14px sans-serif';ctx.fillText(['步兵','弓兵','骑兵','守备兵'][row]!,w/2,y-15);
+    ctx.fillStyle=COLORS.ink;ctx.font='600 14px sans-serif';ctx.fillText(['步兵','弓兵','骑兵','铁卫兵'][row]!,w/2,y-15);
     for(let col=0;col<6;col++)soldier(ctx,w*(col+.5)/6,y+35,type,'P',1.2,0,0,1,col);
     const distance=clock/1000*24*speed;
     for(let slot=0;slot<3;slot++)marchingSoldier(ctx,w/2+(slot-1)*33,y+88,type,'P',1,0,0,-1,infantryDistanceFrame(distance,slot,moving));

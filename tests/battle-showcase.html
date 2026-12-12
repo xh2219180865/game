@@ -2,14 +2,14 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>谋定山河 · 战场表现样板</title>
+<title>{{GAME_TITLE}} · 战场表现样板</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#181c19;color:#e8ddc4;font:15px system-ui}main{display:flex;align-items:flex-start;justify-content:center;gap:28px;padding:20px}canvas{display:block;touch-action:none;box-shadow:0 18px 60px #0008}aside{width:230px;padding-top:24px}h1{font:26px serif;margin:0 0 16px}p{line-height:1.7;color:#aaa996}button{border:1px solid #746344;border-radius:3px;background:#302c22;color:#e8ddc4;font:15px system-ui;padding:12px 14px;cursor:pointer;min-height:44px}button:hover{background:#514432}.scenes{display:grid;grid-template-columns:1fr 1fr;gap:8px}.play{display:flex;gap:8px;margin-top:20px}#caption{color:#ddbe7c;min-height:48px}@media(max-width:680px){main{flex-direction:column;align-items:center;padding:0;gap:0}aside{width:100%;max-width:430px;padding:20px}h1{font-size:22px}}
 </style>
 <main><canvas aria-label="战场表现样板"></canvas><aside>
 <h1>战场表现样板</h1>
 <p>点击切换，直接看效果。</p>
-<div class="scenes"><button data-scene="capture">行军夺城</button><button data-scene="clash">攻城受阻</button><button data-scene="fire">粮仓火袭</button><button data-scene="muster">营门征兵</button><button data-scene="supply">乡勇入营</button><button data-scene="march">兼行急进</button></div>
+<div class="scenes"><button data-scene="capture">行军夺城</button><button data-scene="clash">攻城受阻</button><button data-scene="fire">火烧连营</button><button data-scene="muster">营门征兵</button><button data-scene="supply">奇兵驰援</button><button data-scene="march">急行强袭</button></div>
 <p id="caption" aria-live="polite"></p>
 <button data-scene="reset">重置后自由试玩</button>
 <div class="play"><button id="clock">定格画面</button><button id="step">前进 0.1 秒</button></div>
