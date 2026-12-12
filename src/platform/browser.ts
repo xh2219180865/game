@@ -51,7 +51,7 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();view.wheel(e.deltaY);},{p
 window.addEventListener('resize',resize);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){view.cancel();audio.suspend();void session.suspend();}else{void retryArt().then(reportArt);}last=performance.now();});
 window.addEventListener('pagehide',()=>{view.cancel();audio.suspend();void session.suspend();});
-window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();void session.pause('recovery');session.error='其他窗口修改了本地记录，请重新读取后继续。';}});
+window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();session.recoveryKind='read';void session.pause('recovery');session.error='其他窗口修改了本地记录，请重新读取后继续。';}});
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
   if(session.page==='settings'&&!view.modal&&view.viewportUsable&&(e.key==='PageDown'||e.key==='PageUp')){
@@ -92,4 +92,4 @@ function frame(now:number):void{
   if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
   view.draw(now);accessibleControls();requestAnimationFrame(frame);
 }
-resize();document.querySelector('#boot')?.remove();void session.load().then(()=>{const code=new URLSearchParams(window.location.search).get('campaign');if(code!==null)session.importCampaign(code);});requestAnimationFrame(frame);
+resize();document.querySelector('#boot')?.remove();void session.load().then(()=>{const code=new URLSearchParams(window.location.search).get('campaign');if(code!==null)session.receiveChallenge(code);});requestAnimationFrame(frame);

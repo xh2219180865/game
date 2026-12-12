@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {weeklyMerit,recordWeekBest} from '../src/core/weekly-honors.ts';
+import {acknowledgeHonors,weeklyMerit,recordWeekBest} from '../src/core/weekly-honors.ts';
 import {freshProfile,observeTime,CARD_IDS,settleMatch} from '../src/core/progress.ts';
 import {createBattle} from '../src/core/battle.ts';
 import {defendedDamage,weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
@@ -71,5 +71,43 @@ for(const [width,height]of [[280,508],[375,812],[430,932]])test(`weekly ceremony
  assert.equal(v.modal?.title,'周结算封赏');assert.ok(d.texts.some(t=>t.text==='永久军功 +38'));assert.match(v.modal!.body,/5 城／137 兵/);assert.match(v.modal!.body,/屯田 3／神速 2／扩军 1/);
  for(const r of v.regions){assert.ok(r.y>=59&&r.y+r.h<=height!-34&&r.h>=44);}
  const before=JSON.stringify(h.s.profile);v.regions.find(r=>r.id==='modal-cancel')!.run();v.draw(1);assert.equal(v.modal,null);assert.equal(JSON.stringify(h.s.profile),before);
- await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);await h.s.load();v.draw(3);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,128);
+ await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
+ v.draw(3);assert.equal(v.modal?.title,'新周开启');assert.match(v.modal!.emphasis!,/屯田积谷 \+1 层/);
+ assert.equal(h.s.profile!.passiveLevels.farming,1);assert.equal(h.s.profile!.weeklyStarterBonusClaimed,true);
+ await h.s.load();v.draw(4);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,128);
+});
+
+for(const [wins,roll,expected] of [[2,0,null],[3,0,'farming'],[3,.4,'logistics'],[6,.9999,'fortification']] as const){
+ test(`weekly starter: ${wins} archived wins, roll ${roll}, grants only ${expected}`,()=>{
+  const p=profile();p.qualifiedArenaWins=wins;
+  const b=createBattle('A01',{id:'live',passives:p.passiveLevels});
+  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:SUNDAY,startWeekId:p.weekId};
+  const inherited=structuredClone(b.factions[0]!.passives),week=p.weekId;
+  observeTime(p,MONDAY);p.qualifiedArenaWins=7;
+  assert.equal(p.weeklyStarterBonusClaimed,false);
+  const previous=structuredClone(p.weeklyHonors!.passiveLevels);
+  let rolls=0;const random=()=>{rolls++;return roll;};
+  assert.ok(acknowledgeHonors(p,week,random));validateProfile(p);
+  assert.equal(p.weeklyHonors!.starterBonus,expected??undefined);
+  assert.equal(p.weeklyStarterBonusClaimed,!!expected);
+  assert.deepEqual(p.weeklyHonors!.passiveLevels,previous);assert.deepEqual(b.factions[0]!.passives,inherited);
+  for(const id of ['farming','logistics','fortification'] as const)assert.equal(p.passiveLevels[id],Number(id===expected));
+  const snapshot=structuredClone(p);assert.ok(acknowledgeHonors(p,week,random));assert.deepEqual(p,snapshot);assert.equal(rolls,Number(!!expected));
+  const next=p.weekId;observeTime(p,MONDAY+7*86400000);assert.equal(p.weeklyStarterBonusClaimed,false);
+  assert.equal(acknowledgeHonors(p,week,random),false);
+  assert.ok(acknowledgeHonors(p,next,random));assert.equal(p.weeklyStarterBonusClaimed,true);validateProfile(p);
+ });
+}
+test('bad starter sample, failed write, retry and duplicate acknowledgement keep a single layer',async()=>{
+ const p=profile();observeTime(p,MONDAY);const before=structuredClone(p);
+ assert.throws(()=>acknowledgeHonors(p,p.weeklyHonors!.weekId,()=>1),/random/);assert.deepEqual(p,before);
+ const h=await harness();h.time(MONDAY);await h.s.load();const week=h.s.profile!.weeklyHonors!.weekId;
+ h.fail('before');assert.equal(await h.s.acknowledgeWeeklyHonors(week),false);assert.equal(h.s.profile!.passiveLevels.farming,0);
+ h.fail('after');await h.s.load();await h.s.acknowledgeWeeklyHonors(week);h.fail('none');
+ const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels.farming,1);
+ assert.equal(restored.profile!.weeklyHonors!.starterBonus,'farming');assert.ok(await restored.acknowledgeWeeklyHonors(week));
+ assert.equal(restored.profile!.passiveLevels.farming,1);assert.equal(restored.profile!.cosmetics!.lifetimePassives!.farming,4);
+ assert.ok(await restored.startFormal());assert.equal(restored.match!.battle.factions[0]!.passives.farming,1);
+ const invalid=structuredClone(restored.profile!);invalid.weeklyHonors!.starterBonus='stratagem' as never;
+ assert.throws(()=>validateProfile(invalid),/起步礼/);
 });

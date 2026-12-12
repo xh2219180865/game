@@ -1,7 +1,7 @@
 import {factionColor} from './faction-palette.ts';
 import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
-import { decisiveStart, isDecisive } from '../core/pace.ts';
+import { DECISIVE_PRODUCTION, DECISIVE_SPEED, decisiveStart, isDecisive } from '../core/pace.ts';
 
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
 
@@ -91,7 +91,7 @@ export class DecisiveAtmosphere {
     const age=this.bannerAge(b.gameMs);if(age===null)return;
     const fade=reduced?1:Math.min(1,(2200-age)/350),y=top+88-(reduced?0:6*(1-Math.min(1,age/220)));
     c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,31);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,30);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('决战时刻 · 产兵×1.5 · 新出征移速×1.25',w/2,y+15.5);c.restore();
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} · 新出征移速×${DECISIVE_SPEED}`,w/2,y+15.5);c.restore();
   }
 }
 

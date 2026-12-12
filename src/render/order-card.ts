@@ -31,11 +31,12 @@ export const CARD_STYLE:Record<CardId,{accent:keyof typeof accents;tag:'内政'|
   mobilize:{accent:'support',tag:'内政'},supply:{accent:'support',tag:'内政'},rampart:{accent:'support',tag:'筑城'},
   feint:{accent:'offensive',tag:'兵势'},barrage:{accent:'offensive',tag:'兵势'},
   march:{accent:'tactical',tag:'兵势'},recall:{accent:'tactical',tag:'兵势'},ambush:{accent:'tactical',tag:'兵势'},
+  stratagem:{accent:'passive',tag:'兵势'},bulwark:{accent:'passive',tag:'筑城'},spoils:{accent:'passive',tag:'兵势'},
   farming:{accent:'passive',tag:'内政'},logistics:{accent:'passive',tag:'兵势'},fortification:{accent:'passive',tag:'筑城'},
 };
 
 const glows=new WeakMap<CanvasRenderingContext2D,Partial<Record<keyof typeof accents,CanvasGradient>>>();
-/** One glow per family in local coordinates, shared across the carousel, album and rack. */
+/** One glow per family in local coordinates for full-colour cards and passive scrolls. */
 export function drawCardGround(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:CardId,muted=false):void{
   const key=CARD_STYLE[id].accent,ink=accents[key];
   c.save();c.setLineDash([]);c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;
@@ -92,17 +93,20 @@ export function drawCardRibbon(c:CanvasRenderingContext2D,id:CardId,y:number,w:n
 
 export const cooldownCenter=(y:number,h:number)=>y+(h+18)/2;
 
-/** The six-slot rack uses the same grain for all cards. Only the top edge carries the family colour. */
-function drawRackGround(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId):void{
+/** Active orders share the dark grain. The library colours the rim, the battle rack only the top edge. */
+export function drawRackGround(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:CardId,layout:'library'|'compact'):void{
   const family=CARD_STYLE[id].accent;
+  if(family==='passive')return drawCardGround(c,x,y,w,h,id);
   c.save();c.setLineDash([]);c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;
   rounded(c,x+1.5,y+1.5,w-3,h-3,3);
   c.fillStyle='#1B1612';c.fill();
   c.save();c.clip();c.globalAlpha*=.13;
   drawArt(c,'silk-texture',x+1,y+1,w-2,h-2,'cover');c.restore();
-  c.strokeStyle='#725C40';c.lineWidth=1;c.stroke();
-  c.fillStyle=family==='offensive'?'#914F3D':family==='tactical'?'#577A77':'#96794C';
-  c.fillRect(x+4,y+1,w-8,2);
+  c.strokeStyle=layout==='library'?accents[family].thread:'#725C40';c.lineWidth=1;c.stroke();
+  if(layout==='compact'){
+    c.fillStyle=family==='offensive'?'#914F3D':family==='tactical'?'#577A77':'#96794C';
+    c.fillRect(x+4,y+1,w-8,2);
+  }
   c.restore();
 }
 
@@ -169,7 +173,7 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
   ctx.save();
   if(pressed&&!reduced){ctx.translate(x+w/2,y+h/2);ctx.scale(.975,.975);ctx.translate(-x-w/2,-y-h/2);}
   if(layout==='compact'){
-    drawRackGround(ctx,x,top,w,h,id);
+    drawRackGround(ctx,x,top,w,h,id,layout);
     drawStrategyIllustration(ctx,x+3,top+21,w-6,h-24,id,available?false:'cooldown',false);
   }else{
     const nativeGray=!available&&typeof ctx.filter==='string';

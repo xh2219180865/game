@@ -42,7 +42,10 @@ test('camp card: upgrade requires ownership and threshold, applies once and pres
 test('camp card: incoming forces are summarized, enemies and top tiers cannot upgrade, missing targets close safely',async()=>{
   const h=await setup(),{s,v,d,open,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(x=>x.id===neighbors(b,c.id)[0])!;c.garrison=30;
   assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:c.id,targetId:target.id,faction:'P',sequence:1}).ok);
-  open(target.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));assert.ok(d.texts.some(t=>t.text==='来兵　敌军 15'));
+  open(target.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));
+  assert.ok(d.texts.some(t=>t.text==='来兵合计 · 首队预计抵达'));
+  assert.ok(d.texts.some(t=>t.text===`我方 15 · ${(Math.ceil(b.armies[0]!.arrivalAtMs/100)/10).toFixed(1)} 秒`));
+  assert.ok(!d.texts.some(t=>t.text.includes('敌军 15')));
   h.find('close-camp').run();c.tier=3;open(c.id);assert.ok(!v.regions.some(r=>r.id==='upgrade'));assert.ok(d.texts.some(t=>t.text==='已达最高等级'));
   v.selected='missing';draw();assert.ok(!v.regions.some(r=>r.id==='camp-detail-surface'));
 });

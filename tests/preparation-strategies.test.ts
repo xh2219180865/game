@@ -18,6 +18,7 @@ async function setup(width=390,height=844,top=47,bottom=34){
   });
   await s.load();
   const p=s.profile!;p.tutorialFirstWins=['L01','L02','L03'];p.firstDragCompleted=true;p.unlockedCardIds=[...CARD_IDS];
+  p.unlockedActiveManeuvers=[...SELECTABLE_ACTIVE_IDS];
   s.page='prepare';
   const v=new GameView(d.ctx,s);v.viewport={width,height,top,bottom};
   const draw=()=>{d.texts.length=0;d.images.length=0;v.draw(++clock*100);assert.equal(d.depth(),0);};
@@ -94,6 +95,25 @@ test('details opened on a scrolled board preserve the selected card, scroll offs
   assert.deepEqual([...data],before);
 });
 
+for(const [width,height] of [[280,508],[390,844]] as const)test(`order details ${width}: long explanations stay inside the paper and clear the return button`,async()=>{
+  const {v,d,find,tap,draw}=await setup(width,height);
+  for(const id of SELECTABLE_ACTIVE_IDS){
+    v.wheel(-10000);draw();
+    for(let i=0;i<50&&!v.regions.some(r=>r.id==='strategy-detail-'+id);i++){v.wheel(16);draw();}
+    tap('strategy-detail-'+id);tap('card-rules');v.wheel(10000);draw();
+    const done=find('card-sheet-done'),start=d.texts.findIndex(m=>m.text.includes('收起说明'));
+    assert.ok(start>=0);
+    const lines=d.texts.slice(start+1).filter(m=>m.y<done.y);
+    assert.equal(lines.map(m=>m.text).join(''),CARDS[id].description);
+    for(const [i,m] of lines.entries()){
+      assert.ok(m.visible&&m.left>=width*.08&&m.right<=width*.92&&m.y+m.size/2<done.y,m.text);
+      if(i)assert.ok(m.y-lines[i-1]!.y>m.size,m.text);
+    }
+    if(id==='barrage')assert.ok(d.texts.some(m=>m.visible&&m.text.includes(CARDS[id].name)));
+    tap('card-sheet-close');
+  }
+});
+
 test('legacy challenge card faces, detail sheet and expanded effect descriptions use that opening’s rules',async()=>{
   const {s,find,draw,tap,text}=await setup();
   const code=encodeCampaign({topology:{version:1,template:'pass',seed:11},durationMs:240000,difficulty:'normal',aiVersion:1,passives:s.profile!.passiveLevels});
@@ -107,6 +127,8 @@ test('legacy challenge card faces, detail sheet and expanded effect descriptions
     if(id==='rampart')assert.ok(text().includes('减伤 '+rampartRule(b).reduction+'%'));
     if(id==='ambush')assert.ok(text().includes('设伏 '+ambushDuration(b)/1000+' 秒'));
     if(id==='feint')assert.doesNotMatch(text(),/每秒损失/);
+    if(id==='march')assert.doesNotMatch(text(),/18%|含战鼓/);
+    if(id==='barrage')assert.match(text(),/相邻己城.*驻军.*未受压制/);
     tap('card-sheet-close');assert.equal(find('start-arena').label,'接受挑战 · 开始');
   }
   tap('prepare-options');tap('prepare-duration');assert.equal(s.challenge,null);assert.equal(find('start-arena').label,'快速开始');

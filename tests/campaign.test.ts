@@ -8,6 +8,49 @@ import {TEMPLATE_MAPS} from '../src/core/topology.ts';
 import type {BattleResult,BattleEvent} from '../src/core/types.ts';
 
 const sample=():Campaign=>({topology:{version:3,template:'radial',seed:0xffffffff},durationMs:180000,difficulty:'beginner',aiVersion:2,passives:{farming:0,logistics:2,fortification:3}});
+const score={atMs:179999,camps:6,troops:123,rank:1,won:true};
+// Captured before adding MD4. Each old format must preserve its exact bytes and combat flags.
+for(const [rules,plain,scored] of [
+  [{},'MD1.3.0.1z141z3.50.2.0.0.2.3.fmxc2q','MD1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.1c8l9c7'],
+  [{engagementVersion:1},'MD2.1.3.0.1z141z3.50.2.0.0.2.3.10nog76','MD2.1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.bry2av'],
+  [{engagementVersion:1,tuningVersion:1},'MD3.1.3.0.1z141z3.50.2.0.0.2.3.1o58ref','MD3.1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.10exzje'],
+] as const)test(`${plain.slice(0,3)} legacy preparation and result codes are byte-stable`,()=>{
+  for(const code of [plain,scored]){
+    const expected={...sample(),...rules,...(code===scored?{score}:{})};
+    assert.deepEqual(parseCampaign(code),expected);
+    assert.equal(encodeCampaign(expected),code);
+  }
+});
+const current=():Campaign=>({...sample(),engagementVersion:1,tuningVersion:1});
+test('MD4 encodes each map option independently and together, with and without a score',()=>{
+  for(const options of [{themeId:1},{specialNeutralCityId:65535},{affixIds:[2,1]},
+    {themeId:65535,specialNeutralCityId:17,affixIds:[1,2,3,4,5,6,7,65535]}]){
+    for(const scored of [false,true]){
+      const c=current();Object.assign(c.topology,options);if(scored)c.score=score;
+      const raw=encodeCampaign(c);assert.match(raw,/^MD4\./);
+      const parsed=parseCampaign('同图挑战\n战役令：'+raw)!;
+      assert.deepEqual(parsed,c);assert.equal(encodeCampaign(parsed),raw);
+      assert.equal(parseCampaign(raw.replace('MD4.1.','MD4.1.1.')),null);
+    }
+  }
+});
+test('MD4 rejects unsupported metadata, downgrade attempts and checksummed malformed payloads',()=>{
+  for(const options of [{themeId:0},{themeId:'snow'},{specialNeutralCityId:65536},{affixIds:[]},{affixIds:[0]},
+    {affixIds:[1,1]},{affixIds:[1.5]},{affixIds:[1,2,3,4,5,6,7,8,9]},{extra:1}]){
+    const c=current();Object.assign(c.topology,options);assert.throws(()=>encodeCampaign(c),RangeError);
+  }
+  const old=sample();old.topology.themeId=1;assert.throws(()=>encodeCampaign(old),RangeError);
+  old.engagementVersion=1;assert.throws(()=>encodeCampaign(old),RangeError);
+  function signed(body:string){
+    let h=2166136261;for(const ch of body)h=Math.imul(h^ch.charCodeAt(0),16777619);
+    return body+'.'+(h>>>0).toString(36);
+  }
+  const payload='3.0.1z141z3.50.2.0.0.2.3';
+  for(const header of ['MD5.1.1.0.0','MD4.2.1.0.0','MD4.1.0.0.0','MD4.1.01.0.0','MD4.1.1.0.2.1',
+    'MD4.1.1ekg.0.0','MD4.1.1.0.2.3.3','MD4.1.0.0.9.1.2.3.4.5.6.7.8.9','MD3.1.1.0.0']){
+    assert.equal(parseCampaign(signed(header+'.'+payload)),null,header);
+  }
+});
 for(const version of [1,2,3,4] as const)for(const template of ['radial','pass','poisson'] as const)test(`campaign v${version} ${template}: round trip reproduces all camps, abilities, roads and river`,()=>{
   for(const seed of [0,101,0xffffffff]){
     const c=sample();c.topology={version,template,seed};c.score={atMs:179999,camps:6,troops:123,rank:1,won:true};

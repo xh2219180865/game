@@ -6,6 +6,7 @@ import {GameSession} from '../src/app/session.ts';
 import {envelopeFor,decodeEnvelope,SLOT_KEYS} from '../src/app/storage.ts';
 import {validateProfile} from '../src/app/validation.ts';
 import {createBattle,applyBattleAction} from '../src/core/battle.ts';
+import {SELECTABLE_ACTIVE_IDS} from '../src/core/tactics.ts';
 import {neighbors} from '../src/core/maps.ts';
 import {advanceSimulation} from '../src/core/ai.ts';
 const NOW=Date.parse('2026-12-04T12:00:00+08:00');
@@ -15,7 +16,7 @@ test('old checksummed save migrates atomically, preserves progress and resumes a
  const old=ready();delete old.cosmetics;old.rankPoints=75;old.highestRankPoints=300;old.passiveLevels.farming=3;old.activeInventory.supply=2;
  old.activeMatch={battle:createBattle('A01',{id:'legacy-live',firstDragCompleted:true,passives:old.passiveLevels,inventory:old.activeInventory}),modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:old.weekId};
  const raw=JSON.stringify(envelopeFor(old,1,NOW)),data=new Map([[SLOT_KEYS[1],raw]]),s=session(data);await s.load();assert.equal(s.page,'pause');assert.equal(s.error,'');assert.ok(s.profile!.cosmetics!.unlockedTitles.includes('tiger'));assert.deepEqual(s.profile!.cosmetics!.unlockedSkins,SKINS.map(s=>s.id));
- const migrated=structuredClone(s.profile!);delete migrated.cosmetics;migrated.activeMatch!.battle.status='running';assert.deepEqual(migrated,old);assert.equal(data.get(SLOT_KEYS[1]),raw,'original slot remains byte-for-byte intact');
+ const migrated=structuredClone(s.profile!);delete migrated.cosmetics;migrated.activeMatch!.battle.status='running';assert.deepEqual(migrated,{...old,unlockedActiveManeuvers:SELECTABLE_ACTIVE_IDS});assert.equal(data.get(SLOT_KEYS[1]),raw,'original slot remains byte-for-byte intact');
  const saved=[...data.values()].map(decodeEnvelope).sort((a,b)=>b.revision-a.revision)[0]!;assert.equal(saved.revision,2);validateProfile(saved.data);
  const again=session(data);await again.load();assert.deepEqual(again.profile,s.profile);assert.equal(Math.max(...[...data.values()].map(x=>decodeEnvelope(x).revision)),2,'no repeated migration writes');
 });

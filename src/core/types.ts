@@ -1,22 +1,32 @@
 import type { AiPolicy } from './ai-config.ts';
+import type { DailyAffix } from './daily.ts';
 import type { Fraction } from './fraction.ts';
+import type { StrategyStats } from './battle-review.ts';
 
 export type FactionId = 'P' | 'E' | 'E1' | 'E2' | 'E3';
 export type CampType = 'barracks' | 'archery' | 'relay' | 'fort';
 export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
-export type MapId = 'L01' | 'L02' | 'L03' | 'A01' | 'A02' | 'A03';
+export type MapId = 'L01' | 'L02' | 'L03' | 'L04' | 'A01' | 'A02' | 'A03';
 export type LegacyActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint';
 export type ActiveCardId = LegacyActiveCardId | 'barrage' | 'rampart' | 'recall' | 'ambush';
-export type PassiveCardId = 'farming' | 'logistics' | 'fortification';
+export type BasePassiveId = 'farming' | 'logistics' | 'fortification';
+export type RankedPassiveId = 'stratagem' | 'bulwark' | 'spoils';
+export type PassiveCardId = BasePassiveId | RankedPassiveId;
 export type CardId = ActiveCardId | PassiveCardId;
-export type PassiveLevels = Record<PassiveCardId, number>;
+export type PassiveLevels = Record<BasePassiveId, number> & Partial<Record<RankedPassiveId, number>>;
 export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Record<'barrage'|'rampart'|'recall'|'ambush',number>>;
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
-export interface TopologySpec { version: 1 | 2 | 3 | 4; template: TopologyTemplate; seed: number }
+export interface TopologySpec {
+  version: 1 | 2 | 3 | 4 | 5; template: TopologyTemplate; seed: number;
+  /** MD4 metadata. In v5 the seed fixes the theme and any upgraded neutral N-number. */
+  themeId?:number;
+  specialNeutralCityId?:number;
+  affixIds?:number[];
+}
 
 export interface CampSeed extends Point {
   id: string;
@@ -32,6 +42,9 @@ export interface Camp extends CampSeed {
   /** v1.8 damage remainder in ten-thousandths, preserving multiplicative percentage accuracy. */
   defenseCredit?: number;
   rampartUntil?: number;
+  recallUntil?: number;
+  /** Start times of player-owned segments of chained fire, in cast order. */
+  playerFire?: number[];
   credit: Fraction;
   mobilizeUntil: number;
   bonusBudget: Fraction;
@@ -104,10 +117,17 @@ export interface BattlePace { version:1; durationMs:180000|240000 }
 export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
 export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number; triggered?:true }
 export interface Battle {
+  /** Only new tuned formal games opt in. No implicit upgrade on resume. */
+  strategyVersion?:1;
+  strategyStats?:StrategyStats;
+  /** Formal battle evidence only. Older snapshots have no observed events yet. */
+  highlights?:{blocked:number;barrageArmies:number;diversion:boolean};
   /** Absent in legacy battles and MD1/MD2 campaigns. */
   tuningVersion?:1;
   maneuverVersion?:1;
   ambushes?:RoadAmbush[];
+  /** Successful player orders since this battle began (or since upgrading a saved battle). */
+  maneuverUses?:Partial<Record<ActiveCardId,number>>;
   id: string;
   rulesetId: 'tc-v1';
   ruleRevision: '1.5' | '1.6' | '1.7' | '1.8';
@@ -115,6 +135,8 @@ export interface Battle {
   topology?: TopologySpec;
   ai?: AiPolicy;
   pace?: BattlePace;
+  /** Locked at kickoff, even when a saved battle resumes on another day. */
+  dailyAffix?: DailyAffix;
   /** Opt-in combat rules; absence preserves an existing battle exactly. */
   engagementVersion?:1;
   /** New formal battles only; absent in legacy snapshots. */
@@ -149,6 +171,8 @@ export interface BattleEvent {
   defenderLoss?: number;
   /** Largest actual cooldown reduction granted by this capture, in game milliseconds. */
   cooldownRefundMs?: number;
+  /** Actual reductions for each cooling order, including the shortest-order bonus. */
+  orderRefunds?: Partial<Record<ActiveCardId,number>>;
   chargeBonus?:number;
   position?: Point;
   reason?: string;

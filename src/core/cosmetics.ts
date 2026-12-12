@@ -1,6 +1,6 @@
 import type {Profile,Settlement} from './progress.ts';
 import {BANNER_CLAIMS, emptyPassives} from './config.ts';
-import type {PassiveCardId,PassiveLevels} from './types.ts';
+import type {BasePassiveId,PassiveLevels} from './types.ts';
 
 export const TITLES=[
   {id:'rookie',name:'初出茅庐',merit:0,wins:0,color:'#B69A66'},
@@ -15,7 +15,7 @@ export const SKINS=[
 ] as const;
 export type TitleId=typeof TITLES[number]['id'];
 export type SkinId=typeof SKINS[number]['id'];
-export type BannerId='plain'|PassiveCardId;
+export type BannerId='plain'|BasePassiveId;
 export const BANNERS=[
   {id:'plain',name:'汉军战旗'}, {id:'farming',name:'金穗军旗'},
   {id:'logistics',name:'飞羽军旗'}, {id:'fortification',name:'玄甲军旗'},
@@ -38,7 +38,7 @@ export function syncCosmetics(p:Profile):boolean{
   // Older saves can prove only this week and the most recent archived receipt.
   if(!c.lifetimePassives){
     const levels=emptyPassives();
-    for(const key of Object.keys(levels) as PassiveCardId[]){
+    for(const key of Object.keys(levels) as BasePassiveId[]){
       levels[key]=Math.min(Number.MAX_SAFE_INTEGER,p.passiveLevels[key]+(p.weeklyHonors?.passiveLevels[key]??0));
     }
     if(Object.values(levels).some(Boolean)){c.lifetimePassives=levels;changed=true;}
@@ -52,10 +52,10 @@ export function validCosmetics(v:unknown):v is Cosmetics{
   const valid=(a:unknown,ids:readonly string[],base:string)=>Array.isArray(a)&&a.includes(base)&&new Set(a).size===a.length&&a.every(x=>ids.includes(x));
   const levels=c.lifetimePassives;
   if(levels!==undefined&&(!levels||typeof levels!=='object'||Object.keys(levels).length!==3||
-    !Object.keys(emptyPassives()).every(k=>Number.isSafeInteger(levels[k as PassiveCardId])&&levels[k as PassiveCardId]>=0)))return false;
+    !Object.keys(emptyPassives()).every(k=>Number.isSafeInteger(levels[k as BasePassiveId])&&levels[k as BasePassiveId]>=0)))return false;
   if(c.banner!==undefined&&(!BANNERS.some(b=>b.id===c.banner)||!bannerOpen(c,c.banner)))return false;
   return c.version===1&&valid(c.unlockedTitles,TITLES.map(t=>t.id),'rookie')&&valid(c.unlockedSkins,SKINS.map(s=>s.id),'iron')&&c.unlockedTitles.includes(c.title)&&c.unlockedSkins.includes(c.skin);
 }
 export function bonusAvailable(r:Settlement|null|undefined):number{
-  return r?.modeId==='arena-four'&&r.settlementKind==='natural'&&r.bonusMerit===undefined&&r.rankDeltaApplied>0?r.rankDeltaApplied:0;
+  return r?.modeId==='arena-four'&&r.settlementKind==='natural'&&r.bonusMerit===undefined?Math.max(0,r.rankDeltaApplied-(r.firstRandomMerit??0)-(r.daily?.merit??0)):0;
 }

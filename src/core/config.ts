@@ -1,14 +1,21 @@
-import { isDecisive } from './pace.ts';
+import { DECISIVE_PRODUCTION_RATE, DECISIVE_SPEED, isDecisive } from './pace.ts';
+import { DAILY_SPEED_PERCENT } from './daily.ts';
 import { add, asNumber, floor, fraction, multiply, ONE, ZERO } from './fraction.ts';
 import type { Fraction } from './fraction.ts';
-import type { Battle, Camp, CampType, Faction, PassiveLevels, ActiveInventory, Tier, TroopType, PassiveCardId } from './types.ts';
+import type { ActiveCardId, Battle, Camp, CampType, CardId, Faction, PassiveLevels, ActiveInventory, Tier, TroopType, PassiveCardId, RankedPassiveId } from './types.ts';
 
 /** Version 1 applies only to explicitly opted-in new battles. Keep shipped versions stable. */
 export const ENGAGEMENT_V1 = { captureCooldownMs:4000, guardReductionPercent:10 } as const;
+export const NEUTRAL_REFUND_MS = 4000;
 export const WEEKLY_HONORS_V1 = { meritPerWin:3, meritPerLayer:2, maximumMerit:120 } as const;
 export const WEEKLY_HONORS_V2 = { meritPerWin:5, meritPerLayer:3, maximumMerit:120 } as const;
 export const CURRENT_RULES = {ruleRevision:'1.8',tuningVersion:1} as const;
 export const BANNER_CLAIMS = 3;
+export const BASE_ACTIVE_IDS:ActiveCardId[]=['mobilize','march','supply','feint','barrage','rampart'];
+export const MANEUVER_UNLOCKS = [
+  {id:'ambush',merit:60,wins:1},
+  {id:'recall',merit:120,completed:3},
+] as const;
 
 /** Shared by battle actions, targeting previews and the current strategy catalogue. */
 export const SUPPLY_CAP = { '1.5':6, '1.6':6, '1.7':12, '1.8':10 } as const satisfies Record<Battle['ruleRevision'],number>;
@@ -18,14 +25,25 @@ export const RAMPART = { durationMs:6000, reduction:45, suppressed:30, maximum:5
 const recruitment=(seconds:number,perSecond:number)=>({durationMs:seconds*1000,perSecond,budget:seconds*perSecond} as const);
 export const MOBILIZE = recruitment(6,3);
 export const MARCH = { multiplier:1.6, speedLimit:64, chargePercent:18, maximum:7, combinedPercent:35 } as const;
-export const RECALL = { multiplier:1.3, speedLimit:MARCH.speedLimit } as const;
+export const RECALL = { multiplier:1.3, speedLimit:MARCH.speedLimit, guardMs:3000, reduction:20 } as const;
 
 export const FEINT = { durationMs:6000, legacyMs:4000, burnPerSecond:1 } as const;
-export const PASSIVE_PERCENT = { farming:10, logistics:15, fortification:34 } as const;
+export const RANK_MERIT = {stratagem:90,bulwark:180,spoils:330} as const satisfies Record<RankedPassiveId,number>;
+export const RANKED_PASSIVES = Object.keys(RANK_MERIT) as RankedPassiveId[];
+export function isRankedPassive(id:string):id is RankedPassiveId{return Object.prototype.hasOwnProperty.call(RANK_MERIT,id);}
+export const PASSIVE_PERCENT = { farming:10, logistics:15, fortification:34, stratagem:8, bulwark:8, spoils:16 } as const;
 const LEGACY_PASSIVE_PERCENT = { farming:20, logistics:15, fortification:20 } as const;
 const CAPACITY_STEPS = [0,10,14,18,22,24,26,28,30] as const;
+// Keep only points on the original curve that add a slot to at least one tier.
+const CAPACITY_TAIL = [9,10,11,13,18,25] as const;
+export const FORTIFICATION_MAX_LAYERS = CAPACITY_STEPS.length+CAPACITY_TAIL.length-1;
+export const belowRewardCap=(id:CardId,levels:PassiveLevels):boolean=>id!=='fortification'||levels.fortification<FORTIFICATION_MAX_LAYERS;
 export const LEGACY_MILESTONE = { layers:3, captureTroops:2, speedLimit:52, ordinarySpeedPoints:0, thresholdReduction:3 } as const;
-export const MILESTONE = { layers:3, captureTroops:1, speedLimit:56, ordinarySpeedPoints:5, thresholdReduction:6 } as const;
+export const MILESTONE = { layers:3, captureTroops:1, speedLimit:56, ordinarySpeedPoints:5, thresholdReduction:6, extraCaptureMs:1000, backlash:2, shortestOrderMs:2000 } as const;
+const SPOILS_REFUND_MS = [0,1000,1500,MILESTONE.shortestOrderMs] as const;
+export function spoilsRefundMs(layers:number):number {
+  return SPOILS_REFUND_MS[Math.min(layers,MILESTONE.layers)]??0;
+}
 type Tuning=Pick<Battle,'tuningVersion'>;
 type Rules=Pick<Battle,'ruleRevision'|'tuningVersion'>;
 const legacyRampart={...RAMPART,reduction:40,suppressed:25,maximum:50} as const;
@@ -66,9 +84,22 @@ export const TOWER_RANGE = 120;
 export const VOLLEY_RANGE = 70;
 export const VOLLEY_PREPARATION_MS = 500;
 export const VOLLEY_PERCENT = 30;
-export function volleyDamage(count:number):number { return Math.floor(count*VOLLEY_PERCENT/100); }
+export function volleyDamage(count:number,owner?:Faction):number {
+  if(owner?.id!=='P'||owner.tuningVersion!==1||!owner.passives.spoils)return Math.floor(count*VOLLEY_PERCENT/100);
+  const gain=passiveGain('spoils',owner.passives.spoils,owner);
+  return floor(multiply(fraction(count*VOLLEY_PERCENT,100),add(ONE,gain)));
+}
 export const CAMP_RADIUS = 18;
 export const emptyPassives = (): PassiveLevels => ({ farming: 0, logistics: 0, fortification: 0 });
+// Only registered layers enter battle and weekly snapshots. Old saves keep their three keys.
+export function weeklyPassives(p:{passiveLevels:PassiveLevels;extraPassiveLevels:Record<string,number>}):PassiveLevels{
+  const levels={...p.passiveLevels};
+  for(const id of RANKED_PASSIVES){
+    const value=p.extraPassiveLevels[id];
+    if(value)levels[id]=value;
+  }
+  return levels;
+}
 export const emptyInventory = (): ActiveInventory => ({ mobilize: 0, march: 0, supply: 0, feint: 0 });
 
 export function passiveBonus(percent: number, layers: number, rules?:Tuning): Fraction {
@@ -80,13 +111,13 @@ export function passiveBonus(percent: number, layers: number, rules?:Tuning): Fr
 /** Normal movement includes the milestone. A forced march keeps its saved departure speed. */
 export function passiveGain(id:PassiveCardId,layers:number,rules:Tuning,ordinary=true):Fraction {
   if(layers===0)return ZERO;
-  if(rules.tuningVersion!==1)return passiveBonus(LEGACY_PASSIVE_PERCENT[id],layers,rules);
+  if(rules.tuningVersion!==1)return isRankedPassive(id)?ZERO:passiveBonus(LEGACY_PASSIVE_PERCENT[id],layers,rules);
   if(id==='fortification'){
     if(!Number.isSafeInteger(layers)||layers<0)throw new RangeError('Invalid passive layers');
     const step=CAPACITY_STEPS[layers];
     if(step!==undefined)return fraction(step,100);
-    // After the guaranteed steps, close half the remaining gap in two more layers.
-    const extra=BigInt(layers-(CAPACITY_STEPS.length-1)),last=BigInt(CAPACITY_STEPS.at(-1)!);
+    const point=CAPACITY_TAIL[Math.min(layers,FORTIFICATION_MAX_LAYERS)-CAPACITY_STEPS.length]!;
+    const extra=BigInt(point-(CAPACITY_STEPS.length-1)),last=BigInt(CAPACITY_STEPS[CAPACITY_STEPS.length-1]!);
     return fraction(last*2n+BigInt(PASSIVE_PERCENT.fortification)*extra,100n*(extra+2n));
   }
   const base=passiveBonus(PASSIVE_PERCENT[id],layers,rules);
@@ -110,7 +141,7 @@ export function troopSpeed(camp: Camp, owner: Faction, march = false): number {
 
 /** Shared by simulation and upgrade controls; never changes a legacy snapshot. */
 export function passiveMilestone(b:Pick<Battle,'passiveMilestoneVersion'|'tuningVersion'>,owner:Faction|undefined,id:PassiveCardId):boolean {
-  return b.passiveMilestoneVersion===1&&owner?.id==='P'&&owner.passives[id]>=milestones(b).layers;
+  return b.passiveMilestoneVersion===1&&owner?.id==='P'&&(!isRankedPassive(id)||b.tuningVersion===1)&&(owner.passives[id]??0)>=milestones(b).layers;
 }
 export function fortifiedUpgrade(b:Tuning,tier:1|2) {
   const rule=UPGRADE[tier];
@@ -121,20 +152,21 @@ export function upgradeRule(b:Pick<Battle,'passiveMilestoneVersion'|'tuningVersi
   return passiveMilestone(b,owner,'fortification')?fortifiedUpgrade(b,tier):UPGRADE[tier];
 }
 
-export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'pace'|'mapId'|'deadlineMs'|'gameMs'|'passiveMilestoneVersion'|'tuningVersion'>>, camp: Camp, owner: Faction, march = false): number {
+export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'mapId'|'deadlineMs'|'gameMs'|'passiveMilestoneVersion'|'tuningVersion'>>, camp: Camp, owner: Faction, march = false): number {
   if (b.ruleRevision==='1.5') return troopSpeed(camp,owner,march);
   const unlocked=passiveMilestone(b,owner,'logistics');
   const limit=b.ruleRevision==='1.8'&&march?MARCH.speedLimit:unlocked?milestones(b).speedLimit:48;
   const gain=passiveGain('logistics',owner.passives.logistics,b,unlocked&&!march);
   const multiplier=march?((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?MARCH.multiplier:1.4):1;
-  return Math.min(limit,24*CAMP_CONFIG[camp.type].speed*(1+asNumber(gain))*multiplier*(isDecisive(b)?1.25:1));
+  const base=24*(b.dailyAffix==='swift'?1+DAILY_SPEED_PERCENT/100:1);
+  return Math.min(limit,base*CAMP_CONFIG[camp.type].speed*(1+asNumber(gain))*multiplier*(isDecisive(b)?DECISIVE_SPEED:1));
 }
 
-export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'> & Partial<Pick<Battle,'pace'|'deadlineMs'>>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
+export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'deadlineMs'>>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
   const rate=naturalRate(camp,owner,atMs);
   const multiplier=b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`?2:1;
   const grain=b.ruleRevision==='1.8'&&camp.ability==='grain'?fraction(100+GRAIN_PERCENT,100):ONE;
-  return b.ruleRevision==='1.5'?rate:multiply(multiply(multiply(rate,fraction(3*multiplier,4)),grain),isDecisive(b,atMs)?fraction(3,2):ONE);
+  return b.ruleRevision==='1.5'?rate:multiply(multiply(multiply(rate,fraction(3*multiplier,4)),grain),isDecisive(b,atMs)?DECISIVE_PRODUCTION_RATE:ONE);
 }
 
 /** Recruitment alone may exceed capacity; match capacity rounding (floor). */

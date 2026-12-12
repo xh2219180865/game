@@ -38,7 +38,7 @@ for(const reason of ['mobilize','supply','feint'])test(`${reason}: committed fee
 });
 
 
-test('rampart shows a warm dome until its own deadline while suppression overrides it',()=>{
+test('rampart keeps its own dome and deadline while suppression is active',()=>{
   const camp=createBattle('A01',{id:'window',ruleRevision:'1.8'}).camps[0]!;camp.rampartUntil=6000;camp.mobilizeUntil=12000;
   const d=drawing();drawTacticWindow(d.ctx,{x:100,y:200},camp,3000,true);d.balanced();
   const arcs=d.calls as [string,number[],Record<string,unknown>][];
@@ -46,5 +46,6 @@ test('rampart shows a warm dome until its own deadline while suppression overrid
   assert.ok(!arcs.some(([,args])=>args.some(v=>typeof v==='number'&&!Number.isFinite(v))));
   camp.feintUntil=5000;const suppressed=drawing();drawTacticWindow(suppressed.ctx,{x:100,y:200},camp,3000,true);suppressed.balanced();
   assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='fillText'&&state.fillStyle==='#ead5ae'));
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#d4c798'));
   camp.mobilizeUntil=0;camp.feintUntil=0;const expired=drawing();drawTacticWindow(expired.ctx,{x:100,y:200},camp,6000,false);assert.equal(expired.calls.length,0);
 });

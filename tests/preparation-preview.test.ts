@@ -52,7 +52,8 @@ for(const template of ['radial','pass','poisson'] as const){
   test(template+' reroll changes actual sites, keeps template and shares the same opening',async()=>{
     const s=await setup();s.selectMap(template,'random');s.selectDuration(240000);s.selectDifficulty('normal');
     const before=s.formalPreview,oldCode=s.preparationCode();
-    assert.equal(before.topology!.version,4);
+    assert.equal(before.topology!.version,5);
+    assert.match(oldCode!,/^MD4\./);
     assert.ok(s.rerollMap(),'even when the random source repeats');
     const next=s.formalPreview;
     assert.notEqual(next.topology!.seed,before.topology!.seed);
@@ -150,7 +151,7 @@ test('reroll leaves a legacy challenge, even if the random source hits the reser
   const s=await setup(()=>PRESET_SEEDS.pass/2**32);
   assert.ok(s.importCampaign(invitation({version:3,template:'pass',seed:0})));
   assert.ok(s.rerollMap());
-  assert.equal(s.nextTopology.version,4);
+  assert.equal(s.nextTopology.version,5);
   assert.notEqual(s.nextTopology.seed,PRESET_SEEDS.pass);
   s.selectMap('pass','preset');s.selectMap('pass','random');
   const friend=await setup();

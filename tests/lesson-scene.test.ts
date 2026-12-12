@@ -34,7 +34,7 @@ async function harness(width:number,height:number,p=freshProfile(NOW,'lesson-sce
 for(const [width,height]of SIZES){
   test(`lesson scene ${width}×${height}: every lesson and reward note are reachable, locked taps and scrolling cannot start play`,async()=>{
     const h=await harness(width,height);assert.equal(h.v.viewportUsable,true);h.openLessons();const before=h.snapshot();
-    for(const id of ['L01','L02','L03']){
+    for(const id of ['L01','L02','L03','L04']){
       const r=h.seek(`lesson-${id}`);assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=48&&r.y+r.h<=height-12);
       if(id!=='L01'){h.tap(r);await idle(h.s);h.draw();assert.equal(h.s.page,'lessons');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);}
       const current=h.seek(`lesson-${id}`);h.v.down(2,current.x+current.w/2,current.y+current.h/2);h.v.move(2,current.x+current.w/2,current.y-60);h.v.up(2,current.x+current.w/2,current.y-60);h.draw();
@@ -44,7 +44,7 @@ for(const [width,height]of SIZES){
     h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'home');assert.deepEqual(h.snapshot(),before);
   });
 
-  for(const id of ['L01','L02','L03'] as const)test(`lesson scene ${width}×${height}: one tap starts the chosen unlocked ${id}`,async()=>{
+  for(const id of ['L01','L02','L03','L04'] as const)test(`lesson scene ${width}×${height}: one tap starts the chosen unlocked ${id}`,async()=>{
     const h=await harness(width,height,completedProfile());h.openLessons();const original=h.s.profile!;
     const rewards=JSON.stringify({points:original.rankPoints,cards:original.activeInventory,passives:original.passiveLevels,choice:original.choice,wins:original.qualifiedArenaWins});
     h.tap(h.seek(`lesson-${id}`));await idle(h.s);h.draw();assert.equal(h.s.page,'battle');assert.equal(h.s.match!.battle.mapId,id);assert.equal(h.s.temporary,null);assert.equal(h.s.profile!.nextMatchSequence,2);
@@ -74,6 +74,67 @@ for(const origin of ['formal','pending-choice'] as const)test(`lesson scene: sta
 
 test('lesson scene: reduced-motion frames and scrolling leave progress untouched and register only visible lesson targets',async()=>{
   const p=completedProfile();p.settings.reducedMotion=true;const h=await harness(280,454,p);h.openLessons();const before=h.snapshot();
-  for(let i=0;i<20;i++){h.v.wheel(12);h.draw();for(const r of h.v.regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.y>=48&&r.y+r.h<=454-12);assert.ok(r.id==='back'||/^lesson-L0[123]$/.test(r.id));}}
+  for(let i=0;i<20;i++){h.v.wheel(12);h.draw();for(const r of h.v.regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.y>=48&&r.y+r.h<=454-12);assert.ok(r.id==='back'||/^lesson-L0[1234]$/.test(r.id));}}
   assert.deepEqual(h.snapshot(),before);assert.equal(h.s.page,'lessons');
+});
+
+for(const [width,height] of [[390,844],[280,454]] as const)test(`L04: actual fire and march gestures, pause and one-time reward at ${width}`,async()=>{
+  const h=await harness(width,height,completedProfile()),{s,v,draw,tap,find}=h;
+  const point=(owner:string)=>v['point'](s.match!.battle.camps.find(c=>c.owner===owner)!);
+  const cards=()=>v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id);
+  for(const reward of [15,0]){
+    assert.ok(await s.start('L04'));draw();
+    const b=s.match!.battle,enemy=b.camps.find(c=>c.owner==='E')!;
+    assert.equal(enemy.ability,'tower');assert.ok(enemy.rampartUntil!>0);assert.equal(b.armies[0]!.targetId,'L04-P1');
+    assert.deepEqual(cards(),['card-feint']);
+    const order={kind:'dispatch' as const,sourceId:'L04-P1',targetId:'L04-E1',march:true};
+    assert.equal(await s.action(order),false);
+    assert.equal(await s.action({kind:'card',cardId:'feint',targetId:'L04-P1'}),false);
+    s.tick(250);assert.equal(b.gameMs,0);draw();
+    tap(find('card-feint'));draw();const target=point('E'),hint=find('card-hint');
+    assert.ok(hint.y+hint.h<=target.y-40,'fire instruction must leave the enemy flag and tower visible');
+    v.down(2,target.x,target.y);v.up(2,target.x,target.y);
+    await idle(s);draw();assert.deepEqual(cards(),['card-march']);
+    assert.equal(await s.action({...order,march:false}),false);
+    await s.pause();await s.load();assert.equal(s.page,'pause');await s.resume();draw();
+    assert.ok(s.match!.battle.camps.find(c=>c.owner==='E')!.feintUntil>0);
+    s.tick(250);assert.equal(s.match!.battle.gameMs,0);
+    tap(find('card-march'));draw();const source=point('P');
+    v.down(3,source.x,source.y);v.move(3,target.x,target.y);draw();v.up(3,target.x,target.y);await idle(s);
+    assert.equal(s.match!.battle.armies.find(a=>a.faction==='P')?.charging,true);
+    for(let i=0;i<40&&s.page==='battle';i++){s.tick(250);await idle(s);}
+    assert.equal(s.page,'result',s.error);draw();const p=s.profile!;
+    assert.equal(p.latestResult!.rankDeltaApplied,reward);assert.equal(p.rankPoints,15);
+    assert.equal(!!p.latestResult!.firstDrill,reward>0);
+    assert.equal(p.latestResult!.highlight,undefined);assert.deepEqual(p.medals,[]);
+    assert.equal(p.formalCompleted,0);assert.equal(p.qualifiedArenaWins,0);assert.equal(p.choice,null);
+    assert.deepEqual(p.tutorialFirstWins,['L01','L02','L03','L04']);assert.deepEqual(p.tutorialLessons,p.tutorialFirstWins);
+    await s.load();assert.equal(s.profile!.rankPoints,15);await s.acknowledge();
+  }
+});
+test('L04: prerequisites apply to practice too, while L01 alone still opens formal play',async()=>{
+  const {s}=await harness(390,844);
+  assert.equal(await s.start('L04'),false);assert.equal(await s.start('L04',true),false);
+  s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];
+  assert.equal(await s.start('L04'),false);
+  s.profile!.unlockedCardIds=['mobilize','supply','farming','logistics','fortification'];
+  assert.equal(await s.startFormal(),true);assert.equal(s.match!.modeId,'arena-four');
+});
+test('L04: a migrated completion, temporary session or capped balance cannot grant extra merit',async()=>{
+  for(const mode of ['migrated','temporary','cap'] as const){
+    const p=completedProfile();
+    if(mode==='migrated')p.tutorialLessons=['L01','L02','L03','L04'];
+    if(mode==='cap')p.rankPoints=p.highestRankPoints=Number.MAX_SAFE_INTEGER-1;
+    const {s,snapshot}=await harness(390,844,p),before=snapshot();
+    assert.ok(await s.start('L04',mode==='temporary'));
+    assert.ok(await s.action({kind:'card',cardId:'feint',targetId:'L04-E1'}));
+    assert.ok(await s.action({kind:'dispatch',march:true,sourceId:'L04-P1',targetId:'L04-E1'}));
+    for(let i=0;i<40&&s.page==='battle';i++){s.tick(250);await idle(s);}
+    assert.equal(s.page,'result',s.error);
+    if(mode==='temporary')assert.deepEqual(snapshot(),before);
+    else{
+      await s.load();assert.equal(s.profile!.latestResult!.rankDeltaApplied,mode==='cap'?1:0);
+      assert.equal(s.profile!.rankPoints,mode==='cap'?Number.MAX_SAFE_INTEGER:0);
+    }
+  }
 });

@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, writeFile, readFile, readdir, rm, symlink, open } from 
 import { resolve, join, basename } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
+import {runInNewContext} from 'node:vm';
+import {decodeEnvelope,SLOT_KEYS} from '../src/app/storage.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS } from '../src/render/assets.ts';
 import { artPaths } from '../scripts/city-art.mjs';
 import { checkWechatPackageSize, WECHAT_PACKAGE_LIMIT } from '../scripts/wechat-package.mjs';
@@ -34,6 +36,52 @@ test('WeChat package: rejects links instead of following files outside the outpu
   await assert.rejects(checkWechatPackageSize(directory),/symbolic link/);
 });
 
+// Run the minified artifact itself. Keep platform calls and the save decoder outside
+// the bundle so renaming a public key cannot also rename our expectations.
+async function exercisePackagedGame(source:string){
+  assert.doesNotMatch(source,/__wxCanvas_/);
+  const data=new Map<string,string>();
+  const boot=async()=>{
+    const frames:(()=>void)[]=[],targets=new Map<string,number>();
+    type Touch=(event:{changedTouches:{identifier:number;clientX:number;clientY:number}[]})=>void;
+    let start!:Touch,end!:Touch,hide!:()=>void;
+    let depth=0,rectangles=0,stops=0;
+    const gradient=()=>({addColorStop(){stops++;}});
+    const ctx=new Proxy({
+      save(){depth++;},restore(){assert.ok(depth>0);depth--;},fillRect(){rectangles++;},
+      measureText:(s:string)=>({width:s.length*9}),fillText:(s:string,_x:number,y:number)=>targets.set(s,y),
+      createLinearGradient:gradient,createRadialGradient:gradient,
+    },{get:(ctx,key)=>Reflect.get(ctx,key)??(()=>{})});
+    const wx={
+      createCanvas:()=>({getContext:()=>ctx}),getWindowInfo:()=>({windowWidth:390,windowHeight:844,pixelRatio:2}),
+      createImage:()=>({width:800,height:600,onload:null as (()=>void)|null,set src(_:string){this.onload?.();}}),
+      getStorageSync:(key:string)=>data.get(key)??'',
+      setStorage(o:{key:string;data:string;success:()=>void}){data.set(o.key,o.data);o.success();},
+      removeStorage(){assert.fail('no deletion during normal play');},
+      onTouchStart(fn:Touch){start=fn;},onTouchEnd(fn:Touch){end=fn;},onTouchMove(){},onTouchCancel(){},
+      onHide(fn:()=>void){hide=fn;},onShow(){},
+    };
+    runInNewContext(source,{wx,setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>frames.push(fn)});
+    const frame=async()=>{
+      await new Promise(resolve=>setImmediate(resolve));
+      const draw=frames.shift();assert.ok(draw);targets.clear();draw();
+      assert.equal(depth,0,'Canvas state is restored at the end of the frame');
+    };
+    await frame();
+    assert.ok(rectangles>0&&stops>0&&'fillStyle' in ctx,'the packaged game uses the original Canvas API');
+    return {targets,frame,hide,tap(label:string){
+      const y=targets.get(label);assert.ok(y!==undefined,`missing packaged control ${label}`);
+      const event={changedTouches:[{identifier:1,clientX:195,clientY:y}]};start(event);end(event);
+    }};
+  };
+  const first=await boot();first.tap('开始首战 · 拖兵夺城');await first.frame();first.hide();await first.frame();
+  const saves=[...data].map(([key,value])=>{assert.ok(SLOT_KEYS.includes(key as typeof SLOT_KEYS[number]));return decodeEnvelope(value);});
+  const saved=saves.sort((a,b)=>b.revision-a.revision)[0]!;
+  assert.equal(saved.data.activeMatch?.battle.mapId,'L01');
+  const resumed=await boot();
+  assert.ok(resumed.targets.has('继续对战'),'a cold launch can read the packaged game’s saved lesson');
+}
+
 test('real repeated builds remove retired images and maps, retain current art, and stay below the preview limit',async t=>{
   const directory=await temporary(t);
   for(const name of ['src','assets'])await symlink(join(root,name),join(directory,name),'dir');
@@ -48,9 +96,22 @@ test('real repeated builds remove retired images and maps, retain current art, a
     const result=await run(process.execPath,[join(root,'scripts/build.mjs')],{cwd:directory});
     assert.match(result.stdout,/WeChat package: \d+ \/ 4194304 bytes/);
     await checkArtwork(output,artPaths);
+    if(pass===0)await exercisePackagedGame(await readFile(join(output,'game-core.js'),'utf8'));
     const report=await checkWechatPackageSize(output);
     assert.ok(report.bytes<3.5*1024*1024,'all troop strips fit while retaining at least 512 KiB of headroom');
     assert.ok(!report.files.some(file=>file.path.endsWith('.map')));
+    const config=JSON.parse(await readFile(join(output,'game.json'),'utf8'));
+    const entry=await readFile(join(output,config.openDataContext,'index.js'),'utf8');
+    let receive!:(message:unknown)=>void;
+    const clears:number[][]=[];
+    runInNewContext(entry,{wx:{
+      onMessage(callback:typeof receive){receive=callback;},
+      getSharedCanvas:()=>({width:390,height:844,getContext:()=>({clearRect:(...args:number[])=>clears.push(args)})}),
+    }});
+    receive(null);receive({type:'unrelated'});assert.equal(clears.length,0);
+    receive({type:'weekly-score-updated',key:'territory_weekly_v1',weekId:'2026-12-07'});
+    assert.deepEqual(clears,[[0,0,390,844]]);
+    assert.doesNotThrow(()=>runInNewContext(entry,{}));
     for(const source of artPaths)assert.deepEqual(await readFile(join(output,source)),await readFile(join(root,source)),'no reduction of artwork quality');
     for(const name of ['game.js','game-core.js'])assert.doesNotMatch(await readFile(join(output,name),'utf8'),/sourceMappingURL/);
     assert.equal(await readFile(join(directory,'project.config.json'),'utf8'),accountConfig);

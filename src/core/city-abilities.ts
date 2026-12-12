@@ -1,5 +1,6 @@
-import {ENGAGEMENT_V1, GRAIN_PERCENT, rampartRule, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
-import { PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
+import {asNumber} from './fraction.ts';
+import {ENGAGEMENT_V1, passiveGain, GRAIN_PERCENT, rampartRule, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
+import { mapTheme, OUTPOST_GARRISON, PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
 export const WOOD_PERCENT=20, DRUM_PERCENT=25;
@@ -22,12 +23,14 @@ export const CITY_ABILITY_IDS = Object.keys(CITY_ABILITIES) as CityAbility[];
 export function cityAbilityLayout(map: MapDefinition, seed = 0, version:TopologySpec['version']=1): Map<string, CityAbility> {
   const result = new Map<string, CityAbility>();
   for (const c of map.camps.filter(c=>c.owner)) result.set(c.id,'grain');
+  if(map.id==='L04')result.set('L04-E1','tower');
   const neutral=map.camps.filter(c=>!c.owner);
   if(!neutral.length)return result;
   // The v4 fixed layouts move sites without changing the original defences.
   const preset=version===4&&Object.entries(TEMPLATE_MAPS).some(([template,id])=>id===map.id&&seed===PRESET_SEEDS[template as keyof typeof PRESET_SEEDS]);
   if(version>=2&&!preset){
-    const random=seededRandom(seed^0x14587abc),opening=(['grain','wood','drum'] as const)[Math.floor(random()*3)]!;
+    const random=seededRandom(seed^0x14587abc),theme=version===5?mapTheme(seed):null;
+    const opening=theme?.ability&&random()<.7?theme.ability:(['grain','wood','drum'] as const)[Math.floor(random()*3)]!;
     const first=neutral.filter(c=>/^A0[123]-N[1-4]$/.test(c.id));
     for(const c of first)result.set(c.id,opening);
     if(map.id==='A01')result.set('A01-N5','tower');
@@ -36,6 +39,21 @@ export function cityAbilityLayout(map: MapDefinition, seed = 0, version:Topology
       for(const [a,b]of map.roads){const from=map.camps.find(c=>c.id===a)!,to=map.camps.find(c=>c.id===b)!;
         if(riverCrossings(from,to,river).length){result.set(a,opening);result.set(b,opening);}
       }
+    }
+    if(theme){
+      // Camp order is part of the seed. Avoid locale-dependent ordering in v5.
+      const sites=neutral.filter(c=>!result.has(c.id));
+      const targets=sites.filter(c=>c.garrison!==OUTPOST_GARRISON);
+      const weapons=theme.troop==='fort'
+        ?['tower','stone','tower','stone','tower','stone','fire'] as const
+        :map.id==='A01'?['stone','fire'] as const:['tower','stone','fire'] as const;
+      const attack=targets[Math.floor(random()*targets.length)]!;
+      result.set(attack.id,weapons[Math.floor(random()*weapons.length)]!);
+      for(const c of sites)if(c!==attack){
+        const favored=theme.troop==='fort'?(random()<.5?'tower':'stone'):theme.ability;
+        result.set(c.id,c.garrison===OUTPOST_GARRISON?'drum':favored&&random()<.65?favored:CITY_ABILITY_IDS[Math.floor(random()*CITY_ABILITY_IDS.length)]!);
+      }
+      return result;
     }
     if(version>=3){
       // Version 3 reserves a later conquest outside the four equal opening sites and bridgeheads.
@@ -85,15 +103,21 @@ export function garrisonProtection(b:Pick<Battle,'ruleRevision'|'gameMs'|'engage
   if(c.ability==='wood'&&c.feintUntil<=b.gameMs&&WOOD_PERCENT>=guard)return 'wood';
   if(guard)return 'guard';
 }
-type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'>;
+type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'|'strategyVersion'|'factions'>;
+export function bulwarkLayers(b:DefenseRules,c:Camp):number{
+  return b.tuningVersion===1&&c.owner==='P'?b.factions.find(f=>f.id==='P')?.passives.bulwark??0:0;
+}
 /** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
-export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison):number {
+export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true):number {
   if(b.ruleRevision!=='1.8'||!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
   const rule=rampartRule(b);
-  const protection=garrisonProtection(b,c,defenders);
+  const protection=includeInnate?garrisonProtection(b,c,defenders):undefined;
   const innate=protection==='wood'?WOOD_PERCENT:protection==='guard'?ENGAGEMENT_V1.guardReductionPercent:0;
   const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;
-  return Math.max((100-rule.maximum)*100,(100-innate)*(100-rampart));
+  const recall=includeRecall&&b.strategyVersion===1&&defenders>0&&(c.recallUntil??0)>b.gameMs?RECALL.reduction:0;
+  const layers=bulwarkLayers(b,c);
+  const passive=layers?asNumber(passiveGain('bulwark',layers,b)):0;
+  return Math.max((100-rule.maximum)*100,Math.round((100-innate)*(100-Math.max(rampart,recall))*(1-passive)));
 }
 /** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
 export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison):number {

@@ -30,9 +30,10 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`targe
   v.move(1,to.x,to.y);assert.equal(render().length,1);
   const enemy=b.camps.find(c=>c.id!==source.id&&neighbors(b,target.id).includes(c.id))!;enemy.owner='E2';enemy.garrison=20;
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'E2',sourceId:enemy.id,targetId:target.id,sequence:1}).ok);
-  const frozen=JSON.stringify(b);render();const warning=d.texts.find(t=>t.text.includes('另有敌军'))!;
+  const frozen=JSON.stringify(b);render();const warning=d.texts.find(t=>t.text.includes('绿方 10 兵'))!;
   assert.ok(warning);assert.ok(warning.text.includes('当心箭塔'));assert.ok(warning.left>=8&&warning.right<=width!-8);assert.ok(warning.y<height!-150);assert.equal(JSON.stringify(b),frozen);
-  v.cancel();assert.equal(render().length,0);assert.ok(!d.texts.some(t=>t.text.includes('另有敌军')));assert.equal(d.depth(),0);
+  assert.match(warning.text,/绿方 10 兵 \d+\.\d 秒到/);
+  v.cancel();assert.equal(render().length,0);assert.ok(!d.texts.some(t=>t.text.includes('绿方 10 兵')));assert.equal(d.depth(),0);
 });
 
 test('ownership legend keeps zero factions and legacy enemy counts without clipping narrow screens',()=>{

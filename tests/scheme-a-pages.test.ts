@@ -88,9 +88,9 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
       assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');
     }
     assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
-    assert.ok(!h.labels.some(l=>l.text===`本周 ${result.winsAfter} 胜`));
+    assert.ok(!h.labels.some(l=>l.text===`结算当周 ${result.winsAfter} 胜`));
     seek('result-details').run();draw();const full=scan(height-12-128);
-    assert.ok(full.includes(`本周 ${result.winsAfter} 胜`));
+    assert.ok(full.includes(`结算当周 ${result.winsAfter} 胜`));
     for(const stat of result.result!.stats)assert.ok(full.includes(`${stat.camps} 城 / ${stat.troops} 兵`));
     const expanded=seek('result-details');assert.equal(expanded.label,'收起详情 ‹');expanded.run();draw();expanded.run();draw();
     assert.equal(seek('result-details').label,won?'查看战报 ›':'各方战绩 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));

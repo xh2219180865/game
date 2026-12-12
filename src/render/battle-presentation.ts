@@ -1,6 +1,6 @@
 import { defenseMultiplier, drumBonus, weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { orderReady } from '../core/tactics.ts';
-import { barrageVictims, battleStats, factionOf } from '../core/battle.ts';
+import { barrageVictims, battleStats, drillStep, factionOf } from '../core/battle.ts';
 import { barrageLoss, chargeDamage, feintDuration, mobilizeRule, RAMPART, FEINT, SUPPLY_CAP, CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
@@ -55,12 +55,15 @@ function segmentDistance(point:Point,start:Point,end:Point):number {
   return distance(point,{x:start.x+t*dx,y:start.y+t*dy});
 }
 export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:boolean):DispatchPreview {
-  const actor=factionOf(b,'P')!,sent=Math.floor(source.garrison/2);
+  const actor=factionOf(b,'P')!,sent=Math.floor(source.garrison/2),step=drillStep(b);
   const normalMs=target?travelTime(source,target,movementSpeed(b,source,actor)):0;
   const travelMs=target?travelTime(source,target,movementSpeed(b,source,actor,march)):0;
   const reason=b.status!=='running'?'当前不能派兵':source.owner!=='P'?'源营已易主':sent<1?'至少需要 2 兵':
     !target?'移到目标营地，松手派兵':source.id===target.id?'拖回源营，松手取消':
-    b.awaitingFirstDispatch&&(source.id!=='L01-P1'||target.id!=='L01-N1')?'请先拖到提示的营地':
+    step==='feint'?'先用火烧连营压制敌城':
+    step==='march'&&!march?'先点急行强袭，再拖兵出征':
+    step==='watch'?'急行部队已出发':
+    b.mapId==='L01'&&b.awaitingFirstDispatch&&(source.id!=='L01-P1'||target.id!=='L01-N1')?'请先拖到提示的营地':
     !connected(b,source.id,target.id)?'道路不相连，请先到相邻城池':
     march&&!orderReady(b,actor,'march')?'急行未上阵或正在冷却':march&&travelMs>=normalMs?'这条路线无法再加速，松手取消':'';
   let towerIds:string[]=[];
@@ -77,7 +80,7 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     ?chargeDamage(sent,sent,drumBonus(source.ability==='drum'&&source.feintUntil<=b.gameMs?sent:0)):null;
   return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,chargeBonus,
     conversion:target?`${CAMP_CONFIG[source.type].troopName} → ${CAMP_CONFIG[target.type].troopName}（${target.owner==='P'?'到达后':'占领后'}）`:'',
-    volleyDamage:source.type==='archery'?volleyDamage(sent):null};
+    volleyDamage:source.type==='archery'?volleyDamage(sent,actor):null};
 }
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
   if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'请选择己方在途部队':'请选择道路中段'};
@@ -87,7 +90,8 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
   if(id==='barrage'){
     if(b.ruleRevision!=='1.8')return {valid:false,message:'本局不支持此策略'};
     const support=b.camps.some(c=>c.owner==='P'&&c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id));
-    if(!target.owner||target.owner==='P'||!support)return {valid:false,message:'选择有相邻己城接应的敌营'};
+    if(!target.owner||target.owner==='P')return {valid:false,message:'请选择敌方营地'};
+    if(!support)return {valid:false,message:'相邻己城须有驻军且未受压制'};
     const victims=barrageVictims(b,target,actor.id);
     if(!target.garrison&&!victims.length)return {valid:false,message:'此处没有可打击的敌军'};
     const splash=victims.length?`，附近 ${victims.length} 队共 −${victims.reduce((total,v)=>total+v.loss,0)}`:'';
@@ -222,6 +226,24 @@ export class StableArmyLabels {
   }
 }
 export interface FieldObstacle extends Rect {buildingId?:string}
+
+/** Keep the gradual two-army stagger. At a busy crossing, unstack additional
+ * banners in the nearest free row without covering the active city or finger. */
+export function separateMarchCounts(labels:Map<string,Rect>,bounds:Rect,protectedAreas:Rect[]):void{
+  if(labels.size<3&&!protectedAreas.length)return;
+  const placed:Rect[]=[];
+  const collides=(a:Rect,b:Rect)=>a.x<b.x+b.w+2&&a.x+a.w+2>b.x&&a.y<b.y+b.h-5&&a.y+a.h-5>b.y;
+  for(const r of labels.values()){
+    const blocked=(candidate:Rect)=>protectedAreas.some(o=>overlaps(candidate,o))||placed.some(o=>collides(candidate,o));
+    if(blocked(r)){
+      for(const dy of [-ROW_GAP,ROW_GAP,-2*ROW_GAP,2*ROW_GAP]){
+        const y=r.y+dy;
+        if(y>=bounds.y&&y+r.h<=bounds.y+bounds.h&&!blocked({...r,y})){r.y=y;break;}
+      }
+    }
+    placed.push(r);
+  }
+}
 
 /** Reserve the whole rise above the roof before placing combat captions or losses. */
 export function placeUpgradeCost(campId:string,x:number,roof:number,width:number,bounds:Rect,obstacles:FieldObstacle[]):Rect|undefined{

@@ -1,19 +1,20 @@
 import { validManeuverState } from '../core/maneuvers.ts';
-import {weeklyMerit} from '../core/weekly-honors.ts';
+import {betterScore,STARTER_WINS,weeklyMerit} from '../core/weekly-honors.ts';
 import { validPace } from '../core/pace.ts';
 import {parseCampaign,sameCampaign,scoreOf} from '../core/campaign.ts';
-import {validReview} from '../core/battle-review.ts';
-import {validCosmetics} from '../core/cosmetics.ts';
+import {HIGHLIGHT_RULES,selectHighlight,validReview,validStrategyStats} from '../core/battle-review.ts';
+import {bonusAvailable,validCosmetics} from '../core/cosmetics.ts';
+import {DAILY_DIFFICULTY,DAILY_DURATION,dailyChallenge,isDailyAffix} from '../core/daily.ts';
 import { AI_CONFIG } from '../core/ai-config.ts';
-import { cityAbilityLayout, weaponOf, weaponInterval } from '../core/city-abilities.ts';
-import { validTopology, TEMPLATE_MAPS } from '../core/topology.ts';
-import { movementSpeed, campCapacity, mobilizeCapacity } from '../core/config.ts';
+import { bulwarkLayers, cityAbilityLayout, weaponOf, weaponInterval } from '../core/city-abilities.ts';
+import { hasMapOptions, sameTopology, validTopology, TEMPLATE_MAPS } from '../core/topology.ts';
+import { BARRAGE, FEINT, RECALL, RANK_MERIT, isRankedPassive, movementSpeed, campCapacity, mobilizeCapacity } from '../core/config.ts';
 import { compare, fraction, isFraction, ONE, ZERO } from '../core/fraction.ts';
 import { travelTime, volleyOffset } from '../core/geometry.ts';
 import { battleMap, connected, LEGACY_A01_CAMPS, MAPS } from '../core/maps.ts';
-import { ACTIVE_IDS, CARD_IDS, unlockedCards, PASSIVE_IDS, tieredMerit, weekIdAt } from '../core/progress.ts';
+import { ACTIVE_IDS, ALL_PASSIVE_IDS, CARD_IDS, HIGHLIGHTS, TUTORIAL_LESSONS, beijingDateAt, unlockedCards, PASSIVE_IDS, tieredMerit, weekIdAt } from '../core/progress.ts';
 import { ALL_ACTIVE_IDS, SELECTABLE_ACTIVE_IDS, validStrategyLoadout, tacticCooldown, validLoadout } from '../core/tactics.ts';
-import type { Profile } from '../core/progress.ts';
+import { DRILL_MERIT, FIRST_RANDOM_MERIT, dailyFirstWinAward, firstRandomAward, type StoredProfile } from '../core/progress.ts';
 import type { Battle, MapId } from '../core/types.ts';
 
 function requireValue(ok:unknown,reason:string):asserts ok { if(!ok)throw new Error(reason); }
@@ -23,21 +24,37 @@ const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&
 const week=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&weekIdAt(Date.parse(`${v}T00:00:00+08:00`))===v;
 function counts(value:unknown,ids:readonly string[]):boolean {return record(value)&&Object.keys(value).length===ids.length&&ids.every(id=>integer(value[id]));}
 
+function passiveSnapshot(value:unknown,ranked:boolean):boolean{
+  return record(value)&&PASSIVE_IDS.every(id=>integer(value[id]))&&Object.keys(value).every(id=>
+    PASSIVE_IDS.some(key=>key===id)||ranked&&isRankedPassive(id)&&integer(value[id]));
+}
+
 export function validateBattle(value:unknown):asserts value is Battle {
   requireValue(record(value),'战场格式不完整');const b=value as unknown as Battle;
-  requireValue(text(b.id)&&b.rulesetId==='tc-v1'&&(b.ruleRevision==='1.5'||b.ruleRevision==='1.6'||b.ruleRevision==='1.7'||b.ruleRevision==='1.8')&&Object.hasOwn(MAPS,b.mapId),'战场规则不兼容');
-  requireValue((b.ruleRevision!=='1.7'&&b.ruleRevision!=='1.8')||!MAPS[b.mapId].tutorial,'练兵规则不兼容');
-  if(b.topology!==undefined)requireValue(validTopology(b.topology)&&b.ruleRevision!=='1.5'&&TEMPLATE_MAPS[b.topology.template]===b.mapId,'地图生成版本或种子异常');
-  if(b.ai!==undefined)requireValue(record(b.ai)&&Object.keys(b.ai).length===2&&[1,2].includes(b.ai.version)&&Object.hasOwn(AI_CONFIG,b.ai.difficulty)&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'电脑难度配置异常');
+  requireValue(text(b.id)&&b.rulesetId==='tc-v1'&&(b.ruleRevision==='1.5'||b.ruleRevision==='1.6'||b.ruleRevision==='1.7'||b.ruleRevision==='1.8')&&Object.prototype.hasOwnProperty.call(MAPS,b.mapId),'战场规则不兼容');
+  const drill=b.mapId==='L04',tactical=drill||!MAPS[b.mapId].tutorial;
+  requireValue(drill?b.ruleRevision==='1.8'&&b.tuningVersion===1:(b.ruleRevision!=='1.7'&&b.ruleRevision!=='1.8')||tactical,'练兵规则不兼容');
+  if(b.topology!==undefined)requireValue(validTopology(b.topology)&&(!hasMapOptions(b.topology)||b.tuningVersion===1)&&b.ruleRevision!=='1.5'&&TEMPLATE_MAPS[b.topology.template]===b.mapId,'地图生成版本或种子异常');
+  if(b.ai!==undefined)requireValue(record(b.ai)&&Object.keys(b.ai).length===2&&[1,2].includes(b.ai.version)&&Object.prototype.hasOwnProperty.call(AI_CONFIG,b.ai.difficulty)&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'电脑难度配置异常');
   if(b.pace!==undefined)requireValue(validPace(b.pace)&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'对战节奏配置异常');
-  if(b.engagementVersion!==undefined)requireValue(b.engagementVersion===1&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'破城与铁卫规则不兼容');
-  if(b.passiveMilestoneVersion!==undefined)requireValue(b.passiveMilestoneVersion===1&&b.ruleRevision==='1.8'&&!MAPS[b.mapId].tutorial,'被动兵法阶段规则不兼容');
+  if(b.engagementVersion!==undefined)requireValue(b.engagementVersion===1&&b.ruleRevision==='1.8'&&tactical,'破城与铁卫规则不兼容');
+  if(b.passiveMilestoneVersion!==undefined)requireValue(b.passiveMilestoneVersion===1&&b.ruleRevision==='1.8'&&tactical,'被动兵法阶段规则不兼容');
   if(b.tuningVersion!==undefined)requireValue(b.tuningVersion===1&&b.engagementVersion===1&&b.passiveMilestoneVersion===1,'战斗调校版本异常');
+  requireValue(b.strategyVersion===undefined?b.strategyStats===undefined:
+    b.strategyVersion===1&&b.tuningVersion===1&&!drill&&validStrategyStats(b.strategyStats),'策略规则或贡献记录异常');
+  if(b.dailyAffix!==undefined)requireValue(isDailyAffix(b.dailyAffix)&&b.tuningVersion===1&&b.topology?.version===5&&
+    b.ai?.version===2&&b.ai.difficulty===DAILY_DIFFICULTY&&b.pace?.durationMs===DAILY_DURATION,'每日一图词缀或赛制异常');
   const map=battleMap(b);
   requireValue(integer(b.gameMs)&&integer(b.nextEntityId)&&b.nextEntityId>0&&integer(b.nextEventId)&&b.nextEventId>0,'战场时钟或序号异常');
   requireValue(['running','paused','finished'].includes(b.status)&&typeof b.awaitingFirstDispatch==='boolean'&&typeof b.hasPlayerDispatch==='boolean','战场状态异常');
   requireValue(b.deadlineMs===(map.tutorial?null:b.pace?.durationMs??240000)&&(b.deadlineMs===null||b.gameMs<=b.deadlineMs),'战场截止时间异常');
-  requireValue(!b.awaitingFirstDispatch||(b.mapId==='L01'&&b.gameMs===0&&!b.hasPlayerDispatch),'练兵引导状态异常');
+  requireValue(!b.awaitingFirstDispatch||((b.mapId==='L01'||drill)&&b.gameMs===0&&!b.hasPlayerDispatch),'练兵引导状态异常');
+  if(drill)requireValue(b.awaitingFirstDispatch!==b.hasPlayerDispatch,'奇策破敌引导状态异常');
+  if(b.highlights!==undefined){
+    const h=b.highlights;
+    requireValue(!map.tutorial&&record(h)&&integer(h.blocked)&&typeof h.diversion==='boolean'&&integer(h.barrageArmies)&&
+      (h.barrageArmies===0||h.barrageArmies>=HIGHLIGHT_RULES.armies&&h.barrageArmies<=BARRAGE.armies),'单局高光记录异常');
+  }
   requireValue(Array.isArray(b.camps)&&b.camps.length===map.camps.length&&Array.isArray(b.factions)&&Array.isArray(b.armies),'战场实体异常');
   const ids=[...new Set(map.camps.flatMap(c=>c.owner?[c.owner]:[]))];
   requireValue(b.factions.length===ids.length&&new Set(b.factions.map(f=>f.id)).size===ids.length,'阵营重复或缺失');
@@ -46,10 +63,17 @@ export function validateBattle(value:unknown):asserts value is Battle {
     if(b.ruleRevision==='1.7'||b.ruleRevision==='1.8')requireValue(record(f.orders)&&validLoadout(f.orders.loadout)&&counts(f.orders.readyAt,b.ruleRevision==='1.8'?(b.maneuverVersion===1?SELECTABLE_ACTIVE_IDS:ALL_ACTIVE_IDS):ACTIVE_IDS),'策略冷却异常');
     else requireValue(f.orders===undefined,'旧战场不能携带新版策略');
     if(b.maneuverVersion===1)requireValue(validStrategyLoadout(f.orders?.equipped),'策阵配置异常');
-    if(f.orders)for(const id of b.ruleRevision==='1.8'?(b.maneuverVersion===1?SELECTABLE_ACTIVE_IDS:ALL_ACTIVE_IDS):ACTIVE_IDS)requireValue((f.orders.readyAt[id]??Infinity)<=b.gameMs+tacticCooldown(b,id)&&(b.ruleRevision==='1.8'||f.orders.loadout.includes(id)||f.orders.readyAt[id]===0),'策略冷却与携带不一致');
-    requireValue(f.tuningVersion===b.tuningVersion&&ids.includes(f.id)&&typeof f.eliminated==='boolean'&&counts(f.passives,PASSIVE_IDS)&&counts(f.inventory,ACTIVE_IDS),'阵营资产异常');
+    requireValue(f.tuningVersion===b.tuningVersion&&ids.includes(f.id)&&typeof f.eliminated==='boolean'&&passiveSnapshot(f.passives,b.tuningVersion===1&&f.id==='P')&&counts(f.inventory,ACTIVE_IDS),'阵营资产异常');
+    if(f.orders)for(const id of b.ruleRevision==='1.8'?(b.maneuverVersion===1?SELECTABLE_ACTIVE_IDS:ALL_ACTIVE_IDS):ACTIVE_IDS)requireValue((f.orders.readyAt[id]??Infinity)<=b.gameMs+tacticCooldown(b,id,f.passives)&&(b.ruleRevision==='1.8'||f.orders.loadout.includes(id)||f.orders.readyAt[id]===0),'策略冷却与携带不一致');
     requireValue(integer(f.lastActionSequence)&&integer(f.nextAiAtMs)&&(f.rank===null||(integer(f.rank)&&f.rank>=1&&f.rank<=ids.length)),'阵营序号或名次异常');
     if(f.id!=='P'&&!f.eliminated&&b.status!=='finished')requireValue(f.nextAiAtMs>b.gameMs,'电脑事件已过期');
+  }
+  if(b.maneuverUses!==undefined){
+    const player=b.factions.find(f=>f.id==='P')!;
+    const equipped=b.ruleRevision==='1.8'&&!drill?player.orders?.equipped??ALL_ACTIVE_IDS:player.orders?.loadout??ACTIVE_IDS;
+    requireValue(record(b.maneuverUses)&&Object.entries(b.maneuverUses).every(([id,n])=>
+      equipped.some(key=>key===id)&&integer(n)&&n>0)&&
+      Object.values(b.maneuverUses).reduce((sum,n)=>sum+n,0)<=player.lastActionSequence,'单局策略施放记录异常');
   }
   requireValue(new Set(b.camps.map(c=>c.id)).size===b.camps.length,'营地 ID 重复');
   const campSeeds=!b.topology&&b.mapId==='A01'&&LEGACY_A01_CAMPS.every(seed=>b.camps.some(c=>c.id===seed.id&&c.x===seed.x&&c.y===seed.y))
@@ -68,7 +92,13 @@ export function validateBattle(value:unknown):asserts value is Battle {
     requireValue(c.mobilizeUntil>0||compare(c.bonusBudget,ZERO)===0,'无鼓令却存在预算');
     requireValue(c.garrison<campCapacity(c,owner)||(b.ruleRevision==='1.8'&&c.mobilizeUntil>b.gameMs&&c.garrison<mobilizeCapacity(campCapacity(c,owner)))||compare(c.credit,ZERO)===0,'满营不应保留生产额度');
     requireValue(c.owner!==null||(compare(c.credit,ZERO)===0&&c.mobilizeUntil===0&&c.feintUntil===0),'中立营地不能生产或携带效果');
-    if(abilities)requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<10000&&(b.engagementVersion===1&&c.type==='fort'||c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.defenseCredit===0),'城池能力或减伤余量异常');
+    if(c.playerFire!==undefined)requireValue(b.strategyVersion===1&&!!c.owner&&c.owner!=='P'&&Array.isArray(c.playerFire)&&
+      c.playerFire.length>0&&c.playerFire.length<=(b.maneuverUses?.feint??0)&&c.playerFire.every((from,i,starts)=>
+        integer(from)&&from+FEINT.durationMs>b.gameMs&&from+FEINT.durationMs<=c.feintUntil&&
+        (c.feintUntil-from)%FEINT.durationMs===0&&(!i||from>starts[i-1]!)),'火攻时段异常');
+    if(c.recallUntil!==undefined)requireValue(b.strategyVersion===1&&!!owner&&owner.orders?.equipped?.includes('recall')&&
+      integer(c.recallUntil)&&c.recallUntil>b.gameMs&&c.recallUntil<=b.gameMs+RECALL.guardMs,'收兵守城期限异常');
+    if(abilities)requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<10000&&(b.engagementVersion===1&&c.type==='fort'||c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.recallUntil!==undefined||bulwarkLayers(b,c)>0||c.defenseCredit===0),'城池能力或减伤余量异常');
     else requireValue(c.ability===undefined&&c.defenseCredit===undefined&&c.rampartUntil===undefined,'旧战场不能携带城池能力');
     if(abilities)requireValue(integer(c.rampartUntil)&&(c.rampartUntil===0||c.owner!==null&&c.rampartUntil>b.gameMs&&c.rampartUntil<=b.gameMs+6000),'铁壁期限异常');
     const weapon=weaponOf(b,c);
@@ -113,12 +143,48 @@ function validWeekBest(v:unknown):boolean{
   if(!record(v))return false;
   return integer(v.rank)&&v.rank>=1&&v.rank<=4&&typeof v.won==='boolean'&&(!v.won||v.rank===1)&&integer(v.camps)&&v.camps<=12&&integer(v.troops)&&integer(v.atMs)&&v.atMs<=240000;
 }
-export function validateProfile(value:unknown):asserts value is Profile {
-  requireValue(record(value),'存档数据格式异常');const p=value as unknown as Profile;
+function uniqueIds(value:unknown,valid:(id:string)=>boolean):value is string[]{
+  return Array.isArray(value)&&new Set(value).size===value.length&&value.every(id=>typeof id==='string'&&valid(id));
+}
+function passiveId(id:string):boolean {
+  return /^[a-z][a-zA-Z0-9_-]{0,47}$/.test(id)&&!Object.prototype.hasOwnProperty.call(Object.prototype,id)&&!SELECTABLE_ACTIVE_IDS.some(active=>active===id);
+}
+function validDay(date:unknown,now:number):boolean {
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
+  const start=Date.parse(`${date}T00:00:00+08:00`);
+  return integer(start)&&start<=now&&beijingDateAt(start)===date;
+}
+function validateProgress(p:StoredProfile):void {
+  if(p.firstRandomUsedOn!==undefined)requireValue(validDay(p.firstRandomUsedOn,p.maxObservedTime),'随机首图日期异常');
+  const active=p.unlockedActiveManeuvers,mastery=p.maneuverMastery,lessons=p.tutorialLessons;
+  if(p.maxMerit!==undefined)requireValue(integer(p.maxMerit),'历史最高军功异常');
+  if(active!==undefined)requireValue(uniqueIds(active,id=>SELECTABLE_ACTIVE_IDS.some(key=>key===id))&&ALL_ACTIVE_IDS.every(id=>active.includes(id)),'主动策略解锁记录异常');
+  if(mastery!==undefined)requireValue(record(mastery)&&Object.keys(mastery).length===SELECTABLE_ACTIVE_IDS.length&&SELECTABLE_ACTIVE_IDS.every(id=>{
+    const m=mastery[id];
+    return record(m)&&integer(m.uses)&&integer(m.qualifiedTriggers)&&typeof m.masteryMark==='boolean';
+  }),'主动策略专精记录异常');
+  if(p.unlockedPassives!==undefined)requireValue(uniqueIds(p.unlockedPassives,passiveId)&&
+    p.unlockedPassives.every(id=>isRankedPassive(id)?p.tutorialFirstWins.includes('L01')&&p.highestRankPoints>=RANK_MERIT[id]:
+      !PASSIVE_IDS.some(key=>key===id)||p.tutorialFirstWins.includes('L01')),'被动兵法解锁记录异常');
+  if(p.extraPassiveLevels!==undefined)requireValue(record(p.extraPassiveLevels)&&Object.entries(p.extraPassiveLevels).every(([id,n])=>
+    passiveId(id)&&!PASSIVE_IDS.some(key=>key===id)&&integer(n)&&(n===0||p.unlockedPassives?.includes(id))),'扩展被动兵法层数异常');
+  if(p.highlightCounts!==undefined){
+    const h=p.highlightCounts;
+    requireValue(record(h)&&Object.keys(h).every(id=>Object.prototype.hasOwnProperty.call(HIGHLIGHTS,id))&&
+      Object.keys(HIGHLIGHTS).every(id=>((id==='reversal'||id==='tiebreak')&&!Object.prototype.hasOwnProperty.call(h,id))||integer(h[id as keyof typeof HIGHLIGHTS])),'高光战绩次数异常');
+  }
+  if(p.medals!==undefined)requireValue(uniqueIds(p.medals,id=>Object.prototype.hasOwnProperty.call(HIGHLIGHTS,id)),'生涯勋章异常');
+  if(p.dailyChallenge!==undefined&&p.dailyChallenge!==null)requireValue(record(p.dailyChallenge)&&validDay(p.dailyChallenge.date,p.maxObservedTime)&&validWeekBest(p.dailyChallenge.best),'每日一图记录异常');
+  if(p.weeklyStarterBonusClaimed!==undefined)requireValue(typeof p.weeklyStarterBonusClaimed==='boolean','新周起步礼记录异常');
+  if(lessons!==undefined)requireValue(Array.isArray(lessons)&&lessons.every((id,i)=>id===TUTORIAL_LESSONS[i]&&(id==='L04'||p.tutorialFirstWins.includes(id))),'练兵课程记录异常');
+}
+export function validateProfile(value:unknown):asserts value is StoredProfile {
+  requireValue(record(value),'存档数据格式异常');const p=value as unknown as StoredProfile;
   requireValue(text(p.generation)&&integer(p.nextMatchSequence)&&p.nextMatchSequence>0,'本地会话编号异常');
   requireValue(integer(p.rankPoints)&&integer(p.highestRankPoints)&&p.highestRankPoints>=p.rankPoints&&integer(p.formalCompleted),'永久军功或进度异常');
   if(p.cosmetics!==undefined)requireValue(validCosmetics(p.cosmetics),'永久外观记录异常');
-  requireValue(Array.isArray(p.tutorialFirstWins)&&p.tutorialFirstWins.every(id=>['L01','L02','L03'].includes(id))&&new Set(p.tutorialFirstWins).size===p.tutorialFirstWins.length,'练兵进度异常');
+  requireValue(Array.isArray(p.tutorialFirstWins)&&p.tutorialFirstWins.every(id=>TUTORIAL_LESSONS.some(key=>key===id))&&new Set(p.tutorialFirstWins).size===p.tutorialFirstWins.length,'练兵进度异常');
+  requireValue(!p.tutorialFirstWins.includes('L04')||p.tutorialFirstWins.includes('L03'),'练兵解锁顺序异常');
   requireValue(!p.tutorialFirstWins.includes('L03')||p.tutorialFirstWins.includes('L02'),'练兵解锁顺序异常');
   requireValue(!p.tutorialFirstWins.includes('L02')||p.tutorialFirstWins.includes('L01'),'练兵解锁顺序异常');
   requireValue(typeof p.firstDragCompleted==='boolean'&&(!p.tutorialFirstWins.length||p.firstDragCompleted),'拖拽教学记录异常');
@@ -128,6 +194,7 @@ export function validateProfile(value:unknown):asserts value is Profile {
     return expected.length===unlocked.length&&unlocked.every(id=>expected.includes(id));
   }),'永久卡池与练兵记录不一致');
   requireValue(week(p.weekId)&&week(p.maxObservedWeek)&&p.weekId===p.maxObservedWeek&&integer(p.maxObservedTime)&&weekIdAt(p.maxObservedTime)===p.weekId,'周与时钟记录异常');
+  validateProgress(p);
   requireValue(counts(p.activeInventory,ACTIVE_IDS)&&counts(p.passiveLevels,PASSIVE_IDS)&&integer(p.qualifiedArenaWins),'本周资产异常');
   if(p.strategyLoadout!==undefined)requireValue(validStrategyLoadout(p.strategyLoadout),'策阵配置异常');
   if(p.tacticLoadout!==undefined)requireValue(validLoadout(p.tacticLoadout),'出征策略异常');
@@ -139,7 +206,9 @@ export function validateProfile(value:unknown):asserts value is Profile {
   if(p.weekBest!==undefined)requireValue(validWeekBest(p.weekBest),'本周最佳战绩异常');
   if(p.weeklyHonors!==undefined){
     const r=p.weeklyHonors;
-    requireValue(record(r)&&(r.version===1||r.version===2)&&week(r.weekId)&&r.weekId<p.weekId&&r.weekId===p.weeklyRecord?.lastWeekId&&integer(r.champions)&&r.champions===p.weeklyRecord.lastWeekWins&&counts(r.passiveLevels,PASSIVE_IDS)&&(r.best===null||validWeekBest(r.best))&&typeof r.acknowledged==='boolean','周封赏记录异常');
+    requireValue(record(r)&&(r.version===1||r.version===2)&&week(r.weekId)&&r.weekId<p.weekId&&r.weekId===p.weeklyRecord?.lastWeekId&&integer(r.champions)&&r.champions===p.weeklyRecord.lastWeekWins&&passiveSnapshot(r.passiveLevels,r.version===2)&&(r.best===null||validWeekBest(r.best))&&typeof r.acknowledged==='boolean','周封赏记录异常');
+    if(r.starterBonus!==undefined)requireValue(PASSIVE_IDS.includes(r.starterBonus)&&r.acknowledged&&r.champions>=STARTER_WINS&&
+      p.weeklyStarterBonusClaimed&&p.passiveLevels[r.starterBonus]>0,'新周起步礼发放异常');
     requireValue([r.requestedMerit,r.appliedMerit,r.meritBefore,r.meritAfter].every(integer)&&r.requestedMerit===weeklyMerit(r.champions,r.passiveLevels,r.version)&&r.appliedMerit===Math.min(r.requestedMerit,Number.MAX_SAFE_INTEGER-r.meritBefore)&&r.meritAfter===r.meritBefore+r.appliedMerit&&p.highestRankPoints>=r.meritAfter,'周封赏军功异常');
   }
   for(const id of ACTIVE_IDS)requireValue(p.activeInventory[id]===0||unlocked.includes(id),'未解锁主动存在库存');
@@ -149,44 +218,91 @@ export function validateProfile(value:unknown):asserts value is Profile {
     &&(p.leaderboard.pendingWins===null||integer(p.leaderboard.pendingWins))&&(p.leaderboard.lastSuccessAt===null||integer(p.leaderboard.lastSuccessAt)),'榜单偏好异常');
   if(p.activeMatch!==null){
     requireValue(record(p.activeMatch),'单局封套异常');const m=p.activeMatch;validateBattle(m.battle);
+    if(m.battle.mapId==='L04')requireValue(p.tutorialFirstWins.includes('L03'),'奇策破敌尚未解锁');
     if(m.review!==undefined)requireValue(validReview(m.review)&&m.review.lastEventId<m.battle.nextEventId,'战报过程记录异常');
     if(m.challengeCode!==undefined){const code=parseCampaign(m.challengeCode);requireValue(code&&sameCampaign(code,m.battle),'挑战地图与快照不一致');}
     requireValue(m.meritPolicy===undefined||m.meritPolicy==='growth-v1'||m.meritPolicy==='tiered-v1'||m.meritPolicy==='tiered-v2','单局军功规则不兼容');
     requireValue(integer(m.realStartedAt)&&m.realStartedAt<=p.maxObservedTime&&week(m.startWeekId)&&weekIdAt(m.realStartedAt)===m.startWeekId,'单局现实时间异常');
+    if(m.battle.dailyAffix!==undefined){
+      const expected=dailyChallenge(beijingDateAt(m.realStartedAt));
+      requireValue(m.meritPolicy==='tiered-v2'&&m.firstRandom===undefined&&m.challengeCode===undefined&&
+        m.battle.dailyAffix===expected.affix&&sameTopology(expected.topology,m.battle.topology),'每日一图与开局日期不一致');
+    }
+    if(m.firstRandom!==undefined)requireValue(m.firstRandom===true&&m.modeId==='arena-four'&&m.meritPolicy==='tiered-v2'&&
+      m.battle.topology?.version===5&&m.challengeCode===undefined&&p.firstRandomUsedOn===beijingDateAt(m.realStartedAt),'随机首图资格异常');
     requireValue(m.modeId===(MAPS[m.battle.mapId].tutorial?'tutorial':'arena-four')&&m.rankedCommitment===(m.modeId==='arena-four'),'单局模式异常');
     if(m.modeId==='arena-four')requireValue(JSON.stringify(m.battle.factions.find(f=>f.id==='P')!.inventory)===JSON.stringify(p.activeInventory),'主动库存与战场不一致');
   }
+  const rewardCard=(id:unknown)=>typeof id==='string'&&(isRankedPassive(id)?p.unlockedPassives?.includes(id):CARD_IDS.some(key=>key===id));
   if(p.latestResult!==null){
     requireValue(record(p.latestResult),'结果格式异常');const r=p.latestResult;
-    if(r.bonusMerit!==undefined)requireValue(integer(r.bonusMerit)&&r.bonusMerit>0&&r.bonusMerit===r.rankDeltaApplied&&r.modeId==='arena-four'&&r.settlementKind==='natural','激励军功记录异常');
+    if(r.durationMs!==undefined)requireValue(r.modeId==='arena-four'&&(r.durationMs===180000||r.durationMs===240000)&&
+      (!r.result||r.result.atMs<=r.durationMs)&&(!r.campaignCode||parseCampaign(r.campaignCode)?.durationMs===r.durationMs),'战报时长异常');
+    if(r.highlight!==undefined){
+      const h=r.highlight;
+      requireValue(record(h)&&Object.prototype.hasOwnProperty.call(HIGHLIGHTS,h.id)&&r.modeId==='arena-four'&&r.settlementKind==='natural'&&
+        r.result&&Array.isArray(r.result.stats)&&(p.highlightCounts?.[h.id]??0)>0&&p.medals?.includes(h.id),'战报高光异常');
+      const blocked=h.id==='ironWall'?h.blocked:0,barrageArmies=h.id==='sharpshooter'?h.armies:0;
+      requireValue(integer(blocked)&&integer(barrageArmies)&&barrageArmies<=BARRAGE.armies&&
+        selectHighlight(r.result,{blocked,barrageArmies,diversion:h.id==='diversion'},h.id==='reversal')?.id===h.id,'战报高光条件异常');
+    }
+    if(r.firstRandomMerit!==undefined)requireValue(integer(r.firstRandomMerit)&&r.firstRandomMerit>0&&r.firstRandomMerit<=FIRST_RANDOM_MERIT&&r.modeId==='arena-four'&&
+      r.meritPolicy==='tiered-v2'&&r.settlementKind==='natural'&&r.playerDispatched===true&&r.challengeCode===undefined&&
+      p.firstRandomUsedOn!==undefined&&parseCampaign(r.campaignCode)?.topology.version===5,'随机首图军功异常');
+    if(r.daily!==undefined)requireValue(record(r.daily)&&validDay(r.daily.date,p.maxObservedTime)&&integer(r.daily.merit)&&
+      r.modeId==='arena-four'&&r.meritPolicy==='tiered-v2'&&r.durationMs===DAILY_DURATION&&
+      r.mapId===TEMPLATE_MAPS[dailyChallenge(r.daily.date).topology.template]&&r.campaignCode===undefined&&
+      r.challengeCode===undefined&&r.firstRandomMerit===undefined,'每日一图战报异常');
+    if(r.bonusMerit!==undefined)requireValue(integer(r.bonusMerit)&&r.bonusMerit>0&&r.bonusMerit===bonusAvailable({...r,bonusMerit:undefined}),'激励军功记录异常');
     if(r.review!==undefined)requireValue(validReview(r.review),'战报过程记录异常');
+    if(r.newManeuvers!==undefined){
+      requireValue((r.modeId==='arena-four'||r.mapId==='L04'&&r.rankDeltaApplied>0)&&r.settlementKind==='natural'&&uniqueIds(r.newManeuvers,id=>
+        !ALL_ACTIVE_IDS.some(key=>key===id)&&!!p.unlockedActiveManeuvers?.some(key=>key===id)),'战报策略解锁异常');
+    }
     if(r.newCosmetics!==undefined){
       const owned=[...p.cosmetics?.unlockedTitles??[],...p.cosmetics?.unlockedSkins??[]];
       requireValue(Array.isArray(r.newCosmetics)&&new Set(r.newCosmetics).size===r.newCosmetics.length&&r.newCosmetics.every(id=>owned.includes(id)),'战报外观异常');
     }
     if(r.campaignCode!==undefined){const code=parseCampaign(r.campaignCode);requireValue(code&&r.result&&TEMPLATE_MAPS[code.topology.template]===r.mapId&&JSON.stringify(code.score)===JSON.stringify(scoreOf(r.result)),'战役令与结算不一致');}
-    if(r.challengeCode!==undefined){const code=parseCampaign(r.challengeCode),own=parseCampaign(r.campaignCode);requireValue(code&&own&&JSON.stringify(code.topology)===JSON.stringify(own.topology)&&code.durationMs===own.durationMs&&code.aiVersion===own.aiVersion&&code.difficulty===own.difficulty&&code.engagementVersion===own.engagementVersion&&code.tuningVersion===own.tuningVersion,'挑战战报配置异常');}
+    if(r.challengeCode!==undefined){const code=parseCampaign(r.challengeCode),own=parseCampaign(r.campaignCode);requireValue(code&&own&&sameTopology(code.topology,own.topology)&&code.durationMs===own.durationMs&&code.aiVersion===own.aiVersion&&code.difficulty===own.difficulty&&code.engagementVersion===own.engagementVersion&&code.tuningVersion===own.tuningVersion,'挑战战报配置异常');}
     requireValue(r.meritPolicy===undefined||r.meritPolicy==='growth-v1'||r.meritPolicy==='tiered-v1'||r.meritPolicy==='tiered-v2','结果军功规则不兼容');
-    requireValue(text(r.matchId)&&Object.hasOwn(MAPS,r.mapId)&&integer(r.settledAt)&&week(r.settlementWeek)&&typeof r.resultAcknowledged==='boolean'&&typeof r.qualified==='boolean','结果基础字段异常');
+    requireValue(text(r.matchId)&&Object.prototype.hasOwnProperty.call(MAPS,r.mapId)&&integer(r.settledAt)&&week(r.settlementWeek)&&typeof r.resultAcknowledged==='boolean'&&typeof r.qualified==='boolean','结果基础字段异常');
     requireValue(['natural','forfeit','technical_void'].includes(r.settlementKind)&&['arena-four','tutorial'].includes(r.modeId),'结果分类异常');
     requireValue([r.rankPointsBefore,r.rankPointsAfter,r.highestRankPointsAfter,r.winsBefore,r.winsAfter,r.formalCompletedBefore,r.formalCompletedAfter].every(integer)
       &&Number.isSafeInteger(r.rankDeltaRequested)&&r.rankDeltaApplied===r.rankPointsAfter-r.rankPointsBefore&&r.rankPointsAfter===Math.max(0,r.rankPointsBefore+r.rankDeltaRequested),'结果军功异常');
-    if(r.meritPolicy==='growth-v1')requireValue(r.rankDeltaRequested===(r.modeId==='arena-four'&&r.settlementKind==='natural'&&r.qualified?30:0),'成长军功结果异常');
+    if(r.firstDrill!==undefined)requireValue(r.firstDrill===true&&r.mapId==='L04'&&r.settlementKind==='natural'&&
+      r.result?.independentWinner==='P'&&p.tutorialFirstWins.includes('L04'),'奇策破敌首通记录异常');
+    const drillReward=r.firstDrill?Math.min(DRILL_MERIT,Number.MAX_SAFE_INTEGER-r.rankPointsBefore):0;
+    if(r.mapId==='L04')requireValue(r.modeId==='tutorial'&&r.rankDeltaRequested===drillReward&&!r.qualified&&Array.isArray(r.fixedChoices)&&!r.fixedChoices.length,'奇策破敌军功异常');
+    if(r.meritPolicy==='growth-v1')requireValue(r.rankDeltaRequested===(r.modeId==='arena-four'&&r.settlementKind==='natural'&&r.qualified?30:drillReward),'成长军功结果异常');
     if(r.meritPolicy==='tiered-v1'||r.meritPolicy==='tiered-v2'){
       const natural=r.modeId==='arena-four'&&r.settlementKind==='natural';
       if(natural)requireValue(record(r.result)&&integer(r.result.atMs)&&[1,2,3,4].includes(r.result.playerRank),'阶梯军功终局异常');
       requireValue(typeof r.playerDispatched==='boolean','阶梯军功派兵记录异常');
       const participated=r.playerDispatched;
       requireValue(!r.qualified||(natural&&participated&&r.result?.independentWinner==='P'&&r.result.playerRank===1),'冠军资格异常');
-      requireValue(r.rankDeltaRequested===(natural?tieredMerit(r.result,r.qualified,participated,r.meritPolicy):0),'阶梯军功结果异常');
+      const base=natural?tieredMerit(r.result,r.qualified,participated,r.meritPolicy,r.durationMs):drillReward;
+      if(r.firstRandomMerit!==undefined)requireValue(r.firstRandomMerit===firstRandomAward(r.rankPointsBefore,base),'随机首图军功异常');
+      if(r.daily){
+        const {date,merit}=r.daily,sameDay=date===beijingDateAt(r.settledAt);
+        const score=natural&&r.result&&Array.isArray(r.result.stats)?scoreOf(r.result):null;
+        requireValue((natural?validWeekBest(score):r.result===null)&&r.qualified===(natural&&participated&&score?.won===true),'每日一图终局异常');
+        if(sameDay&&date===beijingDateAt(p.maxObservedTime)&&participated&&score){
+          requireValue(p.dailyChallenge?.date===date&&!betterScore(score,p.dailyChallenge.best,true),'每日一图最佳战绩异常');
+        }
+        requireValue(!merit||sameDay&&r.qualified&&merit===dailyFirstWinAward(r.rankPointsBefore,base),'每日一图首胜军功异常');
+        requireValue(r.rankDeltaRequested===Math.min(base,Number.MAX_SAFE_INTEGER-r.rankPointsBefore)+merit,'每日一图军功结果异常');
+      }else requireValue(r.rankDeltaRequested===base+(r.firstRandomMerit??0),'阶梯军功结果异常');
     }
-    requireValue(Array.isArray(r.fixedChoices)&&r.fixedChoices.every(id=>CARD_IDS.includes(id))&&r.fixedChoices.length<=3,'结果候选异常');
+    requireValue(Array.isArray(r.fixedChoices)&&r.fixedChoices.every(rewardCard)&&r.fixedChoices.length<=3,'结果候选异常');
   }
   if(p.choice!==null){
     requireValue(record(p.choice),'奖励格式异常');const c=p.choice;
     requireValue(text(c.choiceId)&&text(c.matchId)&&c.kind==='mixed'&&c.grantQuantity===1&&c.poolVersion==='first-seven-v1'&&week(c.weekId),'奖励标识异常');
     requireValue(['pending','claimed','abandoned','expired'].includes(c.state)&&Array.isArray(c.candidateIds)&&c.candidateIds.length>=1&&c.candidateIds.length<=3
-      &&new Set(c.candidateIds).size===c.candidateIds.length&&Array.isArray(c.unlockSnapshot)&&c.unlockSnapshot.every(id=>unlocked.includes(id))&&c.candidateIds.every(id=>c.unlockSnapshot.includes(id)),'固定候选异常');
+      &&new Set(c.candidateIds).size===c.candidateIds.length&&Array.isArray(c.unlockSnapshot)&&c.unlockSnapshot.every(id=>isRankedPassive(id)?rewardCard(id):unlocked.includes(id))&&c.candidateIds.every(id=>c.unlockSnapshot.includes(id)),'固定候选异常');
+    if(c.refreshed!==undefined)requireValue(c.refreshed===true&&c.candidateIds.length>=2&&c.candidateIds.every(id=>ALL_PASSIVE_IDS.some(key=>key===id))&&
+      (p.latestResult?.matchId!==c.matchId||JSON.stringify(p.latestResult.fixedChoices)===JSON.stringify(c.candidateIds)),'封赏刷新记录异常');
     requireValue(c.state==='claimed'?c.selected!==null&&c.candidateIds.includes(c.selected):c.selected===null,'领取状态异常');
     requireValue(c.state!=='pending'||c.weekId===p.weekId,'旧周奖励未到期');
   }

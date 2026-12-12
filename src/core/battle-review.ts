@@ -1,7 +1,18 @@
 import type {ActiveCardId,Battle,BattleEvent,BattleResult} from './types.ts';
-import {ALL_ACTIVE_IDS} from './tactics.ts';
+import {SELECTABLE_ACTIVE_IDS} from './tactics.ts';
 
-export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[]}
+/** Actual outcomes only. Timings count completed trips and elapsed fire, never future effects. */
+export function emptyStrategyStats(){
+  return {recruits:0,marchMs:0,charge:0,supplied:0,burned:0,fireMs:0,barrage:0,blocked:0,ambush:0,delayMs:0,returned:0,guarded:0};
+}
+export type StrategyStats=ReturnType<typeof emptyStrategyStats>;
+const statKeys=Object.keys(emptyStrategyStats()) as (keyof StrategyStats)[];
+export function validStrategyStats(v:unknown):v is StrategyStats{
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==statKeys.length)return false;
+  const s=v as StrategyStats;
+  return statKeys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0);
+}
+export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[];strategyStats?:StrategyStats}
 export function newBattleReview(b:Battle):BattleReview{return {version:1,lastEventId:b.nextEventId-1,peakCamps:b.camps.filter(c=>c.owner==='P').length,oneCampAfterExpansion:false,casts:0,kinds:[]};}
 /** Fold committed events only. No RNG, simulation clocks or combat state are changed. */
 export function observeReview(review:BattleReview|undefined,owners:Map<string,string|null>,events:readonly BattleEvent[]):void{
@@ -9,15 +20,42 @@ export function observeReview(review:BattleReview|undefined,owners:Map<string,st
   for(const e of events){
     if(e.id<=review.lastEventId)continue;review.lastEventId=e.id;
     if(e.type==='capture'&&e.targetId){owners.set(e.targetId,e.faction??null);const camps=[...owners.values()].filter(v=>v==='P').length;review.peakCamps=Math.max(review.peakCamps,camps);if(camps===1&&review.peakCamps>=2)review.oneCampAfterExpansion=true;}
-    if(e.faction==='P'&&(e.type==='card'||e.type==='dispatch'&&e.reason==='march')&&ALL_ACTIVE_IDS.includes(e.reason as ActiveCardId)){
+    if(e.faction==='P'&&(e.type==='card'||e.type==='dispatch'&&e.reason==='march')&&SELECTABLE_ACTIVE_IDS.includes(e.reason as ActiveCardId)){
       review.casts++;const id=e.reason as ActiveCardId;if(!review.kinds.includes(id))review.kinds.push(id);
     }
   }
 }
 export function validReview(v:unknown):v is BattleReview{
   if(!v||typeof v!=='object'||Array.isArray(v))return false;const r=v as BattleReview;
-  return r.version===1&&[r.lastEventId,r.peakCamps,r.casts].every(n=>Number.isSafeInteger(n)&&n>=0)&&r.peakCamps<=12&&typeof r.oneCampAfterExpansion==='boolean'&&(!r.oneCampAfterExpansion||r.peakCamps>=2)&&Array.isArray(r.kinds)&&r.kinds.length<=r.casts&&new Set(r.kinds).size===r.kinds.length&&r.kinds.every(k=>ALL_ACTIVE_IDS.includes(k));
+  if(r.strategyStats!==undefined&&!validStrategyStats(r.strategyStats))return false;
+  return r.version===1&&[r.lastEventId,r.peakCamps,r.casts].every(n=>Number.isSafeInteger(n)&&n>=0)&&r.peakCamps<=12&&typeof r.oneCampAfterExpansion==='boolean'&&(!r.oneCampAfterExpansion||r.peakCamps>=2)&&Array.isArray(r.kinds)&&r.kinds.length<=r.casts&&new Set(r.kinds).size===r.kinds.length&&r.kinds.every(k=>SELECTABLE_ACTIVE_IDS.includes(k));
 }
+export const HIGHLIGHTS={
+  diversion:'围魏救赵',sharpshooter:'箭无虚发',ironWall:'铜墙铁壁',sweep:'秋风扫落叶',
+  reversal:'最后十秒 · 逆势夺冠',tiebreak:'同城争锋 · 兵力险胜',
+} as const;
+export type HighlightId=keyof typeof HIGHLIGHTS;
+export type BattleHighlight={id:'ironWall';blocked:number}|{id:'sharpshooter';armies:number}|
+  {id:'diversion'|'sweep'|'reversal'|'tiebreak'};
+export const HIGHLIGHT_RULES={blocked:25,armies:2,sweepMs:120000} as const;
+
+export function standingHighlight(r:BattleResult,lateReversal:boolean):BattleHighlight|undefined{
+  if(r.independentWinner!=='P'||r.playerRank!==1)return;
+  if(lateReversal)return {id:'reversal'};
+  const own=r.stats.find(s=>s.faction==='P');
+  if(own&&r.reason==='deadline'&&r.stats.some(s=>s.rank===2&&s.camps===own.camps&&s.troops<own.troops))return {id:'tiebreak'};
+}
+/** Prefer a last-city rescue, then a single precision cast, defence, speed and standings. */
+export function selectHighlight(r:BattleResult,evidence?:Battle['highlights'],lateReversal=false):BattleHighlight|undefined{
+  const won=r.independentWinner==='P'&&r.playerRank===1;
+  if(won&&evidence?.diversion)return {id:'diversion'};
+  if(evidence&&evidence.barrageArmies>=HIGHLIGHT_RULES.armies)return {id:'sharpshooter',armies:evidence.barrageArmies};
+  if(!won)return;
+  if(evidence&&evidence.blocked>=HIGHLIGHT_RULES.blocked)return {id:'ironWall',blocked:evidence.blocked};
+  if(r.reason==='last-camp'&&r.atMs>=0&&r.atMs<HIGHLIGHT_RULES.sweepMs)return {id:'sweep'};
+  return standingHighlight(r,lateReversal);
+}
+
 export function highlightTags(r:BattleResult,review?:BattleReview):{title:string;detail:string}[]{
   const out:{title:string;detail:string}[]=[],p=r.stats.find(s=>s.faction==='P'),won=r.independentWinner==='P';if(!p)return out;
   if(won&&r.reason==='deadline'&&r.stats.some(s=>s.rank===2&&s.troops>p.troops&&s.camps<p.camps))out.push({title:'以弱胜强',detail:'兵少于第二名，凭占城数夺冠'});

@@ -93,7 +93,7 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     const points=sampleBezier(geography.river),water=12*scale,shore=3*scale;
     if(points.every(p=>Math.hypot(p.x-points[0]!.x,p.y-points[0]!.y)<1e-8))return empty();
     // Extend offscreen tails, including small thumbnails with wide side margins.
-    const first=points[0]!,second=points[1]!,last=points.at(-1)!,penultimate=points.at(-2)!,reach=Math.max(width,height)*2;
+    const first=points[0]!,second=points[1]!,last=points[points.length-1]!,penultimate=points[points.length-2]!,reach=Math.max(width,height)*2;
     const extend=(a:SceneryPoint,b:SceneryPoint)=>{const length=Math.hypot(a.x-b.x,a.y-b.y);return{x:a.x+(a.x-b.x)/length*reach,y:a.y+(a.y-b.y)/length*reach};};
     points.unshift(extend(first,second));points.push(extend(last,penultimate));
     const crossings=routes.flatMap((r,routeIndex)=>bridgeCrossings(r,geography.river).map(at=>crossingDeck(at,r,routeIndex,water,shore,scale)));

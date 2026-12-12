@@ -53,14 +53,14 @@ test('home follows preparation settings without rolling a random map or changing
   let rolls=0;
   const h=await harness(390,844,93,()=>{rolls++;return .3;}),s=h.session;
   const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
-  assert.ok(visible('新兵演武 0/3'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+  assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   s.profile!.tutorialFirstWins=['L01'];h.draw();
-  assert.ok(visible('新兵演武 1/3'));assert.ok(visible('战前布阵 · 逐鹿中原'));
+  assert.ok(visible('新兵演武 1/4'));assert.ok(visible('战前布阵 · 逐鹿中原'));
   assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(visible('调整 ›'));
   ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
   const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
   assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
-  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','演武重温 3/3','兵法图鉴','8 策 · 3 兵法','军衔 · 战旗外观'])assert.ok(visible(text),text);
+  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','新兵演武 3/4','兵法图鉴','8 策 · 6 兵法','军衔 · 战旗外观'])assert.ok(visible(text),text);
   const card=h.find('home-prepare'),button=h.find('primary');
   assert.equal(card.w,button.w);assert.equal(card.x,button.x);assert.match(card.label,/群雄连营.*普通电脑.*调整/);
   const x=card.x+card.w-18,y=card.y+card.h/2;

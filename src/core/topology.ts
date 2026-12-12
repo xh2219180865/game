@@ -3,7 +3,9 @@ import type { CampSeed, FactionId, MapDefinition, MapId, Point, TopologySpec, To
 export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营'};
 export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03'};
 export const PRESET_SEEDS:Record<TopologyTemplate,number>={radial:101,pass:202,poisson:303};
-export const CURRENT_TOPOLOGY=4;
+export const CURRENT_TOPOLOGY=5;
+export const PRESET_TOPOLOGY=4;
+export const spacedSites=(spec?:TopologySpec)=>(spec?.version??0)>=4;
 export function isPreset({version,template,seed}:TopologySpec):boolean{
   return (version===1||version===4)&&seed===PRESET_SEEDS[template];
 }
@@ -12,14 +14,53 @@ export const NODE_SPACING=88;
 // Tall buildings plus floating HUD need more vertical space on a 320px screen.
 export const NODE_VERTICAL_SPACING=124;
 export const MAP_SIZE={width:360,height:540} as const;
-export function validTopology(value:unknown):value is TopologySpec {
+export const MAX_MAP_AFFIXES=8;
+const mapOptionId=(id:unknown)=>typeof id==='number'&&Number.isInteger(id)&&id>0&&id<=0xffff;
+export function hasMapOptions(s:TopologySpec):boolean {
+  return s.themeId!==undefined||s.specialNeutralCityId!==undefined||s.affixIds!==undefined;
+}
+export function copyTopology(s:TopologySpec):TopologySpec {
+  return s.affixIds?{...s,affixIds:[...s.affixIds]}:{...s};
+}
+export function sameTopology(a:TopologySpec,b:TopologySpec|undefined):boolean {
+  return !!b&&a.version===b.version&&a.template===b.template&&a.seed===b.seed&&a.themeId===b.themeId&&
+    a.specialNeutralCityId===b.specialNeutralCityId&&a.affixIds?.length===b.affixIds?.length&&
+    (!a.affixIds||a.affixIds.every((id,i)=>id===b.affixIds?.[i]));
+}
+function validFields(value:unknown):value is TopologySpec {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const s=value as TopologySpec;
-  return Object.keys(s).length===3&&(s.version===1||s.version===2||s.version===3||s.version===4)&&Object.hasOwn(TOPOLOGY_NAMES,s.template)&&Number.isSafeInteger(s.seed)&&s.seed>=0&&s.seed<=0xffffffff;
+  if(![1,2,3,4,5].includes(s.version)||typeof s.template!=='string'||!Object.prototype.hasOwnProperty.call(TOPOLOGY_NAMES,s.template)||!Number.isSafeInteger(s.seed)||s.seed<0||s.seed>0xffffffff)return false;
+  let fields=3;
+  for(const id of [s.themeId,s.specialNeutralCityId])if(id!==undefined){if(!mapOptionId(id))return false;fields++;}
+  if(s.affixIds!==undefined){
+    const a=s.affixIds;
+    if(!Array.isArray(a)||!a.length||a.length>MAX_MAP_AFFIXES||new Set(a).size!==a.length||!Array.from(a).every(mapOptionId))return false;
+    fields++;
+  }
+  return Object.keys(s).length===fields;
+}
+export function validTopology(value:unknown):value is TopologySpec {
+  return validFields(value)&&(value.version!==5||!!checkedRoll(value));
 }
 export function seededRandom(seed:number):()=>number {
   let state=seed>>>0;
   return ()=>{state=(state+0x6d2b79f5)>>>0;let n=state;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
+}
+const THEMES=[
+  {id:1,name:'均衡常规',troop:null,ability:null},
+  {id:2,name:'重防铁壁',troop:'fort',ability:'wood'},
+  {id:3,name:'奔袭平原',troop:'relay',ability:'drum'},
+  {id:4,name:'高产拉锯',troop:'barracks',ability:'grain'},
+] as const;
+export function mapTheme(seed:number){
+  // Separate streams keep site count, retry count, faction shuffle and abilities independent.
+  return THEMES[Math.floor(seededRandom(seed^0x2ac73bf1)()*THEMES.length)]!;
+}
+export const OUTPOST_GARRISON=4;
+export function randomTopology(template:TopologyTemplate,seed:number):TopologySpec{
+  if(typeof template!=='string'||!Object.prototype.hasOwnProperty.call(TOPOLOGY_NAMES,template)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Invalid random map');
+  return {...seededRoll(template,seed).spec};
 }
 export function sampleBezier(control:readonly Point[],steps=64):Point[]{
   if(control.length!==4||control.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y))||!Number.isInteger(steps)||steps<1||steps>256)throw new RangeError('Invalid Bézier curve');
@@ -102,10 +143,32 @@ function shortRoads(points:readonly Point[],river:readonly Point[]):Edge[]|null{
   for(const e of candidates)if(!roads.includes(e.edge)&&e.length<=190&&roads.length<points.length+3&&degree[e.edge[0]]!<4&&degree[e.edge[1]]!<4&&crossings+e.crossings.length<=2)add(e);
   return roads;
 }
-const cache=new Map<string,MapDefinition>();
+type CachedMap={map:MapDefinition;spec:TopologySpec}|{map:MapDefinition;spec:undefined};
+const cache=new Map<string,CachedMap>();
+/** Generate the map and its MD4 fields together. Only the template and seed are inputs. */
+function seededRoll(template:TopologyTemplate,seed:number){
+  const key=`${CURRENT_TOPOLOGY}:${template}:${seed}`,cached=cache.get(key);
+  if(cached?.spec)return cached;
+  const spec:TopologySpec={version:CURRENT_TOPOLOGY,template,seed,themeId:mapTheme(seed).id};
+  const map=constrainedTopology(spec),town=map.camps.find(c=>!c.owner&&c.tier===2);
+  if(town)spec.specialNeutralCityId=Number(town.id.split('-N')[1]);
+  rememberTopology(key,map,spec);
+  return {map,spec};
+}
+function checkedRoll(spec:TopologySpec){
+  if(!spec.themeId)return;
+  const roll=seededRoll(spec.template,spec.seed);
+  // Even a checksummed campaign cannot override a roll, including on a cache hit.
+  if(sameTopology(spec,roll.spec))return roll.map;
+}
 export function generateTopology(spec:TopologySpec):MapDefinition{
-  if(!validTopology(spec))throw new RangeError('Invalid topology specification');
-  const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached;
+  if(!validFields(spec))throw new RangeError('Invalid topology specification');
+  if(spec.version===5){
+    const map=checkedRoll(spec);
+    if(!map)throw new RangeError('Map options do not match seed');
+    return map;
+  }
+  const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached.map;
   if(spec.version===4&&isPreset(spec))return rememberTopology(key,spacedPreset(spec));
   if(spec.version>=2)return rememberTopology(key,constrainedTopology(spec));
   const id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed),camps:CampSeed[]=[],roads:[string,string][]=[];
@@ -141,11 +204,11 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
   return rememberTopology(key,map);
 }
 
-function rememberTopology(key:string,map:MapDefinition):MapDefinition{
+function rememberTopology(key:string,map:MapDefinition,spec?:TopologySpec):MapDefinition{
   const {camps,roads}=map,river=map.river!;
   // Derived definitions never carry mutable battle state; retain only a small replay cache.
   for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
-  if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,map);return map;
+  if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,{map,spec});return map;
 }
 
 // Reuse the frozen opening and road IDs, including the 11 sites of seed 303.
@@ -208,7 +271,7 @@ function sampleBanks(seed:number,count:number,template:TopologyTemplate):RandomG
       });
     };
     const ends=row(false,outer);
-    points.push(ends[0]!,ends.at(-1)!);
+    points.push(ends[0]!,ends[ends.length-1]!);
     if(outer)extras.push(ends[1]!);
     extras.push(...row(true,triple));
   };
@@ -298,10 +361,10 @@ function connectGeometry(points:Point[],river:Point[],samples:Point[],random:()=
 
 function constrainedTopology(spec:TopologySpec):MapDefinition{
   const salt={radial:0x13579bdf,pass:0x2468ace0,poisson:0x31415926}[spec.template];let geometry:RandomGeometry|null=null;
-  if(spec.version===4)geometry=spacedGeometry(spec,(spec.seed+salt)>>>0);
+  if(spacedSites(spec))geometry=spacedGeometry(spec,(spec.seed+salt)>>>0);
   else for(let attempt=0;attempt<384&&!geometry;attempt++)geometry=randomGeometry((spec.seed+salt+Math.imul(attempt,0x9e3779b9))>>>0,spec.template,spec.version>=3);
   // Certified layouts prevent an unlucky seed from blocking entry; no spacing or fairness rule is relaxed.
-  if(!geometry&&spec.version!==4){
+  if(!geometry&&!spacedSites(spec)){
     const backups=spec.template==='radial'?(spec.version>=3?[302,444,847,1043]:[62,99,156,302]):[4,8,27,31];
     geometry=randomGeometry(backups[spec.seed%backups.length]!,spec.template,spec.version>=3);
   }
@@ -315,9 +378,40 @@ function constrainedTopology(spec:TopologySpec):MapDefinition{
   for(const [i,slot]of spawnSlots.entries())add(starters[slot]!,`N${i+1}`,null,starterType);
   if(spec.template==='radial')add(hub,'N5',null,'fort',3,25);
   for(const [slot]of points.entries())if(!ids[slot])add(slot,`N${camps.length-3}`,null,(['barracks','archery','relay','fort'] as const)[Math.floor(random()*4)]!);
+  const protectedSites=new Set(starters);
+  if(spec.template==='radial')protectedSites.add(hub);
   if(spec.template==='pass'){
     const samples=sampleBezier(river);
-    for(const [a,b]of roads)if(riverCrossings(points[a]!,points[b]!,samples).length)for(const slot of [a,b])if(!starters.includes(slot))camps.find(c=>c.id===ids[slot])!.type='fort';
+    for(const [a,b]of roads)if(riverCrossings(points[a]!,points[b]!,samples).length)for(const slot of [a,b]){
+      protectedSites.add(slot);
+      if(!starters.includes(slot))camps.find(c=>c.id===ids[slot])!.type='fort';
+    }
   }
+  if(spec.version===5)applyTheme(spec.seed,camps,geometry,ids,protectedSites);
   return {id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'先占附近营地，再抢产兵翻倍的中心重城。':spec.template==='pass'?'先占本岸营地，再抢唯一的过江大桥。':'沿路抢占中立营地，把自己的城池连成一片。',tutorial:false,camps,roads:roads.map(([a,b])=>[ids[a]!,ids[b]!] as const),river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+}
+
+function applyTheme(seed:number,camps:CampSeed[],geometry:RandomGeometry,ids:string[],protectedSites:Set<number>):void{
+  const {roads,starters}=geometry,theme=mapTheme(seed),troops=seededRandom(seed^0x814e5b37);
+  // Roll once for all four first conquests. Iron guards stay at later sites.
+  if(theme.troop&&theme.troop!=='fort'&&troops()<.7){
+    for(const slot of starters)camps.find(c=>c.id===ids[slot])!.type=theme.troop;
+  }
+  const sites=camps.filter(c=>!c.owner&&!protectedSites.has(ids.indexOf(c.id)));
+  for(const c of sites)if(theme.troop&&troops()<.65)c.type=theme.troop;
+  const center={x:180,y:272},distance=(c:CampSeed)=>mapDistance(c,center);
+  const exits=(c:CampSeed)=>roads.filter(edge=>edge.includes(ids.indexOf(c.id)));
+  const towns=sites.filter(c=>distance(c)<=150&&exits(c).length>=2);
+  const townRoll=seededRandom(seed^0x36a87c25);
+  if(towns.length&&townRoll()<.4){
+    const town=towns.sort((a,b)=>distance(a)-distance(b))[0]!;
+    town.tier=2;town.garrison=18+Math.floor(townRoll()*7);
+  }
+  // A cheap conquest must never be a private shortcut for a single spawn.
+  const edges=sites.filter(c=>c.tier===1&&distance(c)>=120&&exits(c).filter(([a,b])=>a<4||b<4).length!==1);
+  const scout=seededRandom(seed^0x2d19cb65);
+  if(sites.length>1&&edges.length&&scout()<(theme.troop==='relay'?.85:.5)){
+    const camp=edges[Math.floor(scout()*edges.length)]!;
+    camp.type='relay';camp.garrison=OUTPOST_GARRISON;
+  }
 }

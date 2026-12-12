@@ -43,12 +43,12 @@ function incoming(b: Battle, target: Camp, faction: FactionId, n: number, at = 1
   b.armies.push(a); return a;
 }
 
-test('all 42 map nodes match the authoritative Markdown tables and geometry', () => {
+test('all 44 map nodes match the authoritative Markdown tables and geometry', () => {
   const doc = readFileSync(new URL('../docs/02-地图与电脑设计.md', import.meta.url), 'utf8');
-  const rows = [...doc.matchAll(/^\| ([LA]0[123]-[PNE][12345]?) \| (\d+(?:\.\d+)?) \| (\d+(?:\.\d+)?) \| (P|E[123]?|N) \| (\w+) \| (\d) \| (\d+) \|$/gm)];
+  const rows = [...doc.matchAll(/^\| ([LA]0[1234]-[PNE][12345]?) \| (\d+(?:\.\d+)?) \| (\d+(?:\.\d+)?) \| (P|E[123]?|N) \| (\w+) \| (\d) \| (\d+) \|$/gm)];
   const nodes = Object.values(MAPS).flatMap(m => m.camps);
-  assert.equal(rows.length, 42); assert.equal(nodes.length, 42);
-  assert.equal(new Set(nodes.map(c=>c.id)).size,42);
+  assert.equal(rows.length, 44); assert.equal(nodes.length, 44);
+  assert.equal(new Set(nodes.map(c=>c.id)).size,44);
   for(const map of Object.values(MAPS))for(const c of createBattle(map.id,{id:'map-capacity'}).camps){
     assert.ok(['barracks','archery','relay','fort'].includes(c.type));assert.ok([1,2].includes(c.tier));assert.ok(c.x>=40&&c.x<=320&&c.y>=55&&c.y<=485);assert.ok(c.garrison>=0&&c.garrison<=campCapacity(c));
   }

@@ -1,4 +1,4 @@
-# 指尖夺城 Codex 开发约束
+# 夺城令 Codex 开发约束
 
 1. **先阅读相关源码再修改**。涉及数值与逻辑时，优先查看 `config.ts`、`tactics.ts`、`battle.ts`、`maneuvers.ts`、`city-abilities.ts`、`pace.ts`、`progress.ts`、`weekly-honors.ts` 以及 `GameSession`、`GameView`。
 2. **严守兼容性**。
@@ -10,7 +10,7 @@
 
 ## 1. 项目定位与技术栈
 
-《指尖夺城》是支持浏览器试玩的微信小游戏。使用纯 TypeScript 和原生 HTML5 Canvas 2D，自行实现 `GameView`。禁止引入外部游戏引擎或重型第三方运行时依赖。
+《夺城令》是支持浏览器试玩的微信小游戏。使用纯 TypeScript 和原生 HTML5 Canvas 2D，自行实现 `GameView`。禁止引入外部游戏引擎或重型第三方运行时依赖。
 
 ## 2. 核心架构与模块职责
 

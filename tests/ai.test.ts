@@ -9,7 +9,12 @@ test('AI decisions are deterministic, read-only and legal under shared rules', (
   for(const map of Object.values(MAPS)){
     const b=createBattle(map.id,{id:map.id,firstDragCompleted:true});
     const id=b.factions.find(f=>f.id!=='P')!.id;
-    for(const c of b.camps.filter(c=>c.owner===id))c.garrison=40;
+    if(map.id==='L04'){
+      assert.equal(chooseAiAction(b,id),null);
+      assert.ok(applyBattleAction(b,{kind:'card',faction:'P',sequence:1,cardId:'feint',targetId:'L04-E1'}).ok);
+      assert.equal(chooseAiAction(b,id),null);
+      assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:'L04-P1',targetId:'L04-E1',march:true}).ok);
+    }else for(const c of b.camps.filter(c=>c.owner===id))c.garrison=40;
     const before=JSON.stringify(b),a=chooseAiAction(b,id);
     assert.deepEqual(a,chooseAiAction(b,id));assert.equal(JSON.stringify(b),before);assert.ok(a);
     assert.equal(applyBattleAction(b,a).ok,true);

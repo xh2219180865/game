@@ -1,1 +1,1 @@
-export const GAME_TITLE = '指尖夺城';
+export const GAME_TITLE = '夺城令';

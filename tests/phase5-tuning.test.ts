@@ -93,6 +93,24 @@ test('wall preview and combat combine wood or guard, piercing and fire stay dist
     cast(b,'feint',c.id,'E1');assert.equal(defendedDamage(b,c,100),name==='N5'?63:70);
   }
 });
+test('barrage preview and cast both require a staffed, unsuppressed adjacent ally',()=>{
+  for(const tuned of [false,true]){
+    const b=battle(tuned),target=camp(b,'N4'),ally=camp(b,'P1');
+    assert.match(cardTargetPreview(b,'barrage',target).message,/敌方/);
+    target.owner='E1';
+    for(const [count,until] of [[0,0],[1,1]] as const){
+      ally.garrison=count;ally.feintUntil=until;
+      const before=structuredClone(b),preview=cardTargetPreview(b,'barrage',target);
+      assert.equal(preview.valid,false);
+      assert.match(preview.message,/相邻己城.*驻军.*未受压制/);
+      assert.equal(applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1}).ok,false);
+      assert.deepEqual(b,before);
+    }
+    ally.feintUntil=b.gameMs;
+    assert.equal(cardTargetPreview(b,'barrage',target).valid,true);
+    cast(b,'barrage',target.id);
+  }
+});
 test('barrage uses real, upward-rounded, bounded garrison loss and clips splash to three nearby armies',()=>{
   for(const [count,expected]of [[3,3],[20,6],[30,6],[31,7],[41,9],[50,10],[90,14]] as const){
     const b=battle(),target=camp(b,'N4');target.owner='E1';target.garrison=count;target.tier=2;
@@ -270,6 +288,11 @@ test('reward preview shows the actual tier that gains capacity and distinguishes
   assert.match(STRATEGY_DETAILS.logistics.note,/满 3 层，普通移速加成提高 5 个百分点/);
   assert.equal(passiveRewardPreview('fortification',3,4).bonus,'一级城容量 59 → 61');
   assert.equal(passiveRewardPreview('fortification',8,9).bonus,'二级城容量 117 → 118');
+  assert.deepEqual([11,12,13].map(n=>passiveRewardPreview('fortification',n,n+1).bonus),
+    ['三级城容量 185 → 186','二级城容量 119 → 120','三级城容量 186 → 187']);
+  assert.match(passiveRewardPreview('fortification',13,14).milestone,/本次满层.*退出本周奖池/);
+  assert.match(passiveRewardPreview('fortification',14,15).bonus,/已达上限/);
+  assert.match(passiveRewardPreview('stratagem',2,3).milestone,/每张策略冷却最多减 5 秒/);
   assert.match(passiveRewardPreview('fortification',1,2).milestone,/再领 1 张，升级所需驻军减少 6 兵/);
   assert.match(passiveRewardPreview('fortification',3,4).milestone,/已激活/);
 });

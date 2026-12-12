@@ -5,7 +5,13 @@ import { HIT_MS } from './vfx-budget.ts';
 
 /** Labels describe committed outcomes; never estimate damage or consume randomness. */
 export function combatCaption(e:BattleEvent,b:Battle,events:readonly BattleEvent[]):string|null{
-  if(e.type==='capture'&&e.cooldownRefundMs)return `破城赏赐 · 冷却 −${(e.cooldownRefundMs/1000).toFixed(1)} 秒`;
+  if(e.type==='capture'&&e.cooldownRefundMs){
+    const varied=e.orderRefunds&&Object.values(e.orderRefunds).some(ms=>ms!==e.cooldownRefundMs);
+    const seconds=e.cooldownRefundMs/1000;
+    const count=e.orderRefunds&&Object.keys(e.orderRefunds).length;
+    if(b.strategyVersion===1&&count)return `破城 · ${count} 张${varied?'最多':count>1?'各':''}减 ${seconds} 秒`;
+    return `破城赏赐 · ${varied?'最多减 ':'冷却 −'}${seconds<.1?seconds:seconds.toFixed(1)} 秒`;
+  }
   if(e.type==='dispatch'&&e.ability==='drum')return '战鼓加成';
   if(e.type==='arrival'&&e.chargeBonus)return `急行突击 +${e.chargeBonus}`;
   if(e.reason==='feint'||e.reason==='barrage')return null;

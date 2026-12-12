@@ -43,6 +43,7 @@ async function board(template:TopologyTemplate,random=false){
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>4/2**32,notify(){},events(){}});
   await s.load();
   Object.assign(s.profile!,{firstDragCompleted:true,tutorialFirstWins:['L01','L02','L03'],unlockedCardIds:[...CARD_IDS]});
+  s.profile!.unlockedActiveManeuvers.push('ambush','recall');
   s.selectMap(template,random?'random':'preset');
   assert.ok(await s.selectStrategies(['recall','march','supply','feint','barrage','ambush']));
   assert.ok(await s.startFormal());

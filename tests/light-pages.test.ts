@@ -46,7 +46,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
 });
 
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map controls expand independently of the selected strategy`,()=>{
-  const {session,view,find,writes}=harness(width,height);session.page='prepare';view.draw(0);
+  const {session,view,find,writes}=harness(width,height);session.profile!.unlockedActiveManeuvers.push('recall');session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
   view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
   assert.match(find('reserve-recall').label,/已选/);

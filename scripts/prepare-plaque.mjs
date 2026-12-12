@@ -87,7 +87,8 @@ export function preparePlaque(input,{height=44,coreAlpha=.32,opaqueCore=false,wi
   const left=Math.ceil((Math.max(...smooth.map(r=>r.left))-main.x)/sx),right=Math.ceil((main.x+main.width-1-Math.min(...smooth.map(r=>r.right)))/sx);
   const insets={left:left+1,right:right+1,top:Math.ceil((top-main.y)/sy)+1,bottom:Math.ceil((main.y+main.height-1-bottom)/sy)+1};
   if(left+right>=outW||insets.top+insets.bottom>=height)throw new Error('No safe stretching/content region');
-  const png=PNG.sync.write(output,{colorType:6,filterType:-1,deflateLevel:9});
+  // The default zlib strategy compresses both UI frames better than pngjs's RLE.
+  const png=PNG.sync.write(output,{colorType:6,filterType:-1,deflateLevel:9,deflateStrategy:0});
   return {png,metadata:{source:{width:w,height:h},crop:{x:main.x,y:main.y,width:main.width,height:main.height},width:outW,height,bytes:png.length,coreAlpha:opaqueCore?1:coreAlpha,slices:{left:left+1,right:right+1,center:outW-left-right-2},insets,excludedComponents:components.length-1}};
 }
 

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARD_STYLE, drawCardGround, drawOrderCard, drawOrderCooldown } from '../src/render/order-card.ts';
+import { CARD_STYLE, drawCardGround, drawOrderCard, drawOrderCooldown, drawRackGround } from '../src/render/order-card.ts';
+import { SELECTABLE_ACTIVE_IDS } from '../src/core/tactics.ts';
+import { ALL_PASSIVE_IDS } from '../src/core/progress.ts';
+import { UI } from '../src/render/ui-theme.ts';
+import { strategyPageArt } from '../src/render/strategy-pages.ts';
 import { loadArt, type ArtImage } from '../src/render/assets.ts';
 import type { ActiveCardId } from '../src/core/types.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
@@ -82,6 +86,42 @@ test('all 11 orders use three active families and a separate passive scroll, cac
   }
   assert.equal(d.calls.filter(c=>c.op==='createRadialGradient').length,4);
   assert.deepEqual([CARD_STYLE.farming.tag,CARD_STYLE.logistics.tag,CARD_STYLE.fortification.tag],['内政','兵势','筑城']);
+});
+
+test('library orders share dark grain with family colours confined to the rim, while passive scrolls keep their parchment',async()=>{
+  await loaded();
+  for(const id of SELECTABLE_ACTIVE_IDS){
+    const d=canvas();drawRackGround(d.ctx,24,87,107,150,id,'library');d.balanced();
+    assert.deepEqual(d.calls.filter(c=>c.op==='fill').map(c=>c.fill),['#1B1612'],id);
+    assert.deepEqual(d.calls.filter(c=>c.op==='stroke').map(c=>c.stroke),[UI.orders[CARD_STYLE[id].accent].thread],id);
+    assert.deepEqual(d.calls.filter(c=>c.op==='drawImage').map(c=>(c.args[0] as ArtImage).src),['assets/art/war-table.jpg'],id);
+    assert.ok(!d.calls.some(c=>c.op==='createRadialGradient'||c.op==='fillRect'),id);
+  }
+  for(const id of ALL_PASSIVE_IDS){
+    const d=canvas();drawRackGround(d.ctx,24,87,107,150,id,'library');d.balanced();
+    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#FCE1A97A'),id);
+  }
+  const missing=canvas(true);drawRackGround(missing.ctx,24,87,107,150,'march','library');missing.balanced();
+  assert.ok(missing.calls.some(c=>c.op==='stroke'&&c.stroke===UI.orders.tactical.thread));
+});
+
+test('reward cards keep the library background and rim under the selected gold frame',async()=>{
+  await loaded();
+  const face=(calls:Call[])=>({
+    fills:calls.filter(c=>c.op==='fill').map(c=>c.fill),
+    textureAlpha:calls.find(c=>c.op==='drawImage')?.alpha,
+    glow:calls.some(c=>c.op==='createRadialGradient'),
+    rim:calls.find(c=>c.op==='stroke')?.stroke,
+  });
+  for(const id of [...SELECTABLE_ACTIVE_IDS,...ALL_PASSIVE_IDS]){
+    const library=canvas(),reward=canvas();
+    drawRackGround(library.ctx,0,0,165,250,id,'library');
+    strategyPageArt(reward.ctx).card(id,0,0,165,250,true);
+    library.balanced();reward.balanced();
+    const focus=reward.calls.findIndex(c=>c.op==='stroke'&&c.stroke==='#E0B56F');
+    assert.ok(focus>0,id);
+    assert.deepEqual(face(reward.calls.slice(0,focus)),face(library.calls),id);
+  }
 });
 
 test('compact orders share a textured charcoal face and only the two-pixel top rule varies',async()=>{

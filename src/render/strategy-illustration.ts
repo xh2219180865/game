@@ -18,11 +18,12 @@ export function drawStrategyIllustration(ctx:CanvasRenderingContext2D,x:number,y
   }else if(typeof ctx.filter==='string'&&ctx.filter!=='grayscale(100%)'){
     ctx.filter='brightness(1.32) saturate(1.20)';
   }
-  if(drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain')){
+  const sprite=id==='stratagem'?'nav-library':id==='bulwark'?'camp-fort-3':id==='spoils'?'unit-archer':`card-${id}` as const;
+  if(drawArt(ctx,sprite,-23,-20,46,40,'contain')){
     // Mini Game Canvas may have blending but no CSS filter implementation.
     if(!muted&&typeof ctx.filter!=='string'&&typeof ctx.globalCompositeOperation==='string'){
       ctx.globalCompositeOperation='lighter';ctx.globalAlpha*=.27;
-      drawArt(ctx,`card-${id}`,-23,-20,46,40,'contain');
+      drawArt(ctx,sprite,-23,-20,46,40,'contain');
     }
   }else if(muted!=='cooldown'){
     // A cooling slot already has a title above the dial.

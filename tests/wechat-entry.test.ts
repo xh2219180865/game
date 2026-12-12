@@ -1,4 +1,5 @@
-import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
+import {encodeCampaign,parseCampaign,sameCampaign,scoreOf} from '../src/core/campaign.ts';
+import {randomTopology} from '../src/core/topology.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +10,7 @@ import { buildSync } from 'esbuild';
 import type { GameSession } from '../src/app/session.ts';
 import type { GameView } from '../src/render/game.ts';
 import type { GameAudio } from '../src/platform/audio.ts';
+import type {WechatLeaderboardApi} from '../src/platform/wechat-leaderboard.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 import { ART_SOURCES } from '../src/render/assets.ts';
 
@@ -22,7 +24,7 @@ type AudioMode='available'|'missing'|'create-failure'|'start-failure'|'suspend-r
 type WindowProbe={width:number;height:number;safeTop:number;safeBottom:number;statusBarHeight?:number;menu:'missing'|(()=>unknown)};
 async function idle(s:GameSession){for(let i=0;i<100;i++){await new Promise(resolve=>setImmediate(resolve));if(!s.busy)return;}assert.equal(s.busy,0);}
 
-async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'pending'='success',windowOptions:Partial<WindowProbe>={},launchQuery?:unknown){
+async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'pending'='success',windowOptions:Partial<WindowProbe>={},launchQuery?:unknown,leaderboard:WechatLeaderboardApi={}){
   const geometry:WindowProbe={width:375,height:812,safeTop:44,safeBottom:778,menu:()=>({bottom:60}),...windowOptions};
   let now=Date.parse('2026-09-12T12:00:00+08:00'),writes=0,failWrites=false,creates=0,resumes=0,suspends=0,holdWrite=false,vibrations=0,pendingWrite:(()=>void)|null=null;
   const frames:(()=>void)[]=[],listeners:Record<string,(e?:unknown)=>void>={},data=new Map<string,string>(),texts:string[]=[],oscillators:{disconnected:boolean;started:boolean;onended:(()=>void)|null}[]=[];
@@ -38,7 +40,7 @@ async function harness(mode:AudioMode='available',artMode:'success'|'failure'|'p
   };
   const imagePaths:string[]=[],pendingImages:{onload:(()=>void)|null;onerror:(()=>void)|null}[]=[];
   const shares:{title:string;query:string}[]= [];let shareMenu:(()=>{title:string;query:string})|undefined;
-  const wx={getLaunchOptionsSync:()=>({query:launchQuery}),shareAppMessage:(o:{title:string;query:string})=>shares.push(o),onShareAppMessage:(fn:()=>{title:string;query:string})=>{shareMenu=fn;},showShareMenu:()=>{},createCanvas:()=>canvas,createImage(){
+  const wx={...leaderboard,getLaunchOptionsSync:()=>({query:launchQuery}),shareAppMessage:(o:{title:string;query:string})=>shares.push(o),onShareAppMessage:(fn:()=>{title:string;query:string})=>{shareMenu=fn;},showShareMenu:()=>{},createCanvas:()=>canvas,createImage(){
     const image={width:800,height:600,onload:null as (()=>void)|null,onerror:null as (()=>void)|null,
       set src(path:string){imagePaths.push(path);if(artMode==='pending')pendingImages.push(image);else if(artMode==='failure')image.onerror?.();else image.onload?.();},
     };return image;
@@ -242,7 +244,53 @@ test('WeChat entry is inert with missing wx or an incomplete runtime',()=>{
 test('cold launch challenge displays friend target without bypassing first lesson',async()=>{
  const h=await harness('available','success',{}, {campaign:invitationCode()});h.frame();
  assert.equal(h.v.modal?.title,'好友挑战帖');assert.match(h.v.modal!.body,/7 城／123 兵/);assert.match(h.v.modal!.body,/首关/);
+ assert.match(h.v.modal!.body,/第 1 名（独胜）/);assert.match(h.v.modal!.body,/先比名次/);assert.match(h.v.modal!.body,/各用自己的兵法/);
+ assert.match(h.v.modal!.body,/仅本次游戏有效/);
+ assert.equal(h.v.modal?.label,'保留挑战');
  await h.tap('modal-confirm');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
+ assert.equal(h.s.page,'home');assert.equal(h.s.challenge,null);
+});
+test('a saved invite continues from the first lesson report and acknowledges it before preparing',async()=>{
+  const h=await harness('available','success',{}, {campaign:invitationCode()});
+  await h.tap('modal-confirm');assert.equal(h.s.canContinueChallenge,false);
+  await h.start();assert.equal(h.s.match!.battle.mapId,'L01');await h.dispatch();
+  for(let i=0;i<30&&h.s.match!.battle.camps.find(c=>c.id==='L01-N1')!.owner!=='P';i++){h.frame(250);await idle(h.s);}
+  const b=h.s.match!.battle,source=b.camps.find(c=>c.id==='L01-N1')!,enemy=b.camps.find(c=>c.owner==='E')!;
+  assert.equal(source.owner,'P');source.garrison=20;enemy.garrison=0;
+  assert.ok(await h.s.action({kind:'dispatch',sourceId:source.id,targetId:enemy.id}));
+  for(let i=0;i<60&&h.s.page==='battle';i++){h.frame(250);await idle(h.s);}
+  assert.equal(h.s.page,'result');assert.equal(h.s.canContinueChallenge,true);
+  assert.equal(h.s.profile!.latestResult!.resultAcknowledged,false);
+  await h.tap('continue-challenge');assert.equal(h.s.page,'prepare');
+  assert.equal(h.s.profile!.latestResult!.resultAcknowledged,true);assert.equal(h.s.deferredChallenge,null);
+  assert.equal(h.s.challenge!.topology.seed,998);assert.equal(h.s.match,null);
+  await h.tap('start-arena');assert.equal(h.s.match!.challengeCode,invitationCode());
+});
+test('pending invite survives background, cancel drops it, reopening allows deferral and home continuation',async()=>{
+  const h=await harness('available','success',{width:280,height:508,safeTop:20,safeBottom:496,menu:()=>({bottom:50})});
+  unlockArena(h.s);
+  const query={campaign:invitationCode()},before=JSON.stringify(h.s.profile);
+  h.listeners.show!({query});h.frame();assert.equal(h.v.modal?.title,'好友挑战帖');
+  h.listeners.hide!();h.listeners.show!();h.frame();assert.equal(h.v.modal?.title,'好友挑战帖');
+  await h.tap('modal-cancel');h.frame();assert.equal(h.s.deferredChallenge,null);assert.equal(h.v.modal,null);
+  h.listeners.hide!();h.listeners.show!({query});h.frame();assert.equal(h.v.modal?.title,'好友挑战帖');
+  h.v.escape();h.frame();assert.equal(h.s.deferredChallenge,null);assert.equal(h.v.modal,null);
+  h.listeners.show!({query});h.frame();assert.equal(h.v.modal,null,'ignore repeated callbacks within the foreground session');
+  h.listeners.hide!();h.listeners.show!({query});h.frame();
+  const buttons=h.v.regions.filter(r=>r.id.startsWith('modal-'));
+  assert.equal(buttons.length,3);assert.ok(buttons.every(r=>r.w>=44&&r.h>=44&&r.x>=0&&r.x+r.w<=280));
+  await h.tap('modal-later');h.frame();assert.equal(h.s.deferredChallenge,invitationCode());
+  assert.equal(h.s.canContinueChallenge,true);assert.equal(h.v.regions.find(r=>r.id==='primary')!.label,'继续好友挑战');
+  await h.tap('primary');assert.equal(h.s.page,'prepare');assert.equal(h.s.deferredChallenge,null);
+  assert.equal(h.s.challenge!.topology.seed,998);assert.equal(JSON.stringify(h.s.profile),before);
+});
+test('menu invites promise a matching map only when the current page can issue a code',async()=>{
+  const h=await harness();unlockArena(h.s);
+  const generic=()=>{const menu=h.shareMenu()!;assert.equal(menu.query,'');assert.doesNotMatch(menu.title,/同图|挑战/);};
+  generic();await h.tap('home-prepare');
+  assert.match(h.shareMenu()!.title,/同图/);assert.match(h.shareMenu()!.query,/^campaign=MD/);
+  await h.tap('map-daily');generic();await h.tap('start-arena');generic();
+  await h.tap('pause');generic();
 });
 test('hot challenge confirms one-click same-map start, no duplicate popup or overwrite',async()=>{
  const h=await harness();h.s.profile!.tutorialFirstWins=['L01','L02','L03'];h.s.profile!.firstDragCompleted=true;h.s.profile!.unlockedCardIds=[...CARD_IDS];
@@ -257,8 +305,136 @@ test('ongoing battle keeps its save and buffers a different incoming challenge',
 });
 test('preparation share and menu share contain identical valid encoded campaign',async()=>{
  const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.page='prepare';h.frame();
- await h.tap('prepare-options');for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-copy');i++){h.v.wheel(20);h.frame();}await h.tap('campaign-copy');assert.equal(h.shares.length,1);const card=h.shares[0]!,menu=h.shareMenu()!;
+ let clipboard='';
+ h.vm.wx.setClipboardData=(o:{data:string;success():void})=>{clipboard=o.data;o.success();};
+ await h.tap('prepare-options');for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-code');i++){h.v.wheel(20);h.frame();}
+ assert.equal(h.v.regions.find(r=>r.id==='campaign-import')!.label,'输入战役令');
+ await h.tap('campaign-code');assert.equal(h.shares.length,0);assert.equal(clipboard,`战役令：${h.s.preparationShareCode()}`);
+ for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-copy');i++){h.v.wheel(20);h.frame();}await h.tap('campaign-copy');assert.equal(h.shares.length,1);const card=h.shares[0]!,menu=h.shareMenu()!;
  assert.equal(menu.query,card.query);const code=decodeURIComponent(card.query.slice('campaign='.length));assert.ok(parseCampaign(code));assert.equal(h.s.match,null);
+});
+test('a foreground challenge during the initial save pauses the new battle before showing the invitation',async()=>{
+  const h=await harness();unlockArena(h.s);h.holdNextWrite();
+  const entering=h.s.startFormal();
+  await new Promise(resolve=>setImmediate(resolve));assert.ok(h.hasPendingWrite());
+  h.listeners.show!({query:{campaign:invitationCode()}});h.releaseWrite();await entering;await idle(h.s);h.frame();
+  assert.equal(h.s.page,'pause');assert.equal(h.s.match!.battle.status,'paused');
+  assert.equal(h.v.modal?.label,'保留挑战');assert.equal(h.s.deferredChallenge,invitationCode());
+});
+test('the mansion offers local standings without open data, and sync needs an explicit confirmation on WeChat',async()=>{
+  const local=await harness();await local.tap('mansion');await local.tap('mansion-leaderboard');local.frame();
+  assert.ok(local.texts.some(t=>t.includes('好友榜暂未开放')));
+  assert.ok(!local.v.regions.some(r=>r.id==='leaderboard-sync'));
+  local.v.escape();assert.equal(local.s.page,'home');
+  const writes:string[]=[],messages:unknown[]=[];
+  const h=await harness('available','success',{width:390,height:844},undefined,{
+    getOpenDataContext:()=>({postMessage:message=>messages.push(message)}),
+    setUserCloudStorage(o){writes.push(o.KVDataList[0]!.value);if(writes.length===1)o.fail();else o.success();},
+  });
+  await h.tap('mansion');await h.tap('mansion-leaderboard');h.texts.length=0;h.frame();
+  const intro=h.texts.join('');assert.match(intro,/本周战绩/);assert.match(intro,/好友排名暂未开放/);
+  assert.match(intro,/不能恢复存档/);assert.match(intro,/覆盖/);assert.doesNotMatch(intro,/同分并列/);
+  await h.tap('leaderboard-sync');
+  assert.equal(h.v.modal?.title,'开启微信同步？');assert.match(h.v.modal!.body,/好友排名暂未开放/);
+  assert.match(h.v.modal!.body,/不能恢复存档/);assert.match(h.v.modal!.body,/覆盖其他设备/);
+  h.v.escape();assert.equal(writes.length,0);
+  await h.tap('leaderboard-sync');await h.tap('modal-confirm');
+  assert.equal(h.s.profile!.leaderboard.syncStatus,'error');assert.equal(messages.length,0);
+  h.listeners.hide!();h.listeners.show!();await idle(h.s);h.frame();
+  assert.equal(h.s.profile!.leaderboard.syncStatus,'synced');assert.equal(writes.length,2);
+  assert.equal(messages.length,1);assert.ok(h.texts.some(t=>t.includes('好友排名暂未开放')));
+  await h.tap('leaderboard-sync');assert.equal(h.s.profile!.leaderboard.optedIn,false);
+  h.listeners.show!();await idle(h.s);assert.equal(writes.length,2);
+});
+
+function unlockArena(s:GameSession){
+  const p=s.profile!;p.tutorialFirstWins=['L01','L02','L03'];p.firstDragCompleted=true;p.unlockedCardIds=[...CARD_IDS];
+}
+async function finishedChallenge(loss=false){
+  const h=await harness();unlockArena(h.s);
+  const code=encodeCampaign({...parseCampaign(invitationCode())!,topology:randomTopology('pass',998),tuningVersion:1,engagementVersion:1});
+  assert.ok(h.s.importCampaign(code));assert.ok(await h.s.startFormal());
+  const b=h.s.match!.battle;
+  if(loss)for(const c of b.camps)if(c.owner==='P')c.owner='E1';
+  b.hasPlayerDispatch=true;b.gameMs=b.deadlineMs!-1;
+  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1;
+  for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=b.deadlineMs!+1;
+  h.frame(1);await idle(h.s);h.frame();
+  assert.equal(h.s.page,'result',h.s.error);assert.equal(h.s.profile!.latestResult!.challengeCode,code);
+  return h;
+}
+test('same-map preparation shares only the latest matching local score and strips it when rules change',async()=>{
+  const h=await finishedChallenge(true),record=h.s.profile!.latestResult!;
+  await h.s.acknowledge('prepare');assert.ok(h.s.importCampaign(record.challengeCode));
+  assert.equal(h.s.preparationShareCode(),record.campaignCode);
+  assert.equal(new URLSearchParams(h.shareMenu()!.query).get('campaign'),record.campaignCode);
+  h.s.selectDuration(240000);
+  const changed=parseCampaign(h.s.preparationShareCode())!;
+  assert.equal(changed.durationMs,240000);assert.equal(changed.score,undefined);
+});
+test('a lost challenge replays once with the full original MD4 campaign and keeps another pending invitation',async()=>{
+  const h=await finishedChallenge(true),record=h.s.profile!.latestResult!;
+  assert.equal(h.s.profile!.choice?.state,undefined);assert.ok(record.challengeCode!.startsWith('MD4.'));
+  h.listeners.show!({query:{campaign:invitationCode()}});await h.tap('modal-confirm');
+  h.frame();const replay=h.v.regions.find(r=>r.id==='again')!;
+  assert.equal(replay.label,'再战此图');replay.run();replay.run();await idle(h.s);
+  assert.equal(h.s.page,'battle');assert.equal(h.s.match!.challengeCode,record.challengeCode);
+  assert.ok(sameCampaign(parseCampaign(record.challengeCode)!,h.s.match!.battle));
+  assert.equal(h.s.profile!.nextMatchSequence,3);assert.equal(h.s.deferredChallenge,invitationCode());
+});
+test('hiding while replay saves the report does not start a match in the background',async()=>{
+  const h=await finishedChallenge(true);
+  h.holdNextWrite();const replay=h.s.replayChallenge();
+  await new Promise(resolve=>setImmediate(resolve));assert.ok(h.hasPendingWrite());
+  h.listeners.hide!();h.releaseWrite();
+  assert.equal(await replay,false);assert.equal(h.s.match,null);assert.equal(h.s.profile!.nextMatchSequence,2);
+});
+test('replay never starts a different map when the result acknowledgement cannot be saved',async()=>{
+  const h=await finishedChallenge(true),before=JSON.stringify(h.s.profile);
+  h.failWrites();await h.tap('again');
+  assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);assert.equal(JSON.stringify(h.s.profile),before);
+});
+test('a report invite opens the same map in a second WeChat session with the sender’s own score',async()=>{
+  const sender=await finishedChallenge(),record=sender.s.profile!.latestResult!;
+  const before=JSON.stringify(sender.s.profile);
+  await sender.tap('result-details');
+  for(let i=0;i<60&&!sender.v.regions.some(r=>r.id==='result-challenge');i++){sender.v.wheel(20);sender.frame();}
+  await sender.tap('result-challenge');
+  assert.equal(sender.shares.length,1);assert.equal(JSON.stringify(sender.s.profile),before);
+  const {query}=sender.shares[0]!;
+  assert.equal(sender.shareMenu()!.query,query);
+  const params=Object.fromEntries(new URLSearchParams(query)),campaign=parseCampaign(params.campaign);
+  assert.ok(campaign?.score);assert.equal(params.campaign,record.campaignCode);
+  assert.deepEqual(campaign.score,scoreOf(record.result!));
+  assert.notDeepEqual(campaign.score,parseCampaign(record.challengeCode)!.score);
+
+  const friend=await harness('available','success',{},params);unlockArena(friend.s);
+  friend.listeners.show!({query:params});friend.frame();
+  assert.equal(friend.v.modal?.title,'好友挑战帖');assert.equal(friend.s.match,null);
+  assert.ok(friend.v.modal!.body.includes(`${campaign.score.camps} 城／${campaign.score.troops} 兵`));
+  await friend.tap('modal-confirm');
+  assert.equal(friend.s.page,'battle',friend.s.error);
+  assert.ok(sameCampaign(campaign,friend.s.match!.battle));
+  assert.equal(friend.s.match!.challengeCode,record.campaignCode);
+});
+test('sharing only the result omits the challenge even when a map invite is also available',async()=>{
+  const h=await finishedChallenge(true),result=h.s.profile!.latestResult!.result!;
+  await h.tap('result-details');
+  for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='result-share');i++){h.v.wheel(20);h.frame();}
+  await h.tap('result-share');assert.equal(h.shares.length,1);
+  const card=h.shares[0]!;assert.equal(card.query,'');assert.doesNotMatch(card.title,/同图挑战/);
+  assert.ok(card.title.includes(`第 ${result.playerRank} 名`));assert.match(card.title,/城.+兵/);
+  await h.tap('result-challenge');assert.ok(h.shares[1]!.query);assert.match(h.shares[1]!.title,/同图挑战/);
+});
+test('a temporary lesson report cannot forward the previous arena result from the WeChat menu',async()=>{
+  const h=await finishedChallenge();
+  assert.ok(h.shareMenu()!.query);assert.ok(await h.s.start('L01',true));
+  const b=h.s.temporary!.battle,source=b.camps.find(c=>c.owner===null)!,enemy=b.camps.find(c=>c.owner==='E')!;
+  source.owner='P';source.garrison=20;enemy.garrison=0;
+  assert.ok(await h.s.action({kind:'dispatch',sourceId:source.id,targetId:enemy.id}));
+  for(let i=0;i<60&&h.s.page==='battle';i++)h.frame(250);
+  assert.equal(h.s.page,'result');assert.ok(h.s.temporary!.battle.result);
+  assert.equal(h.shareMenu()!.query,'');
 });
 
 test('invalid shared query and failed challenge save cannot replace player progress',async()=>{
@@ -275,5 +451,6 @@ test('pending reward keeps its exact contents when an incoming challenge is ackn
  const h=await harness(),p=h.s.profile!;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['mobilize','supply','farming'];
  p.choice={choiceId:'pending-reward',matchId:'finished',kind:'mixed',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...p.unlockedCardIds],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
  const before=JSON.stringify(p),bytes=[...h.data];h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.equal(h.v.modal?.label,'保留挑战');await h.tap('modal-confirm');
+ assert.equal(h.s.canContinueChallenge,false);assert.equal(await h.s.continueChallenge(),false);
  assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);assert.equal(h.s.deferredChallenge,invitationCode());
 });

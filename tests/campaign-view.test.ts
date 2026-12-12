@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
 import {GameView} from '../src/render/game.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
-import {encodeCampaign} from '../src/core/campaign.ts';
+import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
@@ -53,7 +53,7 @@ for(const reversal of [false,true])for(const reduced of [false,true])test(`390×
   }
   assert.ok(h.d.texts.some(t=>t.text.startsWith('总兵力')&&t.visible));
   assert.ok(!h.d.texts.some(t=>t.text.includes('排名规则')||t.text.includes('夺冠原因')));
-  seek(h,'result-details').run();const text=scan(h);assert.match(text,/本周/);assert.match(text,/邀约：02:30/);
+  seek(h,'result-details').run();const text=scan(h);assert.match(text,/结算当周 \d+ 胜/);assert.match(text,/邀约：02:30/);
   seek(h,'result-details').run();h.draw();assert.ok(h.d.texts.some(t=>t.text.startsWith('军功 +')&&t.visible));assert.equal(JSON.stringify(p),before);
 });
 test('narrow report can scroll every comparison, merit and standing above a fixed primary action',async()=>{
@@ -62,4 +62,38 @@ test('narrow report can scroll every comparison, merit and standing above a fixe
   const primary={...seek(h,'result-rewards')},collapsed=scan(h);assert.match(collapsed,/同城争锋/);assert.match(collapsed,new RegExp(`军功 [＋+]${record.rankDeltaApplied}`));
   seek(h,'result-details').run();const expanded=scan(h);assert.match(expanded,/邀约：02:30/);for(const st of r.stats)assert.ok(expanded.includes(`${st.camps} 城 / ${st.troops} 兵`));
   assert.equal(seek(h,'result-rewards').y,primary.y);
+});
+test('collapsed challenge report shows the decisive margin and replays the invitation after claiming a reward',async()=>{
+  const h=await harness(390,844),s=h.s,record=s.profile!.latestResult!;
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='同图战绩对照'));
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='惜败，仅差 1 城'));
+  const again=seek(h,'again'),reward=seek(h,'result-rewards');
+  assert.equal(again.label,'再战此图');
+  assert.ok(again.x>=reward.x+reward.w&&again.h>=44&&again.x+again.w<=390);
+  const before=structuredClone(s.profile);
+  again.run();
+  assert.equal(s.page,'choice');assert.deepEqual(s.profile,before);
+  const selected=s.profile!.choice!.candidateIds[0]!;
+  seek(h,'choice-'+selected).run();seek(h,'claim').run();await idle(s);
+  assert.equal(s.profile!.choice!.selected,selected);assert.equal(s.profile!.choice!.state,'claimed');
+  assert.equal(s.page,'battle');assert.notEqual(s.match!.battle.id,record.matchId);
+  assert.equal(s.match!.battle.topology!.seed,101);assert.equal(s.match!.battle.gameMs,0);
+  assert.equal(s.match!.challengeCode,record.challengeCode);
+  assert.equal(s.profile!.nextMatchSequence,before!.nextMatchSequence+1);
+});
+test('Escape cancels the requested replay without consuming the pending reward or deferring a surprise restart',async()=>{
+  const h=await harness(390,844),s=h.s,sequence=s.profile!.nextMatchSequence;
+  seek(h,'again').run();h.draw();h.v.escape();await idle(s);
+  assert.equal(s.page,'home');assert.equal(s.profile!.choice!.state,'pending');assert.equal(s.match,null);
+  seek(h,'home-result').run();seek(h,'result-rewards').run();seek(h,'claim').run();await idle(s);
+  assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.page,'home');assert.equal(s.match,null);
+  assert.equal(s.profile!.nextMatchSequence,sequence);
+});
+test('an invitation shared before play offers a replay without inventing an opponent score',async()=>{
+  const h=await harness(390,844),record=h.s.profile!.latestResult!;
+  record.challengeCode=encodeCampaign({...parseCampaign(record.challengeCode)!,score:undefined});
+  assert.equal(seek(h,'again').label,'再战此图');
+  assert.ok(!h.d.texts.some(t=>t.text==='同图战绩对照'));
+  seek(h,'result-details').run();
+  assert.doesNotMatch(scan(h),/邀约：|同图战绩对照/);
 });

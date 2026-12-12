@@ -57,3 +57,18 @@ for(const [width,height] of [[320,568],[375,812],[430,932]])test(`prepare rules 
  seek('map-mode');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'preset');
  assert.ok(!t.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));assert.equal(JSON.stringify(t.s.profile),before);
 });
+
+for(const fail of [false,true])test('first lesson offers direct formal play and waits for saved acknowledgement, fail='+fail,async()=>{
+  const h=await harness(390,844);await h.s.start('L01');await h.win();
+  const record=h.s.profile!.latestResult!,next=h.s.profile!.nextMatchSequence;
+  assert.ok(h.c.texts.some(t=>t.text.includes('已解锁正式对战')));
+  assert.equal(h.find('again').label,'继续下一课');
+  const start=h.find('start-formal');assert.equal(start.label,'开始正式对战');
+  if(fail)h.fail();
+  start.run();start.run();await idle(h.s);
+  assert.equal(h.s.profile!.latestResult!.matchId,record.matchId);
+  assert.equal(h.s.profile!.latestResult!.resultAcknowledged,!fail);
+  if(fail){assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);return;}
+  assert.equal(h.s.page,'battle');assert.equal(h.s.match!.modeId,'arena-four');
+  assert.equal(h.s.profile!.nextMatchSequence,next+1);
+});

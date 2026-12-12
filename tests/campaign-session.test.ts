@@ -12,6 +12,52 @@ async function harness(){
   return {s,make,notices,fail:()=>{fail=true;}};
 }
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
+test('declining a new challenge preserves an older saved invitation without auto-starting either',async()=>{
+  const {s}=await harness(),first=code(),second=s.preparationCode()!;
+  assert.notEqual(first,second);assert.ok(s.receiveChallenge(first));s.keepChallenge(first);
+  assert.equal(s.canContinueChallenge,true);assert.ok(s.receiveChallenge(second));
+  assert.equal(s.canContinueChallenge,false);assert.equal(await s.continueChallenge(),false);
+  s.cancelChallenge(second);assert.equal(s.deferredChallenge,first);
+  assert.equal(await s.continueChallenge(),true);assert.equal(s.page,'prepare');
+  assert.equal(s.challenge!.topology.seed,321);assert.equal(s.match,null);
+  assert.equal(await s.continueChallenge(),false);
+});
+test('a failed report acknowledgement preserves the saved challenge and never starts another map',async()=>{
+  const h=await harness(),s=h.s;
+  assert.ok(await s.startFormal());const b=s.match!.battle;
+  b.gameMs=b.deadlineMs!-1;for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1;
+  for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=b.deadlineMs!+1;
+  s.tick(1);await idle(s);assert.equal(s.page,'result');
+  assert.ok(s.receiveChallenge(code()));s.keepChallenge(code());assert.equal(s.canContinueChallenge,true);
+  const before=JSON.stringify(s.profile);h.fail();
+  assert.equal(await s.continueChallenge(),false);assert.equal(s.page,'recovery');assert.equal(s.match,null);
+  assert.equal(s.deferredChallenge,code());assert.equal(JSON.stringify(s.profile),before);
+});
+test('MD4 preserves metadata from preview to saved match and result without changing the generated battlefield',async()=>{
+  const h=await harness(),base={...parseCampaign(code())!,engagementVersion:1 as const,tuningVersion:1 as const};
+  const topology={...base.topology,themeId:3,specialNeutralCityId:9,affixIds:[6,2]};
+  const challenge=encodeCampaign({...base,topology});
+  assert.ok(h.s.importCampaign(encodeCampaign(base)));const preview=h.s.formalPreview;
+  assert.ok(h.s.importCampaign(challenge));
+  assert.deepEqual(h.s.formalPreview,{...preview,topology});
+  assert.deepEqual(parseCampaign(h.s.preparationCode())!.topology,topology);
+  h.s.nextTopology.affixIds!.reverse();
+  assert.deepEqual(h.s.nextTopology,topology);
+  assert.ok(await h.s.startFormal());await h.s.pause();
+  const restored=h.make();await restored.load();assert.equal(restored.page,'pause');
+  const b=restored.match!.battle;assert.deepEqual(b.topology,topology);
+  campaignFromBattle(b)!.topology.affixIds!.push(5);assert.deepEqual(b.topology,topology);
+  const bad=structuredClone(restored.profile!);bad.activeMatch!.battle.topology!.affixIds!.reverse();
+  assert.throws(()=>validateProfile(bad),/挑战地图/);
+  await restored.resume();restored.match!.battle.gameMs=239999;
+  for(const f of restored.match!.battle.factions)f.nextAiAtMs=240001;
+  restored.tick(1);await idle(restored);assert.equal(restored.error,'');
+  const result=restored.profile!.latestResult!;
+  assert.equal(result.challengeCode,challenge);
+  assert.deepEqual(parseCampaign(result.campaignCode)!.topology,topology);
+  validateProfile(restored.profile);
+  result.challengeCode=encodeCampaign(base);assert.throws(()=>validateProfile(restored.profile),/挑战战报/);
+});
 test('imported campaign preserves old topology version, match conditions and saved comparison through reload',async()=>{
   const h=await harness();assert.ok(h.s.importCampaign(code()));assert.equal(h.s.page,'prepare');assert.equal(h.s.nextTopology.version,2);assert.equal(h.s.matchDuration,240000);assert.equal(h.s.aiDifficulty,'normal');
   assert.ok(await h.s.startFormal());const b=h.s.match!.battle;assert.deepEqual(b.topology,parseCampaign(code())!.topology);assert.deepEqual(b.factions[0]!.passives,{farming:0,logistics:0,fortification:0},'shared numbers never grant assets');

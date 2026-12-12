@@ -994,26 +994,40 @@ for(const feedback of ['F09 tower shot','F10 arrival conversion','F11 upgrade'] 
   const expected=structuredClone(s.profile!);expected.activeMatch!.battle.status='paused';const restored=create();await restored.s.load();assert.equal(restored.s.error,'');assert.deepEqual(restored.s.profile,expected);assert.deepEqual(restored.events,[]);assert.deepEqual([...data],bytes);
 });
 test('U12: the deadline notice stays readable above the battlefield and never covers live controls',()=>{
-  for(const [width,height]of [[320,568],[375,812],[430,932]])for(const selected of [false,true]){
+  for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])for(const selected of [false,true]){
     const {s,v,d}=harness();pageProfile(s);s.page='battle';v.viewport={width:width!,height:height!,top:16,bottom:12};v.draw(0);if(selected)v.selected='A01-P1';
+    const b=s.match!.battle;b.gameMs=b.deadlineMs!-30000;
     const message='还剩 30 秒：到时城多者胜，同城数比兵力';v.notify(message);
-    let notice:{x:number;y:number;w:number;h:number}|null=null;
-    d.ctx.fillText=(text,x,y)=>{if(text!==message)return;const w=d.ctx.measureText(text).width,h=Number(d.ctx.font.match(/(\d+(?:\.\d+)?)px/)![1]);notice={x:x-w/2,y:y-h/2,w,h};};
-    const before=JSON.stringify(s.profile);v.draw(0);assert.ok(notice);const n=notice as {x:number;y:number;w:number;h:number};
-    assert.ok(n.x>=8&&n.x+n.w<=width!-8);assert.ok(n.y>=16&&n.y+n.h<=78,'notice stays outside the map');
-    for(const r of v.regions)assert.ok(!(n.x<r.x+r.w&&n.x+n.w>r.x&&n.y<r.y+r.h&&n.y+n.h>r.y),`notice covers ${r.id}`);
+    const labels:{text:string;x:number;y:number;w:number;h:number}[]=[];
+    d.ctx.fillText=(text,x,y)=>{
+      const w=d.ctx.measureText(text).width,h=Number(d.ctx.font.match(/(\d+(?:\.\d+)?)px/)![1]);
+      labels.push({text,x:x-(d.ctx.textAlign==='right'?w:d.ctx.textAlign==='center'?w/2:0),y:y-h/2,w,h});
+    };
+    const before=JSON.stringify(s.profile);v.draw(0);
+    assert.ok(!labels.some(l=>l.text===message));
+    assert.equal(labels.filter(l=>/^[我蓝绿黄] \d+ 城$/.test(l.text)).length,4);
+    assert.equal(labels.filter(l=>/^\d+ 兵$/.test(l.text)).length,4);
+    const clock=labels.find(l=>l.text==='00:30')!;assert.ok(clock);
+    for(const text of ['城多者胜','同城比兵','当前并列领先']){
+      const n=labels.find(l=>l.text===text);assert.ok(n,text);
+      assert.ok(n.x>=8&&n.x+n.w<=width!-8&&n.y>=16&&n.y+n.h<=16+42,'reminder fits above the faction bar');
+      assert.ok(n.x+n.w<=clock.x||n.x>=clock.x+clock.w,'countdown is unobstructed');
+      for(const r of v.regions)assert.ok(!(n.x<r.x+r.w&&n.x+n.w>r.x&&n.y<r.y+r.h&&n.y+n.h>r.y),`notice covers ${r.id}`);
+    }
     assert.equal(JSON.stringify(s.profile),before);
   }
 });
-test('U17: the weekly battle notice fits above the map without covering controls or following the player home',()=>{
+test('U17: weekly notice stays above the orders without covering controls or following the player home',()=>{
   for(const [width,height]of [[320,568],[375,812],[430,932]])for(const selected of [false,true]){
     const {s,v,d}=harness();pageProfile(s);s.page='battle';v.viewport={width:width!,height:height!,top:16,bottom:12};v.draw(0);if(selected)v.selected='A01-P1';
     const message='新周已开始，旧锦囊到期，本局兵法保留';v.notify(message);
     const labels:{text:string;x:number;y:number;w:number;h:number}[]=[];
     d.ctx.fillText=(text,x,y)=>{const w=d.ctx.measureText(text).width,h=Number(d.ctx.font.match(/(\d+(?:\.\d+)?)px/)![1]);labels.push({text,x:x-w/2,y:y-h/2,w,h});};
     const before=JSON.stringify(s.profile);v.draw(0);const n=labels.find(l=>l.text===message);assert.ok(n);
-    assert.ok(n.x>=8&&n.x+n.w<=width!-8);assert.ok(n.y>=16&&n.y+n.h<=78);
-    for(const r of v.regions)assert.ok(!(n.x<r.x+r.w&&n.x+n.w>r.x&&n.y<r.y+r.h&&n.y+n.h>r.y),`notice covers ${r.id}`);
+    const notice=v.regions.find(r=>r.id==='battle-notice');assert.ok(notice);
+    assert.ok(n.x>=notice.x&&n.x+n.w<=notice.x+notice.w&&n.y>=notice.y&&n.y+n.h<=notice.y+notice.h);
+    assert.ok(notice.y>=height!-12-120&&notice.y+notice.h<=height!-12-72-fieldOrderLift(height!,16,12));
+    for(const r of v.regions)if(r!==notice)assert.ok(!(notice.x<r.x+r.w&&notice.x+notice.w>r.x&&notice.y<r.y+r.h&&notice.y+notice.h>r.y),`notice covers ${r.id}`);
     s.page='home';labels.length=0;v.draw(0);assert.ok(!labels.some(l=>l.text===message));assert.equal(JSON.stringify(s.profile),before);
   }
 });
@@ -1371,11 +1385,11 @@ test('H18: result shows committed elapsed time, rank change and settlement week 
   const {s,v,d}=harness();pageProfile(s);s.page='result';const r=s.profile!.latestResult!;
   r.result.atMs=73500;r.rankPointsBefore=151;r.rankPointsAfter=143;r.rankDeltaApplied=-8;r.winsBefore=4;r.winsAfter=4;r.result.playerRank=3;r.result.independentWinner='E1';
   v.draw(0);assert.ok(d.labels.join('').includes('用时 01:13'));assert.ok(d.labels.includes('军功 -8'));
-  assert.ok(d.labels.some(t=>t.includes('当前 143')));assert.ok(!d.labels.some(t=>t.includes('当前军衔调整')),'the default result keeps detailed rank history collapsed');
+  assert.ok(d.labels.some(t=>t.includes('结算时 143')));assert.ok(!d.labels.some(t=>t.includes('当前军衔调整')),'the default result keeps detailed rank history collapsed');
   for(let i=0;i<60&&!v.regions.some(r=>r.id==='result-details');i++){v.wheel(24);v.draw(i+1);}
   const disclosure=v.regions.find(r=>r.id==='result-details');assert.ok(disclosure&&disclosure.h>=44);disclosure.run();v.draw(100);
   assert.ok(d.labels.some(t=>t.includes('当前军衔调整')));
-  assert.ok(d.labels.some(t=>t.includes('本周 4 胜')));assert.ok(!d.labels.some(t=>t.includes('军衔晋升')));
+  assert.ok(d.labels.some(t=>t.includes('结算当周 4 胜')));assert.ok(!d.labels.some(t=>t.includes('军衔晋升')));
 });
 test('U05 U10 H08: large inventory stays complete, wraps and leaves every choice reachable',()=>{
   const {s,v,d}=harness();pageProfile(s);v.viewport={width:320,height:568,top:16,bottom:12};
@@ -1843,9 +1857,9 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`report
   }
 });
 test('report without a pending reward and processed records retain working navigation',()=>{
-  const {s,v,d}=harness();pageProfile(s);s.page='result';s.profile!.choice=null;v.draw(0);
+  const {s,v,d}=harness();pageProfile(s);s.page='result';s.profile!.choice=null;s.profile!.activeMatch=null;v.draw(0);
   assert.ok(v.regions.some(r=>r.id==='again'));assert.ok(!v.regions.some(r=>r.id==='result-rewards'));
   v.regions.find(r=>r.id==='result-details')!.run();v.draw(1);v.wheel(10000);v.draw(2);
-  assert.ok(d.labels.includes('本周 1 胜'));assert.ok(v.regions.some(r=>r.id==='again'));assert.equal(d.depth(),0);
+  assert.ok(d.labels.includes('结算当周 1 胜'));assert.ok(v.regions.some(r=>r.id==='again'));assert.equal(d.depth(),0);
   s.profile!.latestResult=null;v.draw(3);assert.ok(v.regions.some(r=>r.id==='result-home'&&r.h>=44));
 });
