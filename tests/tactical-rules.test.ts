@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { advanceBattle, applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
 import { advanceSimulation, chooseAiAction, cloneBattle } from '../src/core/ai.ts';
 import { connected, MAPS, neighbors } from '../src/core/maps.ts';
-import { movementSpeed, naturalRate, productionRate, troopSpeed } from '../src/core/config.ts';
+import { movementSpeed, naturalRate, productionRate } from '../src/core/config.ts';
 import { asNumber } from '../src/core/fraction.ts';
 import { travelTime } from '../src/core/geometry.ts';
 import type { Battle, Point } from '../src/core/types.ts';
@@ -46,7 +46,7 @@ for(const id of ['A01','A02','A03'] as const)test(`${id}: each home has two exit
 
 test('new matches reject shortcuts and remote friendly reinforcement without consuming cards or action sequence',()=>{
   for(const friendly of [false,true]){
-    const b=createBattle('A01',{id:'no-shortcut',inventory:{mobilize:0,march:1,supply:0,feint:0}});
+    const b=createBattle('A01',{id:'no-shortcut'});
     if(friendly)camp(b,'N5').owner='P';
     const before=JSON.stringify(b);
     const result=applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-N5',march:true});
@@ -57,28 +57,20 @@ test('new matches reject shortcuts and remote friendly reinforcement without con
 
 test('new movement and production preserve the relative cavalry/card roles while allowing time to react',()=>{
   const b=createBattle('A01',{id:'pace'}),s=camp(b,'P1'),owner=factionOf(b,'P')!;
-  assert.equal(b.ruleRevision,'1.6');assert.equal(movementSpeed(b,s,owner),24);
-  assert.equal(travelTime(s,camp(b,'N4'),movementSpeed(b,s,owner)),2895);
-  assert.equal(travelTime(s,camp(b,'N2'),movementSpeed(b,s,owner)),5167);
-  assert.equal(asNumber(productionRate(b,s,owner,0)),.9);
-  advanceBattle(b,10000);assert.equal(s.garrison,29);
-  s.type='relay';assert.ok(Math.abs(movementSpeed(b,s,owner)-33.6)<1e-10);
+  assert.equal(b.ruleRevision,'1.8');assert.equal(movementSpeed(b,s,owner),20);
+  assert.equal(travelTime(s,camp(b,'N4'),movementSpeed(b,s,owner)),3474);
+  assert.equal(travelTime(s,camp(b,'N2'),movementSpeed(b,s,owner)),6200);
+  assert.equal(asNumber(productionRate(b,s,owner,0)),1.17);
+  advanceBattle(b,10000);assert.equal(s.garrison,31);delete s.ability;
+  s.type='relay';assert.ok(Math.abs(movementSpeed(b,s,owner)-20*1.35)<1e-10);
   assert.ok(movementSpeed(b,s,owner,true)>movementSpeed(b,s,owner));
   owner.passives.logistics=100000;assert.equal(movementSpeed(b,s,owner,true),48);
   for(const [type,rate]of [['barracks',.9],['archery',.6],['relay',.6],['fort',.3]] as const){s.type=type;assert.equal(asNumber(productionRate(b,s,owner,b.gameMs)),rate);}
   s.feintUntil=11000;assert.equal(asNumber(productionRate(b,s,owner,10000)),0);
 });
 
-test('v1.5 snapshots retain direct routes, original movement, production and AI clocks',()=>{
-  const b=createBattle('A01',{id:'legacy',ruleRevision:'1.5'}),s=camp(b,'P1'),owner=factionOf(b,'P')!;
-  assert.equal(connected(b,s.id,'A01-E3'),true);assert.equal(neighbors(b,s.id).length,8);
-  assert.equal(movementSpeed(b,s,owner),troopSpeed(s,owner));assert.equal(movementSpeed(b,s,owner),80);
-  assert.deepEqual(productionRate(b,s,owner,0),naturalRate(s,owner,0));
-  advanceBattle(b,10000);assert.equal(s.garrison,32);
-  const fresh=createBattle('A01',{id:'legacy-clock',ruleRevision:'1.5'});
-  assert.deepEqual(fresh.factions.filter(f=>f.id!=='P').map(f=>f.nextAiAtMs),[3000,3000,3000]);
-  assert.equal(applyBattleAction(fresh,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-E3'}).ok,true);
-  advanceSimulation(fresh,3000);assert.deepEqual(fresh.factions.filter(f=>f.id!=='P').map(f=>f.nextAiAtMs),[4500,4500,4500]);
+test('obsolete rule selectors cannot launch a battle',()=>{
+  for(const ruleRevision of ['1.5','1.6','1.7'])assert.throws(()=>createBattle('A01',{id:'invalid',ruleRevision}),RangeError);
 });
 
 test('new AI waits eight seconds and acts at staggered 3.5 second intervals',()=>{
@@ -91,16 +83,16 @@ test('new AI waits eight seconds and acts at staggered 3.5 second intervals',()=
   assert.deepEqual(actors.map(f=>f.nextAiAtMs),[11500,12200,12900]);
 });
 
-test('AI sees a five second threat and rescues over a real adjacent road',()=>{
+test('AI sees an incoming threat and rescues over a real adjacent road',()=>{
   const b=createBattle('A01',{id:'road-rescue'});
-  Object.assign(camp(b,'N3'),{owner:'E1',garrison:1,feintUntil:30000});
-  camp(b,'E1').garrison=40;camp(b,'E3').garrison=40;
-  factionOf(b,'E1')!.inventory.supply=0;
+  Object.assign(camp(b,'N3'),{owner:'E1',garrison:5,feintUntil:0});
+  camp(b,'E1').garrison=50;camp(b,'E3').garrison=40;camp(b,'N3').ability='grain';
+  factionOf(b,'E1')!.orders!.readyAt.supply=20000;
   assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'E3',sequence:1,sourceId:'A01-E3',targetId:'A01-N3'}).ok,true);
-  const arrival=b.armies[0]!.arrivalAtMs;assert.equal(arrival,5167);
+  const arrival=b.armies[0]!.arrivalAtMs;assert.equal(arrival,6200);
   const lost=cloneBattle(b);advanceBattle(lost,arrival);assert.equal(camp(lost,'N3').owner,'E3');
   const before=JSON.stringify(b),action=chooseAiAction(b,'E1');assert.equal(JSON.stringify(b),before);
-  assert.deepEqual(action,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-E1',targetId:'A01-N3',march:false});
+  assert.deepEqual(action,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-E1',targetId:'A01-N3',march:true});
   assert.equal(applyBattleAction(b,action!).ok,true);advanceBattle(b,arrival);assert.equal(camp(b,'N3').owner,'E1');
 });
 
@@ -109,7 +101,7 @@ test('AI moves rear reserves one city closer to a road frontier instead of telep
   for(const c of b.camps)Object.assign(c,{owner:'E1',tier:3,garrison:1,feintUntil:100000,nextShotAtMs:null});
   Object.assign(camp(b,'E3'),{owner:'P',garrison:140});camp(b,'P1').garrison=70;
   const action=chooseAiAction(b,'E1');
-  assert.deepEqual(action,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-P1',targetId:'A01-N4',march:false});
+  assert.deepEqual(action,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-P1',targetId:'A01-N4',march:true});
   assert.equal(applyBattleAction(b,action!).ok,true);assert.equal(b.armies[0]!.remainingCount,35);
 });
 
@@ -148,13 +140,13 @@ for(const map of Object.values(MAPS))test(`${map.id}: road AI never dispatches o
   for(const event of wholeEvents.filter(e=>e.type==='dispatch'))assert.equal(connected(b,event.sourceId!,event.targetId!),true);
 });
 
-test('v1.6 legal roads support 256 mixed armies without runtime caps, invalid snapshots or partition drift',()=>{
+test('Current legal roads support 256 mixed armies without runtime caps, invalid snapshots or partition drift',()=>{
   const b=createBattle('A03',{id:'road-pressure'});
   const routes=[['P1','N4'],['N1','E3'],['N2','E2'],['N5','N3']] as const;
   for(let i=0;i<256;i++){
     const [source,target]=routes[i%routes.length]!,s=camp(b,source);
     // Setup replenishes source reserves; dispatch and all following simulation use real rules.
-    s.owner='P';s.garrison=50;
+    s.owner='P';s.garrison=50;if(s.ability==='tower')s.nextShotAtMs=1700;if(s.ability==='stone')s.nextShotAtMs=4800;
     assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:i+1,sourceId:s.id,targetId:camp(b,target).id}).ok,true);
   }
   assert.equal(b.armies.length,256);assert.equal(new Set(b.armies.map(a=>a.troopType)).size,4);validateBattle(b);

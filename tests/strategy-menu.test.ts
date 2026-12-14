@@ -16,7 +16,7 @@ async function harness(width:number,height:number){
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){writes++;data.set(k,v);},async remove(k){writes++;data.delete(k);}},now:()=>NOW,random:()=>.3,notify:()=>{},events:()=>{}});
   const v=new GameView(d.ctx,s);v.viewport={width,height,top:60,bottom:28};await s.load();
   s.profile!.unlockedActiveManeuvers=[...SELECTABLE_ACTIVE_IDS];
-  s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.activeInventory={mobilize:7,march:8,supply:9,feint:10};s.profile!.passiveLevels={farming:4,logistics:5,fortification:6};s.page='library';s.returnPage='home';
+  s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.passiveLevels={farming:4,logistics:5,fortification:6};s.page='library';s.returnPage='home';
   const draw=()=>{d.marks.length=0;v.draw(++frame*200);assert.equal(d.depth(),0);};
   const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,`missing ${id} at ${width}×${height}`);return r;};
   const tap=(id:string)=>{const r=find(id);v.down(1,r.x+r.w/2,r.y+r.h/2);v.up(1,r.x+r.w/2,r.y+r.h/2);};
@@ -30,7 +30,7 @@ const rect=({id,x,y,w,h}:Region)=>({id,x,y,w,h});
 function overlap(a:Region,b:Region){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
 for(const [width,height]of SIZES)test(`compact strategy menu ${width}: eight active orders occupy three shelves and six passive scrolls remain reachable`,async()=>{
-  const h=await harness(width,height);h.s.profile!.unlockedCardIds=['mobilize'];h.s.profile!.activeInventory.mobilize=0;h.draw();
+  const h=await harness(width,height);h.s.profile!.unlockedCardIds=[];h.draw();
   const before=h.snapshot(),cards=DISPLAY_IDS.map(id=>{const r=h.seek(`library-${id}`);return {...r,y:r.y+h.state.scroll};}),active=cards.slice(0,8),passive=cards.slice(8);
   assert.equal(new Set(active.map(r=>r.y)).size,3);assert.equal(new Set(passive.map(r=>r.y)).size,2);assert.ok(passive[0]!.y>active[0]!.y+active[0]!.h);
   for(const [i,r]of cards.entries()){
@@ -47,7 +47,7 @@ for(const [width,height]of SIZES)test(`compact strategy menu ${width}: eight act
 
 for(const [width,height]of SIZES)test(`strategy pending reward ${width}: catalogue remains read-only and the home reward action remains reachable`,async()=>{
   const h=await harness(width,height),p=h.s.profile!;p.unlockedCardIds=['mobilize'];
-  p.choice={choiceId:'strategy-menu-pending',matchId:'memory-only',kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};h.draw();const before=h.snapshot();
+  p.choice={choiceId:'strategy-menu-pending',matchId:'memory-only',kind:'passive',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],weekId:p.weekId,state:'pending',selected:null};h.draw();const before=h.snapshot();
   assert.ok(!h.v.regions.some(r=>r.id==='library-claim'));
   for(const id of DISPLAY_IDS){open(h,id);const offset=h.state.scroll;h.tap('card-sheet-close');h.draw();assert.equal(h.state.scroll,offset);}
   open(h,'fortification');h.v.wheel(10000);h.draw();assert.match(h.d.marks.filter(m=>m.visible).map(m=>m.text).join(''),/解锁条件.*通关/);
@@ -81,7 +81,7 @@ for(const [width,height]of [[280,508],[390,844]] as const)test(`fortification ${
     }
     h.tap('card-sheet-close');h.draw();
   }
-  p.choice={choiceId:'old-pending',matchId:'old',kind:'mixed',grantQuantity:1,candidateIds:['farming','fortification','logistics'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  p.choice={choiceId:'old-pending',matchId:'old',kind:'passive',grantQuantity:1,candidateIds:['farming','fortification','logistics'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   p.settings.reducedMotion=true;h.s.page='choice';h.draw();const before=h.snapshot();
   assert.match(visible(),/扩军已满层/);
   assert.ok(!h.v.regions.some(r=>r.id==='claim'||r.id==='refresh-choice'));
@@ -122,7 +122,7 @@ for(const [width,height]of SIZES)test(`library compact card ${width}: all fourte
       assert.ok(scene.includes(id==='recall'?'原路回援':'敌军减速'));
       assert.match(text,/前往战前布阵/);assert.doesNotMatch(text,/开战即可用/);
       assert.doesNotMatch(scene.join(''),/领取前|首张扩军|20 \/ 5[02]/);
-      assert.match(text,id==='recall'?/1\.3 倍速.*出发城.*上限 64/:/折兵 25%.*8 兵.*10 秒.*减速 45%/);
+      assert.match(text,id==='recall'?/1\.3 倍速.*出发城.*上限 48/:/折兵 25%.*8 兵.*10 秒.*减速 45%/);
     }
     if(id==='fortification')assert.ok(scene.includes('20 / 50')&&scene.includes('20 / 55'));
     if(id==='supply')assert.match(text,/10 兵/);

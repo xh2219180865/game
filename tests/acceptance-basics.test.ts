@@ -6,8 +6,7 @@ import { campCapacity } from '../src/core/config.ts';
 import { armyPosition } from '../src/core/geometry.ts';
 import type { Army, Battle, Camp, FactionId } from '../src/core/types.ts';
 
-// The explicit legacy crossing fixture preserves its exact 80-unit/s trajectory.
-function fixture(ruleRevision:Battle['ruleRevision']='1.6'){const b=createBattle('A01',{id:'acceptance',ruleRevision});for(const c of b.camps){c.feintUntil=1000000;c.nextShotAtMs=null;}return b;}
+function fixture(ruleRevision:Battle['ruleRevision']='1.8'){const b=createBattle('A01',{id:'acceptance',ruleRevision});for(const c of b.camps){delete c.ability;c.nextShotAtMs=null;}return b;}
 const camp=(b:Battle,id:string)=>b.camps.find(c=>c.id===`A01-${id}`)!;
 function send(b:Battle,source:Camp,target:Camp,sequence=1){assert.equal(applyBattleAction(b,{kind:'dispatch',faction:source.owner!,sequence,sourceId:source.id,targetId:target.id}).ok,true);return b.armies.at(-1)!;}
 function arriving(b:Battle,target:Camp,faction:FactionId,count:number,at=1000):Army{
@@ -46,14 +45,14 @@ test('R14 R16 R17: simultaneous arrivals combine each faction and do not ally co
 });
 test('R15 R18: all six arrival orderings keep neutral equality and the same final competition ranks',()=>{
   const b=fixture(),t=camp(b,'N4');t.garrison=4;for(const [id,count]of [['P1',20],['E1',17],['E2',9],['E3',5]] as const)camp(b,id).garrison=count;
-  arriving(b,t,'P',12,5000);arriving(b,t,'E1',5,5000);arriving(b,t,'E2',3,5000);let expected:string|undefined;
+  arriving(b,t,'P',12,240000);arriving(b,t,'E1',5,240000);arriving(b,t,'E2',3,240000);for(const c of b.camps)if(c.owner){c.tier=c.owner==='P'?3:c.owner==='E1'?2:1;if(c.owner==='E3')c.type='fort';}b.gameMs=239999;let expected:string|undefined;
   for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
     const current=structuredClone(b);current.armies=order.map(i=>current.armies[i]!);advanceBattle(current,240000);const target=camp(current,'N4');assert.equal(target.owner,null);assert.equal(target.garrison,0);assert.deepEqual(current.result!.ranks,{P:1,E1:2,E2:3,E3:4});
     const snapshot=JSON.stringify(current);if(expected)assert.equal(snapshot,expected);else expected=snapshot;
   }
 });
-test('R19: edge-to-edge route of 200 uses 8334 ms infantry and 5953 ms cavalry',()=>{
-  for(const [type,speed,eta]of [['barracks',24,8334],['relay',33.6,5953]] as const){const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');s.type=type;t.x=s.x+236;t.y=s.y;
+test('R19: edge-to-edge route of 200 uses 10000 ms infantry and 7408 ms cavalry',()=>{
+  for(const [type,speed,eta]of [['barracks',20,10000],['relay',20*1.35,7408]] as const){const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');s.type=type;t.x=s.x+236;t.y=s.y;
     const army=send(b,s,t);assert.ok(Math.abs(army.speed-speed)<1e-10);assert.equal(army.arrivalAtMs,eta);
   }
 });
@@ -64,13 +63,13 @@ test('R21 N05: source upgrade and capture do not rewrite an existing cavalry jou
   assert.equal(factionOf(b,'P')!.eliminated,false);assert.deepEqual(b.armies.find(a=>a.id===army.id),before);
 });
 test('R22: arrival rechecks a destination that changed sides during travel',()=>{
-  for(const friendly of [true,false]){const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');t.owner=friendly?'E1':'P';t.garrison=4;
+  for(const friendly of [true,false]){const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');t.owner=friendly?'E1':'P';t.garrison=4;t.x=s.x+51;t.y=s.y;
     const a=send(b,s,t);t.owner=friendly?'P':'E1';advanceBattle(b,a.arrivalAtMs);
     assert.equal(t.owner,'P');assert.equal(t.garrison,friendly?14:6);
   }
 });
 test('R23 N04 N06: passing a camp and crossing an army cause no conversion or melee',()=>{
-  const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4'),passing=camp(b,'N2');s.type='fort';t.type='archery';const a=send(b,s,t),mid=armyPosition(a,500);
+  const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4'),passing=camp(b,'N2');s.type='fort';t.type='archery';t.garrison=4;t.x=s.x+51;t.y=s.y;const a=send(b,s,t),mid=armyPosition(a,500);
   passing.x=mid.x;passing.y=mid.y;passing.type='relay';passing.owner='E1';passing.garrison=20;
   const other=arriving(b,s,'E1',10,2000);other.from={x:mid.x-50,y:mid.y};other.to={x:mid.x+150,y:mid.y};
   advanceBattle(b,500);assert.equal(a.troopType,'guard');assert.equal(a.remainingCount,10);assert.equal(other.remainingCount,10);assert.equal(passing.garrison,20);
@@ -79,29 +78,29 @@ test('R23 N04 N06: passing a camp and crossing an army cause no conversion or me
 });
 test('R23: crossing armies retain their troops while a passing tower uses the exact range and relay conversion waits for capture',()=>{
   for(const y of [120,120.001]){
-    const b=fixture('1.5');for(const [i,c]of b.camps.entries()){c.x=2000+i*300;c.y=2000;}
-    const source=camp(b,'P1'),target=camp(b,'N4'),passing=camp(b,'N2'),tower=camp(b,'E1'),enemy=camp(b,'E2'),friendly=camp(b,'N3');
-    source.x=0;source.y=0;target.x=436;target.y=0;target.type='relay';target.garrison=2;
-    passing.x=98;passing.y=0;passing.type='relay';passing.garrison=20;tower.x=98;tower.y=y;tower.type='fort';tower.feintUntil=0;tower.nextShotAtMs=1000;
-    enemy.x=98;enemy.y=-98;friendly.x=98;friendly.y=338;friendly.owner='E2';const a=send(b,source,target),other=send(b,enemy,friendly);
-    assert.equal(a.arrivalAtMs,5000);assert.deepEqual(armyPosition(a,1000),{x:98,y:0});assert.deepEqual(armyPosition(other,1000),{x:98,y:0});
+    const b=fixture();for(const [i,c]of b.camps.entries()){c.x=2000+i*300;c.y=2000;}
+    const source=camp(b,'P1'),target=camp(b,'N4'),passing=camp(b,'N2'),tower=camp(b,'E1'),enemy=camp(b,'E2'),friendly=camp(b,'N1');
+    source.x=0;source.y=0;target.x=136;target.y=0;target.type='relay';target.garrison=2;
+    passing.x=38;passing.y=0;passing.type='relay';passing.garrison=20;tower.x=38;tower.y=y;tower.type='fort';tower.ability='tower';tower.feintUntil=0;tower.nextShotAtMs=1000;
+    enemy.x=38;enemy.y=-38;friendly.x=38;friendly.y=398;friendly.owner='E2';const a=send(b,source,target),other=send(b,enemy,friendly);
+    assert.equal(a.arrivalAtMs,5000);assert.deepEqual(armyPosition(a,1000),{x:38,y:0});assert.ok(Math.abs(armyPosition(other,1000).y)<.001);
     const events=advanceBattle(b,1000),shots=events.filter(e=>e.type==='tower-shot');assert.equal(shots.length,y===120?1:0);if(shots.length)assert.equal(shots[0]!.targetId,a.id);
-    assert.equal(a.remainingCount,y===120?9:10);assert.equal(other.remainingCount,10);assert.equal(a.troopType,'infantry');assert.equal(a.speed,80);assert.equal(a.targetId,target.id);assert.equal(passing.garrison,20);assert.equal(passing.owner,null);assert.equal(target.owner,null);
+    assert.equal(a.remainingCount,y===120?9:10);assert.equal(other.remainingCount,10);assert.equal(a.troopType,'infantry');assert.equal(a.speed,20);assert.equal(a.targetId,target.id);assert.equal(passing.garrison,20);assert.equal(passing.owner,null);assert.equal(target.owner,null);tower.garrison=0;tower.nextShotAtMs=6000;
     advanceBattle(b,a.arrivalAtMs);assert.equal(target.owner,'P');assert.equal(target.garrison,y===120?7:8);assert.equal(passing.garrison,20);assert.equal(send(b,target,source,2).troopType,'cavalry');
   }
 });
 test('R24 N02 N12: occupation preserves tier and clears old effects without filling new capacity',()=>{
-  const b=fixture(),t=camp(b,'N4');t.owner='E1';t.type='relay';t.tier=3;t.garrison=2;t.credit=fraction(1,2);t.mobilizeUntil=6000;t.bonusBudget=fraction(8);
+  const b=fixture(),t=camp(b,'N4');t.owner='E1';t.type='relay';t.tier=3;t.garrison=3;t.feintUntil=1000;t.credit=fraction(1,2);t.mobilizeUntil=6000;t.bonusBudget=fraction(8);
   factionOf(b,'P')!.passives.fortification=3;arriving(b,t,'P',10);advanceBattle(b,1000);
   assert.equal(t.owner,'P');assert.equal(t.type,'relay');assert.equal(t.tier,3);assert.equal(t.garrison,8);assert.equal(t.feintUntil,0);assert.equal(t.mobilizeUntil,0);
-  assert.equal(campCapacity(t,factionOf(b,'P')!),152);
+  assert.equal(campCapacity(t,factionOf(b,'P')!),165);
   assert.deepEqual(t.bonusBudget,fraction(0));assert.deepEqual(t.credit,fraction(0));assert.equal(send(b,t,camp(b,'P1')).troopType,'cavalry');
 });
 test('N01 N07 R12: cavalry reinforcements become archers, with only real capacity overflow',()=>{
   for(const fortified of [false,true]){const b=fixture(),t=camp(b,'P1');t.type='archery';t.garrison=fortified?50:20;
     if(fortified)factionOf(b,'P')!.passives.fortification=3;const a=arriving(b,t,'P',10);a.troopType='cavalry';
-    const events=advanceBattle(b,1000);assert.equal(t.garrison,fortified?54:30);assert.equal(t.owner,'P');
-    assert.equal(events.find(e=>e.type==='overflow')?.amount,fortified?6:undefined);assert.equal(send(b,t,camp(b,'N4')).troopType,'archer');
+    const events=advanceBattle(b,1000);assert.equal(t.garrison,fortified?59:30);assert.equal(t.owner,'P');
+    assert.equal(events.find(e=>e.type==='overflow')?.amount,fortified?1:undefined);assert.equal(send(b,t,camp(b,'N4')).troopType,'archer');
   }
 });
 test('R28 R32: one or two eliminated computers cannot prematurely award a player win',()=>{
@@ -110,7 +109,7 @@ test('R28 R32: one or two eliminated computers cannot prematurely award a player
   }
 });
 test('R30: moving troops between friendly camps keeps total troops unchanged',()=>{
-  const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');t.owner='P';t.garrison=20;const troops=()=>battleStats(b).find(f=>f.faction==='P')!.troops;
+  const b=fixture(),s=camp(b,'P1'),t=camp(b,'N4');t.x=s.x+51;t.y=s.y;t.owner='P';t.garrison=20;const troops=()=>battleStats(b).find(f=>f.faction==='P')!.troops;
   assert.equal(troops(),40);const a=send(b,s,t);assert.equal(troops(),40);advanceBattle(b,a.arrivalAtMs);assert.equal(troops(),40);
 });
 test('R31: deadline competition ranking uses camps before soldiers and retains tied first',()=>{

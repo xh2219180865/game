@@ -1,4 +1,4 @@
-import {WEEKLY_HONORS_V1,WEEKLY_HONORS_V2,RANKED_PASSIVES,weeklyPassives,emptyPassives,belowRewardCap} from './config.ts';
+import {WEEKLY_HONORS_V2,RANKED_PASSIVES,weeklyPassives,emptyPassives,belowRewardCap} from './config.ts';
 import type {Profile} from './progress.ts';
 import type {BasePassiveId,BattleResult,PassiveLevels} from './types.ts';
 import {syncCosmetics} from './cosmetics.ts';
@@ -10,7 +10,7 @@ const starterCards=Object.keys(emptyPassives()) as BasePassiveId[];
 export interface WeekBest {rank:number;won:boolean;camps:number;troops:number;atMs:number}
 export interface WeeklyHonors {
   starterBonus?:BasePassiveId;
-  version:1|2;weekId:string;champions:number;passiveLevels:PassiveLevels;best:WeekBest|null;
+  version:2;weekId:string;champions:number;passiveLevels:PassiveLevels;best:WeekBest|null;
   requestedMerit:number;appliedMerit:number;meritBefore:number;meritAfter:number;acknowledged:boolean;
 }
 /** Keep both weekly layers and permanent banner progress in sync for either award. */
@@ -40,15 +40,14 @@ export function acknowledgeHonors(p:Profile,weekId:string,random:()=>number):boo
   receipt.acknowledged=true;
   return true;
 }
-export const weeklyRates=(version:WeeklyHonors['version'])=>version===1?WEEKLY_HONORS_V1:WEEKLY_HONORS_V2;
+export const weeklyRates=WEEKLY_HONORS_V2;
 export function totalPassiveLayers(levels:PassiveLevels):bigint{
   const counts=[levels.farming,levels.logistics,levels.fortification,...RANKED_PASSIVES.map(id=>levels[id]??0)];
   if(counts.some(n=>!Number.isSafeInteger(n)||n<0))throw new RangeError('Invalid weekly assets');
   return counts.reduce((sum,n)=>sum+BigInt(n),0n);
 }
-/** BigInt protects legacy large layer counts; the resulting award is small and bounded. */
-export function weeklyMerit(champions:number,levels:PassiveLevels,version:WeeklyHonors['version']=2):number{
-  const rates=weeklyRates(version);
+export function weeklyMerit(champions:number,levels:PassiveLevels):number{
+  const rates=weeklyRates;
   if(!Number.isSafeInteger(champions)||champions<0)throw new RangeError('Invalid weekly assets');
   const amount=BigInt(champions)*BigInt(rates.meritPerWin)+
     totalPassiveLayers(levels)*BigInt(rates.meritPerLayer);

@@ -19,6 +19,7 @@ async function setup(enabled=true,seed=12){
   },async remove(k){data.delete(k);}},now:()=>now,random:()=>seed/2**32,events(){},notify(){},ads:new MockAdService(),rewardsEnabled:enabled});
   const s=make();await s.load();
   Object.assign(s.profile!,{firstDragCompleted:true,tutorialFirstWins:['L01','L02','L03'],unlockedCardIds:[...CARD_IDS]});
+  s.profile!.conquest!.inherited=2;
   s.page='prepare';s.selectMap('pass','random');
   return {s,make,tomorrow(){now+=600000;},fail(){fail=true;}};
 }
@@ -59,8 +60,8 @@ test('wind and actual town or scout stay visible below the miniature, with an ac
     for(const [w,h] of [[390,844],[320,568],[280,508]] as const){
       const {v,texts}=view(s,w,h),wind=texts.find(t=>t.text.startsWith('风向'))!;
       assert.ok(wind&&wind.left>=0&&wind.right<=w&&wind.text.includes(mapTheme(seed).name));
-      const options=v.regions.find(r=>r.id==='prepare-options')!;
-      assert.ok(wind.y+wind.size/2<options.y&&options.label.includes(mapTheme(seed).name));
+      const atlas=v.regions.find(r=>r.id==='prepare-atlas')!,preview=v.regions.find(r=>r.id==='map-preview')!;
+      assert.ok(wind.y-wind.size/2>=preview.y+preview.h&&atlas.label.includes(mapTheme(seed).name));
       assert.equal(wind.text.includes('含 2 级重镇'),seed===12);
       assert.equal(wind.text.includes('4 兵骑哨'),seed===26);
       assert.ok(!texts.some(t=>t.text.includes('今日首图')));

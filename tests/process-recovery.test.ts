@@ -73,18 +73,18 @@ for(const {scenario,barrier,title}of cases)test(title,{timeout:20000},async t=>{
     assert.equal(restored.reloaded.rankPoints,scenario==='win'?90:75);assert.equal(restored.reloaded.highestRankPoints,90);assert.equal(restored.reloaded.qualifiedArenaWins,scenario==='win'?1:0);
   }else if(scenario==='upgrade'){
     const source=restored.loaded.activeMatch!.battle.camps.find(c=>c.id==='A01-P1')!;
-    assert.equal(source.tier,2);assert.equal(source.garrison,20);assert.deepEqual(restored.loaded.activeInventory,baseline.beforeOperation.activeInventory);
+    assert.equal(source.tier,2);assert.equal(source.garrison,20);assert.deepEqual(restored.loaded.activeMatch!.battle.factions[0]!.orders,baseline.beforeOperation.activeMatch!.battle.factions[0]!.orders);
   }else if(scenario==='tower'||scenario==='volley'){
     const battle=restored.loaded.activeMatch!.battle,target=battle.camps.find(c=>c.id==='A01-N5')!;
     assert.equal(battle.gameMs,scenario==='tower'?2000:battle.armies[0]!.volleyCheckAtMs!);assert.equal(target.nextShotAtMs,scenario==='tower'?4000:2000);
-    if(scenario==='volley'){assert.equal(battle.armies.length,1);assert.equal(battle.armies[0]!.volleyState,'fired');assert.equal(battle.armies[0]!.volleyCheckAtMs,675);assert.equal(target.garrison,17);}
+    if(scenario==='volley'){assert.equal(battle.armies.length,1);assert.equal(battle.armies[0]!.volleyState,'fired');assert.equal(battle.armies[0]!.volleyCheckAtMs,773);assert.equal(target.garrison,18);}
     assert.equal(restored.events.filter(e=>e.type==='tower-shot'||e.type==='volley').length,0,'load and the next millisecond cannot replay saved shooting');
-    assert.deepEqual(restored.loaded.activeInventory,baseline.beforeOperation.activeInventory);
+    assert.deepEqual(restored.loaded.activeMatch!.battle.factions[0]!.orders,baseline.beforeOperation.activeMatch!.battle.factions[0]!.orders);
   }else if(scenario!=='periodic'){
-    assert.equal(restored.reloaded.activeInventory[scenario],1);const battle=restored.loaded.activeMatch!.battle;
-    if(scenario==='mobilize'){const c=battle.camps.find(c=>c.id==='A01-P1')!;assert.equal(c.mobilizeUntil,6000);assert.deepEqual(c.bonusBudget,{numerator:'8',denominator:'1'});}
-    if(scenario==='supply')assert.equal(battle.camps.find(c=>c.id==='A01-P1')!.garrison,36);
-    if(scenario==='feint')assert.equal(battle.camps.find(c=>c.id==='A01-E1')!.feintUntil,4000);
+    assert.ok(restored.reloaded.activeMatch!.battle.factions[0]!.orders!.readyAt[scenario]>0);const battle=restored.loaded.activeMatch!.battle;
+    if(scenario==='mobilize'){const c=battle.camps.find(c=>c.id==='A01-P1')!;assert.equal(c.mobilizeUntil,6000);assert.deepEqual(c.bonusBudget,{numerator:'18',denominator:'1'});}
+    if(scenario==='supply')assert.equal(battle.camps.find(c=>c.id==='A01-P1')!.garrison,40);
+    if(scenario==='feint')assert.equal(battle.camps.find(c=>c.id==='A01-E1')!.feintUntil,7000);
     if(scenario==='march'){assert.equal(battle.camps.find(c=>c.id==='A01-P1')!.garrison,15);assert.equal(battle.armies.length,1);assert.equal(battle.armies[0]!.initialCount,15);}
   }
 });

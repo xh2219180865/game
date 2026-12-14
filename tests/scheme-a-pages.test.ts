@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 import {ALL_ACTIVE_IDS} from '../src/core/tactics.ts';
 import {PASSIVE_IDS} from '../src/core/progress.ts';
@@ -23,7 +24,7 @@ function harness(width:number,height:number){
   const session=new GameSession({storage:{async read(){return null;},async write(){writes++;},async remove(){writes++;}},now:()=>NOW,random:()=>.3,notify:()=>{},events:()=>{}});
   const p=session.profile=freshProfile(NOW,`scheme-a-pages-${width}`);
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.rankPoints=108;p.highestRankPoints=150;
-  p.activeInventory={mobilize:3,march:2,supply:1,feint:0};p.passiveLevels={farming:4,logistics:5,fortification:6};
+  p.passiveLevels={farming:4,logistics:5,fortification:6};
   const view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};
   const draw=()=>{labels.length=0;view.draw(++frame*200);};
   const controls=()=>{for(const r of view.regions){assert.ok(r.w>=44&&r.h>=44,`${r.id} has ${r.w}×${r.h} touch area`);assert.ok(r.y>=16&&r.y+r.h<=height-12,`${r.id} leaves safe bounds`);}};
@@ -50,7 +51,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
   test(`scheme A merit ${width}: compact progress and reachable rules disclose without writes or stale reopening`,()=>{
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='ranks';draw();
     const before=JSON.stringify(session.profile);assert.ok(h.labels.some(l=>l.text==='军功 108'));
-    assert.ok(!h.labels.some(l=>l.text.includes('独占鳌头')));
+    assert.ok(!h.labels.some(l=>/独占鳌头|派兵独胜|战斗满|第四不扣分/.test(l.text)));
     seek('rank-rules').run();draw();
     const full=scan();assert.doesNotMatch(full,/军衔没有战斗属性|游戏化设计|历史统一晋升制度/);assert.match(full,/独占鳌头.*\+30.*并列第一 \+20/);assert.ok(full.includes('第二 +15、第三 +5')&&full.includes('战斗满 60 秒')&&full.includes('不扣军功'));
     const expanded=seek('rank-rules');assert.equal(expanded.label,'收起军衔路线与规则');expanded.run();draw();
@@ -74,7 +75,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
   for(const won of [true,false])test(`scheme A result ${width}: ${won?'qualified victory':'defeat'} uses authoritative settlement and discloses read-only war report`,()=>{
     const h=harness(width,height),{session,draw,seek,scan}=h,p=session.profile!;
     const battle=createBattle('A01',{id:`scheme-a-result-${width}-${won}`,firstDragCompleted:true});
-    p.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId};
+    p.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId};
     assert.ok(applyBattleAction(battle,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-N2'}).ok);
     // Controlled ownership and a one-millisecond deadline feed the real terminal rule and normal economy settlement.
     for(const camp of battle.camps)camp.owner=won?'P':'E1';battle.deadlineMs=1;
@@ -82,18 +83,20 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
-    assert.equal(h.labels.some(l=>l.text==='兵法三选一'),won);
-    if(won){
-      assert.ok(h.view.regions.some(r=>r.id==='choose-reward'),'centered candidate is ready to claim');
-      assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');
-    }
-    assert.equal(h.view.regions.some(r=>r.id==='choose-reward'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
+    assert.ok(!h.labels.some(l=>l.text==='兵法三选一'||l.text==='各方战绩'));
+    assert.equal(h.view.regions.some(r=>r.id==='result-rewards'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`结算当周 ${result.winsAfter} 胜`));
     seek('result-details').run();draw();const full=scan(height-12-128);
     assert.ok(full.includes(`结算当周 ${result.winsAfter} 胜`));
     for(const stat of result.result!.stats)assert.ok(full.includes(`${stat.camps} 城 / ${stat.troops} 兵`));
-    const expanded=seek('result-details');assert.equal(expanded.label,'收起详情 ‹');expanded.run();draw();expanded.run();draw();
-    assert.equal(seek('result-details').label,won?'查看战报 ›':'各方战绩 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));
+    const expanded=seek('result-details');assert.equal(expanded.label,'返回战报 ‹');expanded.run();draw();expanded.run();draw();
+    assert.equal(seek('result-details').label,'战局复盘 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));
+    if(won){
+      seek('result-rewards').run();draw();assert.equal(session.page,'choice');
+      assert.ok(h.labels.some(l=>l.text==='兵法三选一'));
+      assert.ok(h.view.regions.some(r=>r.id==='claim'),'centered candidate is ready to claim');
+      assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');
+    }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0,'viewing results must never settle or grant twice');
   });
 }

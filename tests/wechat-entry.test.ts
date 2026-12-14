@@ -191,8 +191,8 @@ test('WeChat entry: normal pause suspends audio on the next frame and real victo
 for(const moves of [true,false])test(`WeChat entry: native swipes ${moves?'with moves':'end-only'} scroll an expanded settled war report across live frames without writing or pressing the fixed action`,async()=>{
   const h=await harness('available','success',{width:320,height:568,safeBottom:534});
   // Memory-only setup opens a formal game; its deadline uses the normal settlement transaction.
-  h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['mobilize','supply','farming'];h.s.profile!.firstDragCompleted=true;
-  assert.equal(await h.s.start('A01'),true);
+  h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['farming','logistics','fortification'];h.s.profile!.firstDragCompleted=true;
+  assert.equal(await (h.s.selectDuration(240000),h.s.start('A01')),true);
   const battle=h.s.match!.battle;battle.gameMs=239999;
   for(const faction of battle.factions)faction.nextAiAtMs=300000;
   h.frame(1);await idle(h.s);h.frame();assert.equal(h.s.page,'result');
@@ -237,7 +237,7 @@ test('WeChat haptics: only player captures vibrate, hidden or disabled feedback 
   h.listeners.show!();await h.s.setting('vibration');emit([capture('P',10005)]);assert.equal(h.stats().vibrations,1);
 });
 
-const invitationCode=()=>encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}});
+const invitationCode=()=>encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}});
 test('WeChat entry is inert with missing wx or an incomplete runtime',()=>{
  for(const globals of [{},{wx:{}},{wx:{createCanvas:3}}])assert.doesNotThrow(()=>runInContext(bundle,createContext(globals)));
 });
@@ -438,7 +438,7 @@ test('a temporary lesson report cannot forward the previous arena result from th
 });
 
 test('invalid shared query and failed challenge save cannot replace player progress',async()=>{
- const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['mobilize','supply','farming'];
+ const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.unlockedCardIds=['farming','logistics','fortification'];
  const before=JSON.stringify(h.s.profile);h.listeners.show!({query:{campaign:'MD1.broken'}});h.frame();assert.equal(h.s.challengeInvitation,null);assert.equal(JSON.stringify(h.s.profile),before);
  h.listeners.show!({query:{campaign:invitationCode()}});h.frame();h.failWrites();await h.tap('modal-confirm');assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
 });
@@ -448,8 +448,8 @@ test('wechat bootstrap is safe to evaluate outside WeChat',()=>{
 });
 
 test('pending reward keeps its exact contents when an incoming challenge is acknowledged',async()=>{
- const h=await harness(),p=h.s.profile!;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['mobilize','supply','farming'];
- p.choice={choiceId:'pending-reward',matchId:'finished',kind:'mixed',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...p.unlockedCardIds],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+ const h=await harness(),p=h.s.profile!;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['farming','logistics','fortification'];
+ p.choice={choiceId:'pending-reward',matchId:'finished',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...p.unlockedCardIds],weekId:p.weekId,state:'pending',selected:null};
  const before=JSON.stringify(p),bytes=[...h.data];h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.equal(h.v.modal?.label,'保留挑战');await h.tap('modal-confirm');
  assert.equal(h.s.canContinueChallenge,false);assert.equal(await h.s.continueChallenge(),false);
  assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);assert.equal(h.s.deferredChallenge,invitationCode());

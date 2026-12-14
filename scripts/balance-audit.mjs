@@ -4,9 +4,9 @@ import { PRESET_SEEDS } from '../src/core/topology.ts';
 
 // Paired current-version probes. No player-study or win-rate claim.
 const cases=[];
-for(const seed of [PRESET_SEEDS.radial,1,123])for(const player of ['idle','ai-every-5s'])for(const difficulty of ['legacy','beginner','normal']){
+for(const seed of [PRESET_SEEDS.radial,1,123])for(const player of ['idle','ai-every-5s'])for(const difficulty of ['baseline','beginner','normal']){
   const b=createBattle('A01',{id:`audit:${seed}:${player}`,ruleRevision:'1.8',firstDragCompleted:true,pace:{version:1,durationMs:180000},topology:{version:1,template:'radial',seed},
-    ...(difficulty==='legacy'?{}:{ai:{version:2,difficulty}})});
+    ...(difficulty==='baseline'?{}:{ai:{version:2,difficulty}})});
   const captures={E1:0,E2:0,E3:0},tiers=new Map(b.camps.map(c=>[c.id,c.tier]));
   let firstCapture=null,secondCapture=null,firstThirdUpgrade=null,firstOwnedThird=null,firstHundred=null,at60=null,at120=null;
   for(let at=250;at<=b.deadlineMs&&b.status==='running';at+=250){

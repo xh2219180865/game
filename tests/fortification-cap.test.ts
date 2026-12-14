@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
@@ -17,11 +18,11 @@ function profile(level:number,points=0){
   p.rankPoints=p.highestRankPoints=points;p.passiveLevels.fortification=level;syncUnlocks(p);
   return p;
 }
-function reward(p:Profile,{tied=false,legacy=false,roll=last}={}){
-  const battle=createBattle('A01',{id:'win'+p.nextMatchSequence++,passives:p.passiveLevels,...(legacy?{}:CURRENT_RULES)});
+function reward(p:Profile,{tied=false,roll=last}={}){
+  const battle=createBattle('A01',{id:'win'+p.nextMatchSequence++,passives:p.passiveLevels,...CURRENT_RULES});
   battle.status='finished';battle.hasPlayerDispatch=true;
   battle.result={reason:'deadline',atMs:240000,playerRank:1,independentWinner:tied?null:'P',ranks:{P:1},stats:[{faction:'P',rank:1,camps:4,troops:60}]};
-  p.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:p.maxObservedTime,startWeekId:p.weekId,meritPolicy:'tiered-v2'};
+  p.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:p.maxObservedTime,startWeekId:p.weekId};
   settleMatch(p,battle.id,p.maxObservedTime,'natural',roll);
   validateProfile(p);
   return p;
@@ -40,17 +41,17 @@ test('each fortification layer buys a slot while the original percentages stay e
     assert.deepEqual(capacities(n),capacities(14));
     assert.deepEqual(passiveGain('fortification',n,CURRENT_RULES),gains[14]);
   }
-  assert.deepEqual(passiveGain('fortification',25,{}),fraction(5,29));
+  assert.deepEqual(passiveGain('fortification',25,{}),passiveGain('fortification',25,CURRENT_RULES));
   for(const n of [-1,14.5,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>passiveGain('fortification',n,CURRENT_RULES),RangeError);
 });
 
 test('the last layer remains claimable once, then both pure and mixed draws omit it',()=>{
-  const p=reward(profile(13)),id=p.choice!.choiceId;
+  const p=reward(profile(13)),id=p.choice!.choiceId;p.cosmetics!.lifetimePassives!.fortification=13;
   assert.ok(claimChoice(p,id,'fortification',now));
   assert.equal(p.passiveLevels.fortification,14);
   assert.equal(p.cosmetics!.lifetimePassives!.fortification,14);
   assert.equal(claimChoice(p,id,'fortification',now),false);
-  for(const [state,size] of [[reward(p),2],[reward(profile(25),{tied:true}),2],[reward(profile(14),{legacy:true}),3]] as const){
+  for(const [state,size] of [[reward(p),2],[reward(profile(25),{tied:true}),2],[reward(profile(14)),2]] as const){
     const c=state.choice!;
     assert.ok(state.unlockedCardIds.includes('fortification'));
     assert.ok(!c.unlockSnapshot.includes('fortification'));

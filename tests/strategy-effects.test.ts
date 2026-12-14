@@ -8,8 +8,8 @@ import type {BattleEvent} from '../src/core/types.ts';
 import {passiveRewardPreview,strategyDetail} from '../src/render/strategy-pages.ts';
 
 const current={...CURRENT_RULES,strategyVersion:1 as const};
-function match(spoils:number,legacy=false){
-  const b=createBattle('A01',{id:'strategy-effects',...(legacy?CURRENT_RULES:current),
+function match(spoils:number){
+  const b=createBattle('A01',{id:'strategy-effects',...current,
     passives:{...emptyPassives(),spoils},strategyLoadout:['march','supply','mobilize','feint','rampart','recall']});
   return {b,p:factionOf(b,'P')!,home:b.camps.find(c=>c.owner==='P')!};
 }
@@ -23,10 +23,6 @@ test('spoils applies from the first layer after the common refund, ignoring read
     assert.deepEqual(refunds,{march:3500,supply:4000+extra,mobilize:4000,recall:4000});
     assert.equal(ready.supply,3000-extra);
     assert.equal(ready.mobilize,3000);
-    const old=match(layers,true);
-    old.p.orders!.readyAt.supply=7000;
-    assert.equal(rewardCapture(old.b,old.p,true),layers>=3?6000:4000);
-    assert.equal(volleyDamage(100,p),volleyDamage(100,old.p));
   }
 });
 
@@ -63,22 +59,14 @@ test('recall guard needs a garrison, combines with innate defence and picks the 
   assert.equal(defendedDamage(b,home,5),4);
   b.gameMs=3000;
   assert.equal(defenseMultiplier(b,home,false),10000);
-  const old=match(0,true);old.home.recallUntil=3000;
-  assert.equal(defenseMultiplier(old.b,old.home,false),10000);
 });
 
-test('card descriptions and reward deltas match the selected rule generation',()=>{
-  const legacy={ruleRevision:'1.8' as const};
+test('card descriptions and reward deltas match the current rules',()=>{
   assert.match(strategyDetail('recall',current).description,/回到己城.*20%.*3 秒.*与铁壁取较高值/);
-  assert.doesNotMatch(strategyDetail('recall',CURRENT_RULES).description,/减伤/);
-  assert.match(strategyDetail('recall',legacy).description,/原速/);
   for(const id of ['mobilize','feint'] as const){
     assert.match(strategyDetail(id,current).description,/火攻结束后继续/);
-    assert.match(strategyDetail(id,CURRENT_RULES).description,/倒计时继续/);
   }
   assert.match(strategyDetail('spoils',current).description,/首层减 1 秒.*第二层减 1.5 秒.*满 3 层减 2 秒/);
-  assert.match(strategyDetail('spoils',CURRENT_RULES).description,/满 3 层后/);
-  assert.match(strategyDetail('spoils',legacy).summary,/不生效/);
   for(const [before,transition] of [[0,'0 → 1 秒'],[1,'1 → 1.5 秒'],[2,'1.5 → 2 秒']] as const){
     const preview=passiveRewardPreview('spoils',before,before+1);
     assert.ok(preview.milestone.includes(transition));

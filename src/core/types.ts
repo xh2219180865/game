@@ -9,14 +9,12 @@ export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
 export type MapId = 'L01' | 'L02' | 'L03' | 'L04' | 'A01' | 'A02' | 'A03';
-export type LegacyActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint';
-export type ActiveCardId = LegacyActiveCardId | 'barrage' | 'rampart' | 'recall' | 'ambush';
+export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint' | 'barrage' | 'rampart' | 'recall' | 'ambush';
 export type BasePassiveId = 'farming' | 'logistics' | 'fortification';
 export type RankedPassiveId = 'stratagem' | 'bulwark' | 'spoils';
 export type PassiveCardId = BasePassiveId | RankedPassiveId;
 export type CardId = ActiveCardId | PassiveCardId;
 export type PassiveLevels = Record<BasePassiveId, number> & Partial<Record<RankedPassiveId, number>>;
-export type ActiveInventory = Record<LegacyActiveCardId, number> & Partial<Record<'barrage'|'rampart'|'recall'|'ambush',number>>;
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
@@ -37,7 +35,7 @@ export interface CampSeed extends Point {
 }
 
 export interface Camp extends CampSeed {
-  /** Only v1.8 camps have an ability. Identity survives capture. */
+  /** City abilities survive capture. */
   ability?: CityAbility;
   /** v1.8 damage remainder in ten-thousandths, preserving multiplicative percentage accuracy. */
   defenseCredit?: number;
@@ -72,8 +70,7 @@ export interface Faction {
   eliminated: boolean;
   rank: number | null;
   passives: PassiveLevels;
-  inventory: ActiveInventory;
-  orders?: { equipped?: ActiveCardId[]; loadout: [ActiveCardId, ActiveCardId]; readyAt: ActiveInventory };
+  orders?: { equipped: ActiveCardId[]; readyAt: Record<ActiveCardId,number> };
   nextAiAtMs: number;
   aiLastUpgradeAt?: number;
   lastActionSequence: number;
@@ -117,29 +114,23 @@ export interface BattlePace { version:1; durationMs:180000|240000 }
 export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
 export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number; triggered?:true }
 export interface Battle {
-  /** Only new tuned formal games opt in. No implicit upgrade on resume. */
   strategyVersion?:1;
   strategyStats?:StrategyStats;
-  /** Formal battle evidence only. Older snapshots have no observed events yet. */
   highlights?:{blocked:number;barrageArmies:number;diversion:boolean};
-  /** Absent in legacy battles and MD1/MD2 campaigns. */
   tuningVersion?:1;
   maneuverVersion?:1;
   ambushes?:RoadAmbush[];
-  /** Successful player orders since this battle began (or since upgrading a saved battle). */
   maneuverUses?:Partial<Record<ActiveCardId,number>>;
   id: string;
   rulesetId: 'tc-v1';
-  ruleRevision: '1.5' | '1.6' | '1.7' | '1.8';
+  ruleRevision: '1.8';
   mapId: MapId;
   topology?: TopologySpec;
   ai?: AiPolicy;
   pace?: BattlePace;
   /** Locked at kickoff, even when a saved battle resumes on another day. */
   dailyAffix?: DailyAffix;
-  /** Opt-in combat rules; absence preserves an existing battle exactly. */
   engagementVersion?:1;
-  /** New formal battles only; absent in legacy snapshots. */
   passiveMilestoneVersion?:1;
   gameMs: number;
   deadlineMs: number | null;

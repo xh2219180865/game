@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -5,6 +6,7 @@ import { PNG } from 'pngjs';
 import { GameSession } from '../src/app/session.ts';
 import { createBattle } from '../src/core/battle.ts';
 import { CITY_ABILITY_IDS } from '../src/core/city-abilities.ts';
+import { PRESET_SEEDS, PRESET_TOPOLOGY, TEMPLATE_MAPS } from '../src/core/topology.ts';
 import { freshProfile } from '../src/core/progress.ts';
 import type { Camp } from '../src/core/types.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS, refreshCityArt, loadArt, type ArtImage } from '../src/render/assets.ts';
@@ -65,7 +67,7 @@ test('all six RGBA fittings have clear gutters, clean edges and clearance for th
         const prop=CITY_FITTINGS[tier][ability];
         const px=prop.x+((x+.5)/128-.5)*prop.size,py=prop.y+((y+1)/128-.5)*prop.size;
         assert.ok(Math.abs(px)*scale<40&&py>22-CAMP_ART_BOX[tier].height,'including attachments each side stays within 40px at 390px');
-        assert.ok(CITY_FEET_Y+(py-22)*scale<27-24,'above the level strip and arrow');
+        assert.ok(CITY_FEET_Y+(py-22)*scale<27-26,'above the level strip and arrow');
         const door=[0,10,13,11][tier]!;
         if(ability!=='wood')assert.ok(px<door-3,'side fittings clear the doorway');
       }
@@ -179,12 +181,36 @@ test('the level strip leaves room for a three-digit count and the actual upgrade
   for(const scale of [.67,.72,1])for(const tier of [1,2,3] as const){
     const d=canvasRecorder(),badge={x:100,y:120,width:44*scale,scale};
     const arrow=upgradeArrowRect(badge),strips:number[][]=[];
-    d.ctx.fillRect=(x,y,w,h)=>{if(w===20&&h===8)strips.push([x,y,w,h]);};
+    d.ctx.fillRect=(x,y,w,h)=>{if(w===26&&h===9)strips.push([x,y,w,h]);};
     drawCityPlaque(d.ctx,badge,{...seed,owner:'P',tier,garrison:140},140,30,false,false,tier!==3);
     assert.equal(strips.length,1);
     const [x,y,w,h]=strips[0]!;
-    assert.ok(badge.x+(x!+w!)*scale<arrow.x);
+    if(tier!==3)assert.ok(badge.x+(x!+w!)*scale<arrow.x);
     assert.ok(badge.y+(y!+h!)*scale<d.texts[0]!.y-d.texts[0]!.size/2);
+    assert.equal(d.depth(),0);
+  }
+});
+
+test('390×844: each site grows at both upgrades and leaves its gate above the count',()=>{
+  for(const template of ['radial','pass','poisson',null] as const){
+    const b=createBattle(template?TEMPLATE_MAPS[template]:'L02',{id:'tiers',ruleRevision:'1.8',firstDragCompleted:true,
+      ...(template?{topology:{version:PRESET_TOPOLOGY,template,seed:PRESET_SEEDS[template]}}:{})});
+    const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify(){},events(){}});
+    s.profile=freshProfile(0,'tiers');s.page='battle';
+    s.profile.activeMatch={battle:b,modeId:template?'arena-four':'tutorial',review:newBattleReview(b),rankedCommitment:!!template,realStartedAt:0,startWeekId:s.profile.weekId};
+    const d=canvasRecorder(),v=new GameView(d.ctx,s);
+    v.viewport={width:390,height:844,top:47,bottom:34};v.pixelRatio=2;v.draw(0);
+    const probe=v as unknown as {campVisual(c:Camp):{roof:number;feet:number};campBadge(c:Camp):{y:number;scale:number}};
+    for(const camp of b.camps){
+      let previous=0;
+      for(const tier of [1,2,3] as const){
+        const sample={...camp,tier,garrison:42},art=probe.campVisual(sample),badge=probe.campBadge(sample);
+        const height=art.feet-art.roof;
+        assert.ok(height>=previous+5,`${camp.id} tier ${tier}: ${previous} -> ${height}`);
+        assert.ok(badge.y-25*badge.scale>=art.feet-3,'at most the bottom gutter meets the strip');
+        previous=height;
+      }
+    }
     assert.equal(d.depth(),0);
   }
 });
@@ -199,11 +225,11 @@ test('preparation and the corresponding live map show the same fittings without 
   await refreshCityArt(Object.fromEntries(slots.map(id=>[id,'field'])));
   const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
   for(const template of ['radial','pass','poisson'] as const){
-    s.profile=freshProfile(0,'miniature');s.selectMap(template,'preset');
+    s.profile=freshProfile(0,'miniature');s.profile.tutorialFirstWins=['L01'];s.profile.conquest!.inherited=3;assert.ok(s.selectMap(template,'preset'));
     const b=createBattle(s.formalMap.id,{id:'preview',topology:s.nextTopology,ruleRevision:'1.8',firstDragCompleted:true});
     const expected=b.camps.map(c=>CITY_ART_SLOTS[c.ability!]+'?v=field').sort();
     for(const page of ['prepare','battle'] as const){
-      if(page==='battle')s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
+      if(page==='battle')s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
       s.page=page;
       const d=canvasRecorder(),v=new GameView(d.ctx,s);
       v.viewport={width:390,height:844,top:16,bottom:18};v.draw(0);
@@ -233,7 +259,7 @@ test('a short board fits the painted fortress below the header without shrinking
   const camp=b.camps.find(c=>c.owner==='E2')!;
   camp.tier=3;camp.ability='grain';camp.garrison=123;
   const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
-  s.profile=freshProfile(0,'field-city');s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
+  s.profile=freshProfile(0,'field-city');s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
   s.page='battle';
   const d=canvasRecorder(),v=new GameView(d.ctx,s);
   const probe=v as unknown as {point(c:Camp):{x:number;y:number};campAt(x:number,y:number):Camp|null};

@@ -20,7 +20,7 @@ async function harness(width=375,height=812,measuredText=false){
   let view:GameView;
   const session=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){writes++;data.set(k,v);},async remove(k){writes++;data.delete(k);}},now:()=>Date.parse('2026-09-12T23:00:00+08:00'),random:()=>.3,notify:message=>view.notify(message),events:events=>view.events(events)});
   view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};await session.load();
-  session.profile!.firstDragCompleted=true;session.profile!.tutorialFirstWins=['L01','L02','L03'];session.profile!.unlockedCardIds=[...CARD_IDS];session.profile!.activeInventory={mobilize:3,march:3,supply:3,feint:3};
+  session.profile!.firstDragCompleted=true;session.profile!.tutorialFirstWins=['L01','L02','L03'];session.profile!.unlockedCardIds=[...CARD_IDS];
   let frame=0;
   const draw=()=>{labels.length=0;view.draw(++frame*200);};
   const find=(id:string)=>{const r=view.regions.find(r=>r.id===id);assert.ok(r,`missing ${id}`);return r;};
@@ -34,7 +34,7 @@ async function art(){await loadArt(()=>{let src='';const image:ArtImage={width:1
 
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile result ${width}: a zero-merit fourth-place loss exposes a full war-report touch target before scrolling`,async()=>{
   const h=await harness(width,height);h.view.viewport={width,height,top:48,bottom:12};
-  assert.equal(h.session.profile!.rankPoints,0);assert.equal(await h.session.start('A01'),true);
+  assert.equal(h.session.profile!.rankPoints,0);assert.equal(await (h.session.selectDuration(240000),h.session.start('A01')),true);
   // Memory-only last-camp setup; a legal enemy dispatch reaches the normal elimination and settlement path.
   const b=h.session.match!.battle;b.camps.find(c=>c.id==='A01-P1')!.garrison=0;
   Object.assign(b.camps.find(c=>c.id==='A01-N2')!,{owner:'E1',garrison:40});
@@ -42,19 +42,19 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   for(let i=0;i<40&&h.session.page==='battle';i++){h.session.tick(250);await idle(h.session);}
   assert.equal(h.session.page,'result');h.draw();
   const result=h.session.profile!.latestResult!;assert.equal(result.result!.playerRank,4);assert.equal(result.rankDeltaRequested,0);assert.equal(result.rankDeltaApplied,0);
-  assert.ok(!h.labels.some(t=>t.includes('军功最低为 0')),'the zero-floor explanation belongs to the optional war report');assert.ok(h.labels.includes('各方战绩 ›'));
+  assert.ok(!h.labels.some(t=>t.includes('军功最低为 0')),'the zero-floor explanation belongs to the optional war report');assert.ok(h.labels.includes('战局复盘 ›'));
   const report=h.find('result-details'),action=h.find('again'),before=h.snapshot();
   assert.equal(report.h,44);assert.ok(report.y>=action.y+action.h&&report.y+report.h<=height-12,'the fixed report control is fully visible below the primary action');
-  h.tap('result-details');h.draw();assert.equal(h.find('result-details').label,'收起详情 ‹');assert.ok(h.labels.join('').includes('最后一城失守'));assert.equal(h.find('again').y,action.y);assert.deepEqual(h.snapshot(),before);
+  h.tap('result-details');h.draw();assert.equal(h.find('result-details').label,'返回战报 ‹');assert.ok(h.labels.join('').includes('最后一城失守'));assert.equal(h.find('again').y,action.y);assert.deepEqual(h.snapshot(),before);
   h.view.wheel(10000);h.draw();h.tap('result-details');h.draw();
   assert.equal((h.view as unknown as {scroll:number}).scroll,0,'collapsing a scrolled report returns to its summary instead of leaving blank space');
-  assert.equal(h.find('result-details').label,'各方战绩 ›');assert.deepEqual(h.snapshot(),before);
+  assert.equal(h.find('result-details').label,'战局复盘 ›');assert.deepEqual(h.snapshot(),before);
 });
 
 // Real CJK glyph widths expose wrapping hidden by the old fixed 7 px mock.
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile deadline result ${width}: wrapped defeat explanation and safe areas retain a complete first-paint report action`,async()=>{
   const h=await harness(width,height,true);h.view.viewport={width,height,top:60,bottom:34};
-  h.session.profile!.rankPoints=209;h.session.profile!.highestRankPoints=209;await h.session.start('A01');
+  h.session.profile!.rankPoints=209;h.session.profile!.highestRankPoints=209;await (h.session.selectDuration(240000),h.session.start('A01'));
   const b=h.session.match!.battle;b.gameMs=239999;b.hasPlayerDispatch=true;
   for(const f of b.factions)f.nextAiAtMs=240001;
   for(const c of b.camps)if(c.owner)c.garrison=c.owner==='P'?1:40;
@@ -62,8 +62,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   assert.equal(h.session.page,'result');assert.equal(h.session.profile!.latestResult!.result!.reason,'deadline');
   const before=h.snapshot(),report=h.find('result-details'),again=h.find('again');
   assert.equal(report.h,44);assert.ok(report.y>=again.y+again.h&&report.y+report.h<=height-34,'the footer keeps a separate complete report target');
-  assert.ok(h.labels.join('').includes('四分钟截止：城数相同，你有 1 兵，领先方 40 兵；含有效在途兵力。'),'summary retains the complete defeat reason');
-  h.tap('result-details');h.draw();h.view.wheel(10000);h.draw();assert.equal(h.find('again').y,again.y);assert.deepEqual(h.snapshot(),before);
+  assert.ok(!h.labels.join('').includes('四分钟截止'));
+  h.tap('result-details');h.draw();
+  assert.ok(h.labels.join('').includes('四分钟截止：城数相同，你有 1 兵，领先方 40 兵；含有效在途兵力。'),'review retains the complete defeat reason');
+  h.view.wheel(10000);h.draw();assert.equal(h.find('again').y,again.y);assert.deepEqual(h.snapshot(),before);
   h.view.wheel(-10000);h.draw();h.tap('result-details');h.draw();assert.equal((h.view as unknown as {scroll:number}).scroll,0);assert.deepEqual(h.snapshot(),before);
 });
 
@@ -91,7 +93,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     assert.equal(upgraded.tier,2);assert.equal(upgraded.garrison,20);assert.equal(hasCue(),false);
     h.session.page='pause';h.draw();assert.equal(hasCue(),false);
     for(const map of ['A01','L03'] as const){
-      const other=await harness(width,height);await other.session.start(map);other.session.match!.battle.gameMs=15000;
+      const other=await harness(width,height);await (other.session.selectDuration(240000),other.session.start(map));other.session.match!.battle.gameMs=15000;
       const own=other.session.match!.battle.camps.find(camp=>camp.owner==='P')!;own.tier=1;own.garrison=30;other.draw();
       assert.ok(!other.labels.some(label=>label.includes('金箭头')),'the lesson-specific cue stays out of other maps');
     }
@@ -122,27 +124,27 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     h.tap('primary');h.tap('primary');await idle(h.session);h.draw();assert.equal(h.session.page,'battle');assert.equal(h.session.match!.battle.ruleRevision,'1.8');assert.equal(h.session.profile!.nextMatchSequence,2);
   });
   test(`mobile card ${width}: card drag never targets; tapping supply then its city commits once`,async()=>{
-    const h=await harness(width,height);await h.session.start('A01');h.draw();
+    const h=await harness(width,height);await (h.session.selectDuration(240000),h.session.start('A01'));h.draw();
     const before=h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison;
     const drag=(id:string,target:{x:number;y:number},cancel=false)=>{const r=h.find(id);h.view.down(2,r.x+r.w/2,r.y+r.h/2);h.view.move(2,target.x,target.y);h.draw();if(cancel)h.view.cancel(2);h.view.up(2,target.x,target.y);};
     for(const [target,cancel]of [[h.camp('A01-E1'),false],[{x:2,y:100},false],[h.camp('A01-P1'),true]] as const){const snap=h.snapshot();drag('card-supply',target,cancel);await idle(h.session);h.draw();assert.deepEqual(h.snapshot(),snap);assert.equal(h.view.card,null);assert.equal(h.view.selected,null);}
     // Drag-to-cast: a valid release commits the dragged supply exactly once.
     const snap=h.snapshot();drag('card-supply',h.camp('A01-P1'),false);await idle(h.session);h.draw();
-    assert.equal(h.session.profile!.activeInventory.supply,2);assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+6);assert.ok(h.snapshot().writes>snap.writes);assert.equal(h.view.card,null);
-    h.tap('card-supply');h.draw();assert.equal(h.view.card,'supply');const target=h.camp('A01-P1');h.view.down(2,target.x,target.y);h.view.up(2,target.x,target.y);h.view.up(2,target.x,target.y);await idle(h.session);h.draw();
-    assert.equal(h.session.profile!.activeInventory.supply,1);assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+12);assert.equal(h.view.card,null);
+    assert.equal(h.session.match!.battle.factions[0]!.orders!.readyAt.supply,24000);
+    assert.equal(h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,before+10);
+    assert.ok(h.snapshot().writes>snap.writes);assert.equal(h.view.card,null);
+    const committed=h.snapshot();h.tap('card-supply');h.draw();assert.equal(h.view.card,null);assert.deepEqual(h.snapshot(),committed);
   });
   test(`mobile upgrade ${width}: popup stays on battlefield and does not cover the selected source`,async()=>{
-    const h=await harness(width,height);await h.session.start('A01');h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison=30;h.draw();const p=h.camp('A01-P1');
-    h.view.down(3,p.x,p.y);h.view.up(3,p.x,p.y);h.draw();const panel=h.find('camp-surface');
-    assert.equal(panel.y,h.view.viewport.top+82);assert.equal(panel.h,50);assert.ok(!(p.x>=panel.x&&p.x<=panel.x+panel.w&&p.y>=panel.y&&p.y<=panel.y+panel.h));
-    const close=h.find('close-camp'),upgrade=h.find('upgrade-camp-A01-P1');
+    const h=await harness(width,height);await (h.session.selectDuration(240000),h.session.start('A01'));h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison=30;h.draw();const p=h.camp('A01-P1');
+    h.view.down(3,p.x,p.y);h.view.up(3,p.x,p.y);h.draw();const panel=h.find('open-camp-details');
+    assert.ok(panel.y>=h.view.viewport.top+82);assert.equal(panel.h,44);assert.ok(!(p.x>=panel.x&&p.x<=panel.x+panel.w&&p.y>=panel.y&&p.y<=panel.y+panel.h));
+    const upgrade=h.find('upgrade-camp-A01-P1');
     const direct=h.find('upgrade');assert.equal(direct.label,'升级 -10 兵');assert.equal(direct.h,44);
-    assert.ok(direct.x>panel.x+panel.w&&direct.x+direct.w<=width);assert.ok(!h.view.regions.some(r=>r.id==='open-camp-details'));
-    assert.equal(close.h,44);assert.equal(close.w,44);assert.ok(close.x>=panel.x&&close.x+close.w<=panel.x+panel.w);
+    assert.ok(direct.x>panel.x+panel.w&&direct.x+direct.w<=width);
     assert.equal(upgrade.h,31);assert.ok(upgrade.w>=44);
     assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');
-    assert.ok(h.labels.includes('产兵 0.90 兵/秒'));assert.ok(h.labels.some(t=>t.includes('容量 50')));
+    assert.ok(h.labels.some(t=>t.includes('自然产兵')));
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);
     assert.equal(h.session.page,'battle');
   });

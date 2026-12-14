@@ -11,7 +11,7 @@ async function finish(s:GameSession){await s.startFormal();const b=s.match!.batt
 test('default disabled; demo double merit is atomic and idempotent across reload without granting cards or crowns',async()=>{
  assert.equal(REWARD_CONFIG.enabled,false);const disabled=await harness(new MockAdService(),false);await finish(disabled.s);assert.equal(await disabled.s.watchReward('merit-double'),false);assert.equal(disabled.s.profile!.rankPoints,30);
  const h=await harness();await finish(h.s);const before=structuredClone(h.s.profile!);assert.equal(await h.s.watchReward('merit-double'),true);const after=h.s.profile!;assert.equal(after.rankPoints,60);assert.equal(after.highestRankPoints,60);assert.equal(after.latestResult!.rankDeltaApplied,30);assert.equal(after.latestResult!.bonusMerit,30);assert.equal(after.latestResult!.rankPointsAfter,30);
- for(const key of ['activeInventory','passiveLevels','qualifiedArenaWins','choice','leaderboard','tutorialFirstWins'] as const)assert.deepEqual(after[key],before[key]);assert.equal(await h.s.watchReward('merit-double'),false);validateProfile(after);
+ for(const key of ['unlockedActiveManeuvers','passiveLevels','qualifiedArenaWins','choice','leaderboard','tutorialFirstWins'] as const)assert.deepEqual(after[key],before[key]);assert.equal(await h.s.watchReward('merit-double'),false);validateProfile(after);
  const restored=h.make();await restored.load();assert.equal(await restored.watchReward('merit-double'),false);assert.equal(restored.profile!.rankPoints,60);assert.equal(bonusAvailable(restored.profile!.latestResult),0);
 });
 test('cancel, unavailable and rejected service grant nothing; no positive merit means no offer',async()=>{

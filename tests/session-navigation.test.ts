@@ -11,17 +11,17 @@ function harness(){
   const data=new Map<string,string>(),events:string[]=[];let hold:'read'|'write'|null=null,entered:()=>void=()=>{},release:(fail?:boolean)=>void=()=>{};
   const wait=async(kind:'read'|'write')=>{if(hold===kind){hold=null;entered();await new Promise<void>((resolve,reject)=>{release=fail=>fail?reject(new Error('quota')):resolve();});}};
   const s=new GameSession({storage:{async read(k){await wait('read');return data.get(k)??null;},async write(k,v){await wait('write');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>NOW,random:()=>.2,notify:()=>{},events:es=>events.push(...es.map(e=>e.type))});
-  return {s,data,events,gate:(kind:'read'|'write'='write')=>{hold=kind;return new Promise<void>(resolve=>{entered=resolve;});},release:(fail=false)=>release(fail)};
+  return {s,data,events,gate:(kind:'read'|'write'='write')=>{hold=kind;return new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("Storage was never reached")),3000);entered=()=>{clearTimeout(timer);resolve();};});},release:(fail=false)=>release(fail)};
 }
 async function idle(s:GameSession){for(let i=0;s.busy&&i<100;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
-async function formal(s:GameSession){await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await s.start('A01');}
+async function formal(s:GameSession){await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];s.selectDuration(240000);assert.ok(await s.start('A01'));}
 test('S17: pausing during the first slow formal save cannot be undone by its start callback',async()=>{
-  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];s.page='prepare';
+  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.page='prepare';
   const writing=h.gate(),starting=s.start('A01');await writing;const pausing=s.pause();h.release();assert.equal(await starting,true);await pausing;await idle(s);
   assert.equal(s.page,'pause');assert.equal(s.match!.battle.status,'paused');assert.equal(s.match!.battle.gameMs,0);s.tick(250);assert.equal(s.match!.battle.gameMs,0);await s.load();assert.equal(s.page,'pause');assert.equal(s.match!.battle.gameMs,0);
 });
 for(const failure of [false,true])test(`S17: suspension during a slow ${failure?'failed':'successful'} start preserves the correct recovery or pause state`,async()=>{
-  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];s.page='prepare';
+  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.page='prepare';
   const writing=h.gate(),starting=s.start('A01');await writing;const hidden=s.suspend();h.release(failure);assert.equal(await starting,!failure);await hidden;await idle(s);
   assert.equal(s.page,failure?'recovery':'pause');assert.equal(s.match?.battle.gameMs??null,failure?null:0);if(!failure){assert.equal(s.match!.battle.status,'paused');s.tick(250);assert.equal(s.match!.battle.gameMs,0);await s.resume();s.tick(250);assert.equal(s.match!.battle.gameMs,250);}
   else{assert.notEqual(s.error,'');await s.load();assert.equal(s.page,'home');assert.equal(s.match,null);}
@@ -35,14 +35,14 @@ test('S17: suspension during a slow resume prevents automatic battle entry after
   assert.equal(s.page,'pause');assert.equal(s.match!.battle.status,'paused');s.tick(250);assert.equal(s.match!.battle.gameMs,0);await s.resume();s.tick(250);assert.equal(s.match!.battle.gameMs,250);
 });
 for(const first of ['periodic','consumption'] as const)test(`S08: ${first} saving first cannot let a periodic snapshot undo the committed card`,async()=>{
-  const h=harness(),s=h.s;await formal(s);s.profile!.activeInventory.supply=2;s.match!.battle.factions.find(f=>f.id==='P')!.inventory.supply=2;for(const f of s.match!.battle.factions)f.nextAiAtMs=240001;await s.pause();await s.resume();
+  const h=harness(),s=h.s;await formal(s);for(const f of s.match!.battle.factions)f.nextAiAtMs=240001;await s.pause();await s.resume();
   // Preset the instant before the real periodic checkpoint; no old cloned state is injected into the session.
   s.match!.battle.gameMs=4999;const writing=h.gate();let consuming:Promise<boolean>;
   if(first==='periodic'){s.tick(1);await writing;consuming=s.action({kind:'card',cardId:'supply',targetId:'A01-P1'});}
   else{consuming=s.action({kind:'card',cardId:'supply',targetId:'A01-P1'});await writing;s.tick(1);assert.equal(s.match!.battle.gameMs,4999);}
   h.release();assert.equal(await consuming,true);await idle(s);if(first==='consumption'){s.tick(1);await idle(s);}
-  assert.equal(s.match!.battle.gameMs,5000);assert.equal(s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,26);assert.equal(s.profile!.activeInventory.supply,1);assert.equal(h.events.filter(e=>e==='card').length,1);
-  const saved=structuredClone(s.match!);saved.battle.status='paused';await s.load();assert.deepEqual(s.match,saved);assert.equal(s.profile!.activeInventory.supply,1);assert.equal(s.error,'');
+  assert.equal(s.match!.battle.gameMs,5000);assert.equal(s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,30);assert.ok(s.match!.battle.factions[0]!.orders!.readyAt.supply>5000);assert.equal(h.events.filter(e=>e==='card').length,1);
+  const saved=structuredClone(s.match!);saved.battle.status='paused';await s.load();assert.deepEqual(s.match,saved);assert.ok(s.match!.battle.factions[0]!.orders!.readyAt.supply>5000);assert.equal(s.error,'');
 });
 function nearEnd(s:GameSession){const b=s.match!.battle;b.hasPlayerDispatch=true;b.gameMs=239999;
   for(const f of b.factions)f.nextAiAtMs=240001;for(const c of b.camps){c.garrison=c.owner==='P'?50:0;c.credit=fraction(0);if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}return b.id;
@@ -92,12 +92,12 @@ test('temporary simulation failures still stop the failing practice instead of m
   const h=harness(),s=h.s;await s.load();await s.start('L01',true);s.temporary!.battle.gameMs=.5;s.tick(1);assert.notEqual(s.error,'');assert.equal(s.temporary!.battle.status,'paused');assert.equal(s.page,'recovery');
 });
 for(const original of ['choice','recovery','snapshot'] as const)test(`N34 G12: winning temporary practice preserves the original ${original} and every saved byte`,async()=>{
-  const h=harness(),s=h.s;await formal(s);s.profile!.activeInventory.supply=2;s.match!.battle.factions.find(f=>f.id==='P')!.inventory.supply=2;await s.pause();await s.resume();
+  const h=harness(),s=h.s;await formal(s);await s.pause();await s.resume();
   if(original==='choice'){nearEnd(s);s.tick(1);await idle(s);await s.acknowledge('choice');assert.equal(await s.start('A01'),false);assert.equal(s.page,'choice');}
   else if(original==='recovery'){const writing=h.gate(),pending=s.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4'});await writing;h.release(true);await pending;assert.notEqual(s.error,'');}
   else await s.pause('home');
   const profile=JSON.stringify(s.profile),saved=[...h.data.entries()];await s.start('L01',true);const b=s.temporary!.battle,source=b.camps.find(c=>c.id==='L01-N1')!,enemy=b.camps.find(c=>c.owner==='E')!;source.owner='P';b.awaitingFirstDispatch=false;
-  assert.ok(b.factions.every(f=>Object.values(f.inventory).every(n=>n===0)));assert.equal(await s.action({kind:'card',cardId:'supply',targetId:source.id}),false);assert.equal(s.profile!.activeInventory.supply,2);
+  assert.ok(b.factions.every(f=>!f.orders));assert.equal(await s.action({kind:'card',cardId:'supply',targetId:source.id}),false);assert.equal(JSON.stringify(s.profile),profile);
   source.garrison=4;enemy.garrison=0;for(const c of b.camps)if(c.owner)c.feintUntil=1000000;
   assert.equal(await s.action({kind:'dispatch',sourceId:source.id,targetId:enemy.id}),true);
   for(let frame=0;frame<100&&s.page==='battle';frame++){s.tick(250);await idle(s);}

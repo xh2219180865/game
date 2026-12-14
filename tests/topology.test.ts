@@ -87,7 +87,7 @@ function sessionHarness(){
 }
 for(const template of ['radial','pass','poisson'] as const)test(`${template}: preset/random preview matches committed topology; pause and reload preserve seed, roads, counts and in-flight travel`,async()=>{
   const h=sessionHarness(),s=h.make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];
-  s.selectMap(template);const fixed=s.formalMap;s.selectMap(template,'random');const first=s.formalMap;s.rerollMap();const preview=s.formalMap,spec=s.nextTopology;
+  s.profile!.conquest!.inherited=3;assert.ok(s.selectMap(template));const fixed=s.formalMap;s.selectMap(template,'random');const first=s.formalMap;s.rerollMap();const preview=s.formalMap,spec=s.nextTopology;
   assert.notDeepEqual(first.camps,preview.camps);assert.notDeepEqual(fixed.camps,preview.camps);assert.deepEqual(s.formalMap,preview);
   assert.equal(await s.startFormal(),true);const b=s.match!.battle;assert.deepEqual(b.topology,spec);assert.deepEqual(battleMap(b),preview);
   assert.equal(await s.action({kind:'dispatch',sourceId:b.camps[0]!.id,targetId:neighbors(b,b.camps[0]!.id)[0]!}),true);

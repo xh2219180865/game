@@ -63,7 +63,7 @@ export function drawManualDiagram(c:CanvasRenderingContext2D,x:number,y:number,w
     label(captured?'占领敌城，继续从后方补兵':reinforced?'援兵已到，再从前城出发':'从左侧后城增援中间的前城',w/2,14);
   }else{
     drawRoads(c,supplyRoad,p=>p===supplyRoad.camps[0]?a:z,null,1);
-    const moving=elapsed!==null,capacity=BASE_CAPACITY[1],room=Math.min(2,capacity,SUPPLY_CAP['1.8']),before=capacity-room;
+    const moving=elapsed!==null,capacity=BASE_CAPACITY[1],room=Math.min(2,capacity,SUPPLY_CAP),before=capacity-room;
     building(c,a.x,a.y,30,'barracks',1,'P');building(c,z.x,z.y,30,'archery',1,'P');
     campPennant(c,a.x,a.y+28,rearCount,'P',false,1);
     campPennant(c,z.x,z.y+28,moving?capacity:before,'P',false,1);

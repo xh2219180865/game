@@ -30,19 +30,10 @@ export function syncResultUnlocks(p:Profile,r:Settlement):void{
   const gained=[...c.unlockedTitles,...c.unlockedSkins].filter(id=>!before.includes(id));
   if(gained.length)r.newCosmetics=[...r.newCosmetics??[],...gained];
 }
-export function defaultCosmetics():Cosmetics{return {version:1,unlockedTitles:['rookie'],unlockedSkins:['iron'],title:'rookie',skin:'iron'};}
+export function defaultCosmetics():Cosmetics{return {version:1,unlockedTitles:['rookie'],unlockedSkins:['iron'],title:'rookie',skin:'iron',lifetimePassives:emptyPassives()};}
 export function knownWins(p:Profile):number{return Math.min(Number.MAX_SAFE_INTEGER,(p.weeklyRecord?.totalWins??0)+p.qualifiedArenaWins);}
-/** Additive metadata migration. Unlocks never revoke and never touch battle state. */
 export function syncCosmetics(p:Profile):boolean{
-  let changed=false;if(!p.cosmetics){p.cosmetics=defaultCosmetics();changed=true;}const c=p.cosmetics,wins=knownWins(p);
-  // Older saves can prove only this week and the most recent archived receipt.
-  if(!c.lifetimePassives){
-    const levels=emptyPassives();
-    for(const key of Object.keys(levels) as BasePassiveId[]){
-      levels[key]=Math.min(Number.MAX_SAFE_INTEGER,p.passiveLevels[key]+(p.weeklyHonors?.passiveLevels[key]??0));
-    }
-    if(Object.values(levels).some(Boolean)){c.lifetimePassives=levels;changed=true;}
-  }
+  let changed=false;const c=p.cosmetics,wins=knownWins(p);
   for(const t of TITLES)if(!c.unlockedTitles.includes(t.id)&&(p.highestRankPoints>=t.merit||wins>=t.wins)){c.unlockedTitles.push(t.id);changed=true;}
   for(const t of SKINS)if(!c.unlockedSkins.includes(t.id)&&(p.highestRankPoints>=t.merit||wins>=t.wins)){c.unlockedSkins.push(t.id);changed=true;}
   return changed;

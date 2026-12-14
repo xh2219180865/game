@@ -6,8 +6,7 @@ import {building,marchingSoldier} from './art.ts';
 import {drawCampActivity} from './camp-life.ts';
 import {createBattle} from '../core/battle.ts';
 import {asNumber, fraction} from '../core/fraction.ts';
-import {CURRENT_RULES, ENGAGEMENT_V1, AMBUSH, BARRAGE, BASE_CAPACITY, FEINT, FORTIFICATION_MAX_LAYERS, MARCH, MILESTONE, MOBILIZE, RAMPART, RECALL, SUPPLY_CAP, ambushDuration, barrageLoss, barrageSplash, campCapacity, emptyPassives, feintDuration, mobilizeCapacity, mobilizeRule, passiveGain, rampartRule, spoilsRefundMs} from '../core/config.ts';
-import {TUNED_ORDER_TEXT} from '../core/tactics.ts';
+import {CURRENT_RULES, ENGAGEMENT_V1, AMBUSH, BARRAGE, BASE_CAPACITY, FEINT, FORTIFICATION_MAX_LAYERS, MARCH, MILESTONE, MOBILIZE, RAMPART, RECALL, SUPPLY_CAP, campCapacity, emptyPassives, mobilizeCapacity, passiveGain, spoilsRefundMs} from '../core/config.ts';
 import {CARDS} from '../core/progress.ts';
 import type {Battle,CardId,PassiveCardId} from '../core/types.ts';
 
@@ -52,12 +51,12 @@ const maxBarrage=BARRAGE.maximum+BARRAGE.armies*BARRAGE.perArmy;
 
 export const STRATEGY_DETAILS:Record<CardId,{target:string;summary:string;note:string}>={
  recall:{target:'在途己军 · 原城在手 · 每队限一次',summary:`最高 ${RECALL.multiplier} 倍速回援出发城`,note:`上限 ${RECALL.speedLimit}，回城减伤 ${RECALL.reduction}% 持续 ${RECALL.guardMs/1000} 秒`},
- ambush:{target:'军令 · 道路中段',summary:`首队遇伏，折兵 ${AMBUSH.burstPercent}%`,note:`首击至多 ${AMBUSH.maximum} 兵，守道 ${AMBUSH.durationMs/1000} 秒，敌军减速 ${AMBUSH.slowPercent}%`},
+ ambush:{target:'点选道路 · 自动在中段设伏',summary:`首队遇伏，折兵 ${AMBUSH.burstPercent}%`,note:`首击至多 ${AMBUSH.maximum} 兵，守道 ${AMBUSH.durationMs/1000} 秒，敌军减速 ${AMBUSH.slowPercent}%`},
  barrage:{target:'敌营 · 相邻己城须有驻军且未受压制',summary:`无视城防，最多歼敌 ${maxBarrage} 兵`,note:`守军 −${BARRAGE.percent}%（${BARRAGE.minimum}～${BARRAGE.maximum}），近 ${BARRAGE.armies} 队各至多 −${BARRAGE.perArmy}`},
  rampart:{target:'军令 · 己城',summary:`减伤 ${RAMPART.reduction}%，不防箭雨和火攻灼烧`,note:`持续 ${RAMPART.durationMs/1000} 秒，叠加上限 ${RAMPART.maximum}%，火攻时降至 ${RAMPART.suppressed}%`},
  mobilize:{target:'军令 · 己城 · 火攻冻结征兵计时',summary:`${MOBILIZE.durationMs/1000} 秒额外征兵至多 ${MOBILIZE.budget} 兵`,note:`每秒额外征 ${MOBILIZE.perSecond} 兵，可达容量的 ${mobilizeCapacity(100)}%`},
  march:{target:'军令 · 下次出征',summary:`首段最快 ${MARCH.multiplier} 倍，移速上限 ${MARCH.speedLimit}`,note:`突击敌城 +${MARCH.chargePercent}%（至多 +${MARCH.maximum}），含战鼓 ≤${MARCH.combinedPercent}%`},
- supply:{target:'军令 · 己城',summary:`立即驰援，最多补 ${SUPPLY_CAP['1.8']} 兵`,note:'选择缺兵的己城，最多补到满营'},
+ supply:{target:'军令 · 己城',summary:`立即驰援，最多补 ${SUPPLY_CAP} 兵`,note:'选择缺兵的己城，最多补到满营'},
  feint:{target:'军令 · 敌城 · 冻结征兵计时',summary:`停产并压制城池能力 ${FEINT.durationMs/1000} 秒`,note:`守军每秒损失 ${FEINT.burnPerSecond} 兵，已有铁壁降至 ${RAMPART.suppressed}%`},
  stratagem:{target:'兵法 · 主动策略',summary:`首张冷却缩减 ${firstPercent('stratagem')}`,note:`满 ${MILESTONE.layers} 层，${PASSIVE_PERK.stratagem}`},
  bulwark:{target:'己城减伤 · 不防箭雨和火攻灼烧',summary:`首张守城减伤 ${firstPercent('bulwark')}`,note:`满 ${MILESTONE.layers} 层，${PASSIVE_PERK.bulwark}`},
@@ -67,46 +66,8 @@ export const STRATEGY_DETAILS:Record<CardId,{target:string;summary:string;note:s
  fortification:{target:`兵法 · 己方诸城 · 本周上限 ${FORTIFICATION_MAX_LAYERS} 层`,summary:`扩军屯兵，首张容量 ${firstPercent('fortification')}`,note:`满 ${MILESTONE.layers} 层，${PASSIVE_PERK.fortification}`},
 };
 
-/** Imported challenges can use the original formal rules, including the effects before tuning. */
-export function strategyDetail(id:CardId,rules:Pick<Battle,'ruleRevision'|'tuningVersion'|'strategyVersion'>){
-  const detail={...STRATEGY_DETAILS[id],description:CARDS[id].description};
-  if(rules.strategyVersion===1)return detail;
-  if(id==='recall')detail.target='军令 · 在途己军';
-  if(id==='mobilize')detail.target='军令 · 己城';
-  if(id==='feint')detail.target='军令 · 敌城';
-  if(id==='spoils'){
-    if(!rules.tuningVersion)return {...detail,target:'兵法 · 以战养战',summary:'本局不生效',note:'旧战役令不启用此兵法',description:'以战养战仅对支持该兵法的正式局生效。'};
-    return {...detail,target:'兵法 · 弓兵部队',note:`满 ${MILESTONE.layers} 层，${PASSIVE_PERK.spoils}`,
-      description:`提升弓兵齐射伤害，不影响万箭齐发。满 ${MILESTONE.layers} 层后，夺敌城时先结算通用奖励，剩余冷却最短的一张策略再减至多 ${MILESTONE.shortestOrderMs/1000} 秒。并列时优先靠前的槽位。`};
-  }
-  if(rules.tuningVersion){
-    if(id==='recall')return {...detail,note:`移速上限 ${RECALL.speedLimit}，出发城须在手，每队限一次`,description:TUNED_ORDER_TEXT.recall};
-    if(id==='mobilize'||id==='feint')return {...detail,description:TUNED_ORDER_TEXT[id]+'停产期间征兵暂停，倒计时继续。'};
-    return detail;
-  }
-  const wall=rampartRule(rules);
-  switch(id){
-    case 'recall':return {...detail,summary:'原路回援出发城',note:'出发城须在手，每队限一次',
-      description:'己军按原速返回出发城，仍受伏兵影响。折返会取消待发齐射和续派。'};
-    case 'ambush':return {...detail,summary:`道路中段设伏 ${ambushDuration(rules)/1000} 秒`,note:`经过的敌军减速 ${AMBUSH.slowPercent}%`,
-      description:'仅在道路中段减速，己军不受影响。重复设伏延长时间，不叠加减速。'};
-    case 'barrage':{
-      const loss=barrageLoss(rules,Number.MAX_SAFE_INTEGER),splash=barrageSplash(rules);
-      return {...detail,summary:`无视城防，守军至多损失 ${loss} 兵`,note:`附近 ${BARRAGE.armies} 队敌军各至多损失 ${splash} 兵`,
-        description:`相邻己城须有驻军且未受压制。还可击中半径 ${BARRAGE.radius} 内最近的 ${BARRAGE.armies} 队敌军。`};
-    }
-    case 'rampart':return {...detail,summary:`铁壁护城，驻军减伤 ${wall.reduction}%`,note:`持续 ${wall.durationMs/1000} 秒，叠加上限 ${wall.maximum}%`,
-      description:`受到火攻时，铁壁减伤降至 ${wall.suppressed}%。无法抵挡万箭齐发。`};
-    case 'mobilize':{
-      const rule=mobilizeRule(rules);
-      return {...detail,summary:`擂鼓聚兵，${rule.durationMs/1000} 秒最多增加 ${rule.budget} 兵`,note:`每秒额外征 ${rule.perSecond} 兵，可达容量的 ${mobilizeCapacity(100)}%`,
-        description:'停产时无法开始征兵。征兵期间若停产，暂停征兵，倒计时继续。'};
-    }
-    case 'march':return {...detail,note:'从己城拖兵出征，下一队加速',description:'急行只加快首段行军，不追加突击伤害。'};
-    case 'feint':return {...detail,summary:`火攻敌城，停产 ${feintDuration(rules)/1000} 秒`,note:`压制城防，铁壁减伤降至 ${wall.suppressed}%`,
-      description:'敌城停产期间无法施放铁壁。火攻本身不会烧伤守军。'};
-    default:return detail;
-  }
+export function strategyDetail(id:CardId){
+  return {...STRATEGY_DETAILS[id],description:CARDS[id].description};
 }
 
 /** Shared painted cards and read-only effect scenes. No DOM, storage or live battle mutations. */
@@ -180,7 +141,7 @@ function scene(id:CardId,x:number,y:number,scale:number){
   if(id==='feint'){drawCampActivity(c,{x:pos.x+17,y:pos.y+6},camp,1650,1.4,false,false);text('敌方营地',170,333,12,gold);}
   else{drawCampActivity(c,pos,camp,1650,1.8,true,false);troops(146,480,3,1.05);text('己方营地',170,333,12,gold);}
  }else if(id==='supply'){
-  const room=Math.min(2,SUPPLY_CAP['1.8'],BASE_CAPACITY[1]);
+  const room=Math.min(2,SUPPLY_CAP,BASE_CAPACITY[1]);
   building(c,203,409,58,'barracks',1,'P');troops(88,468,room,1.5);line(126,468,173,445,'#D5B476');
   text(`${BASE_CAPACITY[1]-room} / ${BASE_CAPACITY[1]}`,203,331,16,cream);text(`+${room}`,156,469,22,'#E5C383');
  }else if(id==='march'||id==='logistics'){

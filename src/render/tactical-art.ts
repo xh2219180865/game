@@ -16,7 +16,7 @@ function roadInset(origin:Point,ux:number,uy:number,padding:number,arrow?:Rect):
   return Math.max(padding,dx*ux+dy*uy+radius+3);
 }
 
-/** Ground roads stop at the city footprint; their endpoints never cover counters. */
+/** Interior span for road targeting, independent of the painted surface. */
 export function roadSegment(from:Point,to:Point,padding:number,fromArrow?:Rect,toArrow?:Rect):{from:Point;to:Point}|null {
   const length=Math.hypot(to.x-from.x,to.y-from.y);
   if(!Number.isFinite(length)||length<=padding*2)return null;
@@ -42,27 +42,22 @@ function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:n
   ctx.closePath();ctx.fill();
 }
 
-export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1,badges?:ReadonlyMap<string,{arrow?:Rect}>):void {
-  if(b.ruleRevision==='1.5'||!Number.isFinite(scale)||scale<=0)return;
+export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
+  if(!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
-  const palette=snow?['#373C3B65','#67655EC4','#C5BDABD4','#48454087']:sand?['#51301670','#80532BC7','#E5BE83D9','#805C3490']:['#35221170','#714A29C9','#D5B079D9','#724D2F91'];
+  const palette=snow?['#373C3B38','#756F6366','#ACA69395','#48454040']:sand?['#51301638','#795E4166','#BEA47D91','#70543842']:['#35221138','#624F3D66','#AC957696','#60493242'];
   ctx.save();ctx.setLineDash([]);ctx.lineCap='round';ctx.lineJoin='round';
   for(const [index,[a,z]] of battleMap(b).roads.entries()){
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
-    const segment=roadSegment(point(source),point(target),Math.max(16,28*scale),badges?.get(a)?.arrow,badges?.get(z)?.arrow);if(!segment)continue;
+    // Paint all the way beneath both bases, even on the shortest links.
+    const from=point(source),to=point(target),dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
+    if(!Number.isFinite(length)||length<1)continue;
     const active=a===selectedId||z===selectedId,seed=index*1.71+b.mapId.charCodeAt(0);
-    const {from,to}=segment,dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy),ux=dx/length,uy=dy/length;
-    // Feathered verge, packed earth and a worn centre, with a brighter surface on legal exits.
-    ctx.save();ctx.translate(1.1*scale,1.5*scale);
-    roadRibbon(ctx,from,to,8*scale,seed,palette[0]!);
-    ctx.restore();
-    roadRibbon(ctx,from,to,6.9*scale,seed,palette[1]!);
-    roadRibbon(ctx,from,to,5.3*scale,seed,active?'#FFDB91EF':palette[2]!);
-    // Catch the sun on the uphill shoulder, regardless of the road's stored direction.
-    const edge=(ux*1.5-uy*1.1>0?-1:1)*4.85*scale;
-    ctx.strokeStyle=snow?'#FFFAEAB5':'#FFE1A396';ctx.lineWidth=1.05*scale;ctx.beginPath();
-    ctx.moveTo(from.x-uy*edge,from.y+ux*edge);ctx.lineTo(to.x-uy*edge,to.y+ux*edge);ctx.stroke();
+    const ux=dx/length,uy=dy/length;
+    roadRibbon(ctx,from,to,6.7*scale,seed,palette[0]!);
+    roadRibbon(ctx,from,to,5.6*scale,seed,palette[1]!);
+    roadRibbon(ctx,from,to,4.7*scale,seed,active?'#F4CB88CF':palette[2]!);
     ctx.strokeStyle=palette[3]!;ctx.lineWidth=1.1*scale;ctx.beginPath();
     const marks=Math.max(2,Math.min(16,Math.floor(length/(12*scale))));
     for(let i=0;i<marks;i++)for(const side of [-1,1]){
@@ -74,7 +69,7 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
     }
     ctx.stroke();
     // Sparse worn patches break the centre's flat fill; all marks stay within the road shoulder.
-    ctx.fillStyle=snow?'#F4F2DE88':'#FFE1A96B';ctx.beginPath();
+    ctx.fillStyle=snow?'#F4F2DE36':'#FFE1A92D';ctx.beginPath();
     for(let i=0;i<Math.min(4,marks);i++){
       const t=(i+.65)/(Math.min(4,marks)+.4),step=length*t,offset=Math.sin(seed+i*2.3)*2*scale;
       const x=from.x+ux*step-uy*offset,y=from.y+uy*step+ux*offset,run=Math.min(6*scale,length-step);
@@ -87,7 +82,6 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
       const mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
       const vx=(end.x-start.x)/length,vy=(end.y-start.y)/length;
       arrow(ctx,{x:mid.x-vx*6,y:mid.y-vy*6},{x:mid.x+vx*6,y:mid.y+vy*6},'#604021',2.4);
-      ctx.fillStyle='#604021';ctx.beginPath();ctx.arc(end.x,end.y,2.5,0,Math.PI*2);ctx.fill();
     }
   }
   ctx.restore();

@@ -46,21 +46,21 @@ for(const [width,height]of SIZES){
 
   for(const id of ['L01','L02','L03','L04'] as const)test(`lesson scene ${width}×${height}: one tap starts the chosen unlocked ${id}`,async()=>{
     const h=await harness(width,height,completedProfile());h.openLessons();const original=h.s.profile!;
-    const rewards=JSON.stringify({points:original.rankPoints,cards:original.activeInventory,passives:original.passiveLevels,choice:original.choice,wins:original.qualifiedArenaWins});
+    const rewards=JSON.stringify({points:original.rankPoints,cards:original.unlockedActiveManeuvers,passives:original.passiveLevels,choice:original.choice,wins:original.qualifiedArenaWins});
     h.tap(h.seek(`lesson-${id}`));await idle(h.s);h.draw();assert.equal(h.s.page,'battle');assert.equal(h.s.match!.battle.mapId,id);assert.equal(h.s.temporary,null);assert.equal(h.s.profile!.nextMatchSequence,2);
-    const p=h.s.profile!;assert.equal(JSON.stringify({points:p.rankPoints,cards:p.activeInventory,passives:p.passiveLevels,choice:p.choice,wins:p.qualifiedArenaWins}),rewards);
+    const p=h.s.profile!;assert.equal(JSON.stringify({points:p.rankPoints,cards:p.unlockedActiveManeuvers,passives:p.passiveLevels,choice:p.choice,wins:p.qualifiedArenaWins}),rewards);
   });
 }
 
 test('lesson scene: naturally winning an already completed lesson does not grant cards, merit or new qualifications',async()=>{
   const h=await harness(375,812,completedProfile());h.openLessons();h.tap(h.seek('lesson-L01'));await idle(h.s);
-  const p=h.s.profile!,before=JSON.stringify({rank:p.rankPoints,highest:p.highestRankPoints,cards:p.activeInventory,passives:p.passiveLevels,choice:p.choice,unlocks:p.unlockedCardIds,lessons:p.tutorialFirstWins,wins:p.qualifiedArenaWins});
+  const p=h.s.profile!,before=JSON.stringify({rank:p.rankPoints,highest:p.highestRankPoints,cards:p.unlockedActiveManeuvers,passives:p.passiveLevels,choice:p.choice,unlocks:p.unlockedCardIds,lessons:p.tutorialFirstWins,wins:p.qualifiedArenaWins});
   // Controlled memory setup places a legal final attack within one march; settlement still uses the real session.
   const b=h.s.match!.battle;Object.assign(b.camps.find(c=>c.id==='L01-N1')!,{owner:'P',tier:3,garrison:100});b.camps.find(c=>c.id==='L01-E1')!.garrison=0;
   assert.equal(await h.s.action({kind:'dispatch',sourceId:'L01-N1',targetId:'L01-E1'}),true);
   for(let i=0;i<60&&h.s.page==='battle';i++){h.s.tick(250);await idle(h.s);}
   assert.equal(h.s.page,'result');assert.equal(h.s.profile!.latestResult!.result!.independentWinner,'P');
-  const after=h.s.profile!;assert.equal(JSON.stringify({rank:after.rankPoints,highest:after.highestRankPoints,cards:after.activeInventory,passives:after.passiveLevels,choice:after.choice,unlocks:after.unlockedCardIds,lessons:after.tutorialFirstWins,wins:after.qualifiedArenaWins}),before);
+  const after=h.s.profile!;assert.equal(JSON.stringify({rank:after.rankPoints,highest:after.highestRankPoints,cards:after.unlockedActiveManeuvers,passives:after.passiveLevels,choice:after.choice,unlocks:after.unlockedCardIds,lessons:after.tutorialFirstWins,wins:after.qualifiedArenaWins}),before);
 });
 
 for(const origin of ['formal','pending-choice'] as const)test(`lesson scene: starting from ${origin} creates only temporary practice and preserves all original bytes`,async()=>{
@@ -117,13 +117,13 @@ test('L04: prerequisites apply to practice too, while L01 alone still opens form
   assert.equal(await s.start('L04'),false);assert.equal(await s.start('L04',true),false);
   s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];
   assert.equal(await s.start('L04'),false);
-  s.profile!.unlockedCardIds=['mobilize','supply','farming','logistics','fortification'];
+  s.profile!.unlockedCardIds=['farming','logistics','fortification'];
   assert.equal(await s.startFormal(),true);assert.equal(s.match!.modeId,'arena-four');
 });
-test('L04: a migrated completion, temporary session or capped balance cannot grant extra merit',async()=>{
-  for(const mode of ['migrated','temporary','cap'] as const){
+test('L04: a completed completion, temporary session or capped balance cannot grant extra merit',async()=>{
+  for(const mode of ['completed','temporary','cap'] as const){
     const p=completedProfile();
-    if(mode==='migrated')p.tutorialLessons=['L01','L02','L03','L04'];
+    if(mode==='completed')p.tutorialFirstWins=p.tutorialLessons=['L01','L02','L03','L04'];
     if(mode==='cap')p.rankPoints=p.highestRankPoints=Number.MAX_SAFE_INTEGER-1;
     const {s,snapshot}=await harness(390,844,p),before=snapshot();
     assert.ok(await s.start('L04',mode==='temporary'));

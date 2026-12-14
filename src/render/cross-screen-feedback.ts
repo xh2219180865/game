@@ -1,3 +1,4 @@
+import type { FieldProjection } from './field-projection.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
 import { BARRAGE } from '../core/config.ts';
 import { BARRAGE_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
@@ -53,11 +54,12 @@ export class CrossScreenFeedback {
   shake(clock:number,reduced:boolean):number{
     const age=clock-this.heatAt;return reduced||age<0||age>=250?0:1.4*(1-age/250)*Math.sin(age*.11);
   }
-  drawProjectiles(c:CanvasRenderingContext2D,b:Battle,ox:number,oy:number,k:number,w:number,top:number,bottom:number,reduced:boolean):void{
+  drawProjectiles(c:CanvasRenderingContext2D,b:Battle,ox:number,oy:number,k:number,w:number,top:number,bottom:number,reduced:boolean,project?:FieldProjection):void{
     c.save();c.beginPath();c.rect(0,top,w,Math.max(0,bottom-top));c.clip();c.lineCap='round';
     for(const p of this.shots){
       if(!p.life)continue;const age=b.gameMs-p.at;if(age<0)continue;if(age>=p.life){p.life=0;continue;}
-      const quiet=reduced||p.quiet,tx=ox+p.tx*k,ty=oy+p.ty*k;
+      const target=project?.(p.tx,p.ty);
+      const quiet=reduced||p.quiet,tx=target?.x??ox+p.tx*k,ty=target?.y??oy+p.ty*k;
       if(quiet&&p.kind==='arrow'&&p.seed>=4)continue;
       c.save();
       if(quiet){
@@ -66,7 +68,8 @@ export class CrossScreenFeedback {
       }else{
         const delay=p.kind==='arrow'?p.seed%5*17:0,flight=p.kind==='arrow'?BARRAGE_FLIGHT_MS:250,t=(age-delay)/flight;
         if(t>=0&&t<1){
-          const sx=ox+p.x*k,sy=p.bottom?bottom:oy+p.y*k,arc=p.kind==='jar'?95:28+(p.seed*19)%42;
+          const source=project?.(p.x,p.y);
+          const sx=source?.x??ox+p.x*k,sy=p.bottom?bottom:source?.y??oy+p.y*k,arc=p.kind==='jar'?95:28+(p.seed*19)%42;
           const x=sx+(tx-sx)*t,y=sy+(ty-sy)*t-4*arc*t*(1-t),dx=tx-sx,dy=ty-sy-4*arc*(1-2*t),length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
           c.globalAlpha*=.64;c.strokeStyle=p.kind==='arrow'?'#C64810':'#F7A450';c.lineWidth=3;
           c.beginPath();c.moveTo(x-ux*22,y-uy*22);c.lineTo(x,y);c.stroke();

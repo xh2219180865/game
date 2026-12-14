@@ -56,7 +56,7 @@ test('upgrade illustrations pair each required garrison with its real post-upgra
   assert.equal(h.labels.filter(l=>l.text==='↑').length,2,'when art is unavailable only the two eligible examples show the arrow');
   assert.ok(h.labels.some(l=>l.text.includes('军徽顶部亮起 1～3 格表示等级')));
   assert.ok(h.labels.some(l=>l.text.includes('三格全亮即满级')));
-  const cells=(h.calls as unknown[][]).filter(c=>c[0]==='fillRect'&&c[3]===4&&c[4]===4&&c[2]===-22);
+  const cells=(h.calls as unknown[][]).filter(c=>c[0]==='fillRect'&&c[3]===6&&c[4]===5&&c[2]===-23);
   assert.equal(cells.length,12,'all four examples use the three slots from battle');
   const expected:string[]=[];
   for(const tier of [1,2] as const){

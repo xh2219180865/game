@@ -1,5 +1,6 @@
+import {recordConquest,restoreConquest,type Conquest} from './conquest.ts';
 import {betterScore,grantBasePassive,makeWeeklyHonors,recordWeekBest,type WeeklyHonors,type WeekBest} from './weekly-honors.ts';
-import { CURRENT_RULES, FORTIFICATION_MAX_LAYERS, belowRewardCap, emptyInventory, emptyPassives, fortifiedUpgrade, MANEUVER_UNLOCKS, MILESTONE, ENGAGEMENT_V1, RANKED_PASSIVES, RANK_MERIT, isRankedPassive, spoilsRefundMs } from './config.ts';
+import { CURRENT_RULES, FORTIFICATION_MAX_LAYERS, belowRewardCap, emptyPassives, fortifiedUpgrade, MANEUVER_UNLOCKS, MILESTONE, ENGAGEMENT_V1, RANKED_PASSIVES, RANK_MERIT, isRankedPassive, spoilsRefundMs } from './config.ts';
 import { ALL_ACTIVE_IDS, SELECTABLE_ACTIVE_IDS, TACTICS } from './tactics.ts';
 import {campaignFromBattle,encodeCampaign,scoreOf} from './campaign.ts';
 import {DAILY_FIRST_WIN_MERIT} from './daily.ts';
@@ -7,13 +8,11 @@ import {selectHighlight,type BattleReview,type BattleHighlight,type HighlightId}
 export {HIGHLIGHTS,type HighlightId} from './battle-review.ts';
 import {participationMinimumMs,type MatchDuration} from './pace.ts';
 import {defaultCosmetics,knownWins,syncCosmetics,syncResultUnlocks,type Cosmetics,type TitleId,type SkinId} from './cosmetics.ts';
-import type { ActiveCardId, ActiveInventory, Battle, BattleResult, CardId, MapId, BasePassiveId, PassiveCardId, PassiveLevels } from './types.ts';
+import type { ActiveCardId, Battle, BattleResult, CardId, MapId, BasePassiveId, PassiveCardId, PassiveLevels } from './types.ts';
 
-export const ACTIVE_IDS: ActiveCardId[] = ['mobilize','march','supply','feint'];
-// The original lesson pool and its three banner counters retain their save format.
 export const PASSIVE_IDS: BasePassiveId[] = ['farming','logistics','fortification'];
 export const ALL_PASSIVE_IDS: PassiveCardId[] = [...PASSIVE_IDS,...RANKED_PASSIVES];
-export const CARD_IDS: CardId[] = [...ACTIVE_IDS,...PASSIVE_IDS];
+export const CARD_IDS: CardId[] = [...PASSIVE_IDS];
 const tierTwo=fortifiedUpgrade(CURRENT_RULES,1),tierThree=fortifiedUpgrade(CURRENT_RULES,2);
 export const CARDS: Record<CardId,{ name:string; short:string; kind:'active'|'passive'; lesson:MapId; description:string }> = {
   recall:{name:'鸣金收兵',short:'收兵',kind:'active',lesson:'L01',description:TACTICS.recall.description},
@@ -31,8 +30,8 @@ export const CARDS: Record<CardId,{ name:string; short:string; kind:'active'|'pa
   bulwark:{name:'固若金汤',short:'金汤',kind:'passive',lesson:'L01',description:`己城驻军减伤，可与其他防护叠加。无法抵挡箭雨和火攻灼烧。满 ${MILESTONE.layers} 层后，失守时反震攻方残兵。最多再损失 ${MILESTONE.backlash} 兵，保留最后一兵。`},
   spoils:{name:'以战养战',short:'养战',kind:'passive',lesson:'L01',description:`夺取敌城后，先结算通用夺城奖励。剩余冷却最短的一张策略再减时。已就绪的跳过，并列时优先靠前的槽位。首层减 ${spoilsRefundMs(1)/1000} 秒，第二层减 ${spoilsRefundMs(2)/1000} 秒，满 ${MILESTONE.layers} 层减 ${MILESTONE.shortestOrderMs/1000} 秒，最低减至零。每层还提升弓兵齐射伤害，不影响万箭齐发。`},
 };
-export function unlockedCards(lessons:MapId[],legacy=false):CardId[]{
-  return CARD_IDS.filter(id=>lessons.includes(legacy&&id==='logistics'?'L03':legacy&&id==='fortification'?'L02':CARDS[id].lesson));
+export function unlockedCards(lessons:MapId[]):CardId[]{
+  return CARD_IDS.filter(id=>lessons.includes(CARDS[id].lesson));
 }
 /** Permanent unlocks use the career high and archived plus current formal wins. */
 export function syncManeuverUnlocks(p:Profile,result?:Settlement):boolean{
@@ -74,18 +73,18 @@ export function passiveLevel(p:Profile,id:PassiveCardId):number{
   return isRankedPassive(id)?p.extraPassiveLevels[id]??0:p.passiveLevels[id];
 }
 export interface Choice {
-  choiceId:string; matchId:string; kind:'mixed'; grantQuantity:1; candidateIds:CardId[]; unlockSnapshot:CardId[]; poolVersion:'first-seven-v1';
+  choiceId:string; matchId:string; kind:'passive'; grantQuantity:1; candidateIds:PassiveCardId[]; unlockSnapshot:PassiveCardId[];
   refreshed?:true;
-  weekId:string; state:'pending'|'claimed'|'abandoned'|'expired'; selected:CardId|null;
+  weekId:string; state:'pending'|'claimed'|'abandoned'|'expired'; selected:PassiveCardId|null;
 }
 export interface Match {
   firstRandom?:true;
   review?:BattleReview;
   challengeCode?:string;
   battle:Battle; modeId:'arena-four'|'tutorial'; realStartedAt:number; startWeekId:string; rankedCommitment:boolean;
-  meritPolicy?:'growth-v1'|'tiered-v1'|'tiered-v2';
 }
 export interface Settlement {
+  openedStage?:'pass'|'poisson';
   firstDrill?:true;
   daily?:{date:string;merit:number};
   durationMs?:MatchDuration;
@@ -94,15 +93,14 @@ export interface Settlement {
   newManeuvers?:ActiveCardId[];
   newCosmetics?:(TitleId|SkinId)[];
   bonusMerit?:number;
-  review?:BattleReview;
+  review?:BattleReview & {strategyStats:NonNullable<Battle['strategyStats']>};
   campaignCode?:string;
   challengeCode?:string;
   matchId:string; mapId:MapId; modeId:Match['modeId']; settledAt:number; settlementWeek:string; settlementKind:'natural'|'forfeit'|'technical_void';
   result:BattleResult|null; qualified:boolean; rankDeltaRequested:number; rankDeltaApplied:number; rankPointsBefore:number; rankPointsAfter:number;
   highestRankPointsAfter:number; winsBefore:number; winsAfter:number; formalCompletedBefore:number; formalCompletedAfter:number;
-  fixedChoices:CardId[]; resultAcknowledged:boolean;
-  playerDispatched?:boolean;
-  meritPolicy?:'growth-v1'|'tiered-v1'|'tiered-v2';
+  fixedChoices:PassiveCardId[]; resultAcknowledged:boolean;
+  playerDispatched:boolean;
 }
 export interface WeeklyRecord {
   archivedWeeks:number; totalWins:number; bestWins:number; lastWeekId:string; lastWeekWins:number;
@@ -112,54 +110,42 @@ export const DRILL_MERIT=15;
 export type TutorialLessonId=typeof TUTORIAL_LESSONS[number];
 export interface ManeuverMastery {uses:number;qualifiedTriggers:number;masteryMark:boolean}
 export interface ProgressFields {
+  conquest?:Conquest;
   unlockedActiveManeuvers:ActiveCardId[];
   maneuverMastery:Record<ActiveCardId,ManeuverMastery>;
   unlockedPassives:string[];
   /** Rank-gated layers and reserved IDs, separate from the original banner counters. */
   extraPassiveLevels:Record<string,number>;
-  highlightCounts:Record<Exclude<HighlightId,'reversal'|'tiebreak'>,number> & Partial<Record<'reversal'|'tiebreak',number>>;
+  highlightCounts:Record<HighlightId,number>;
   medals:HighlightId[];
   dailyChallenge:{date:string;best:WeekBest}|null;
   weeklyStarterBonusClaimed:boolean;
-  /** Early saves could already record L04 here without a corresponding first-win ID. */
   tutorialLessons:TutorialLessonId[];
 }
 interface BaseProfile {
   firstRandomUsedOn?:string;
-  cosmetics?:Cosmetics;
+  cosmetics:Cosmetics;
   generation:string; nextMatchSequence:number; rankPoints:number; highestRankPoints:number; tutorialFirstWins:MapId[]; unlockedCardIds:CardId[];
-  firstDragCompleted:boolean; formalCompleted:number; weekId:string; activeInventory:ActiveInventory; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
+  firstDragCompleted:boolean; formalCompleted:number; weekId:string; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
   maxObservedWeek:string; maxObservedTime:number; activeMatch:Match|null; latestResult:Settlement|null; choice:Choice|null;
   settings:{sound:boolean;vibration:boolean;reducedMotion:boolean};
   strategyLoadout?:ActiveCardId[];
-  tacticLoadout?: [ActiveCardId,ActiveCardId];
   weeklyRecord?:WeeklyRecord;
   weekBest?:WeekBest;
   weeklyHonors?:WeeklyHonors;
   leaderboard:{optedIn:boolean;pendingWins:number|null;syncStatus:'off'|'pending'|'synced'|'error';lastSuccessAt:number|null};
 }
-export type StoredProfile=BaseProfile&Partial<ProgressFields>&{maxMerit?:number};
 export interface Profile extends BaseProfile,ProgressFields {}
 
 function initialProgress(active:ActiveCardId[],lessons:MapId[]):ProgressFields {
   return {
-    unlockedActiveManeuvers:[...active],
+    conquest:{inherited:1,best:{}},unlockedActiveManeuvers:[...active],
     maneuverMastery:Object.fromEntries(SELECTABLE_ACTIVE_IDS.map(id=>[id,{uses:0,qualifiedTriggers:0,masteryMark:false}])) as ProgressFields['maneuverMastery'],
     unlockedPassives:PASSIVE_IDS.filter(id=>lessons.includes(CARDS[id].lesson)),extraPassiveLevels:{},
-    highlightCounts:{diversion:0,sharpshooter:0,ironWall:0,sweep:0},medals:[],
+    highlightCounts:{diversion:0,sharpshooter:0,ironWall:0,sweep:0,reversal:0,tiebreak:0},medals:[],
     dailyChallenge:null,weeklyStarterBonusClaimed:false,
     tutorialLessons:TUTORIAL_LESSONS.filter(id=>lessons.includes(id)),
   };
-}
-
-/** Called only after validating the original slot. Explicit unlocks survive subsequent loads. */
-export function migrateProgress(p:StoredProfile):Profile {
-  if(p.unlockedActiveManeuvers!==undefined&&p.maneuverMastery!==undefined&&p.unlockedPassives!==undefined&&
-    p.extraPassiveLevels!==undefined&&p.highlightCounts!==undefined&&p.medals!==undefined&&p.dailyChallenge!==undefined&&
-    p.weeklyStarterBonusClaimed!==undefined&&p.tutorialLessons!==undefined)return p as Profile;
-  // Before the unlock list existed every player could equip all eight, even at zero merit.
-  const defaults=initialProgress(SELECTABLE_ACTIVE_IDS,p.tutorialFirstWins);
-  return {...defaults,...p};
 }
 
 function beijingTime(now:number):Date {
@@ -175,7 +161,7 @@ export function nextWeekAt(weekId:string):number { return Date.parse(`${weekId}T
 export function freshProfile(now:number,generation:string):Profile {
   const weekId=weekIdAt(now);
   return {...initialProgress(ALL_ACTIVE_IDS,[]),generation,nextMatchSequence:1,rankPoints:0,highestRankPoints:0,tutorialFirstWins:[],unlockedCardIds:[],firstDragCompleted:false,formalCompleted:0,
-    weekId,activeInventory:emptyInventory(),passiveLevels:emptyPassives(),qualifiedArenaWins:0,maxObservedWeek:weekId,maxObservedTime:now,
+    weekId,passiveLevels:emptyPassives(),qualifiedArenaWins:0,maxObservedWeek:weekId,maxObservedTime:now,
     activeMatch:null,latestResult:null,choice:null,cosmetics:defaultCosmetics(),settings:{sound:true,vibration:false,reducedMotion:false},
     leaderboard:{optedIn:false,pendingWins:null,syncStatus:'off',lastSuccessAt:null}};
 }
@@ -190,11 +176,10 @@ export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {
   p.weeklyRecord={archivedWeeks:increment(previous?.archivedWeeks??0),totalWins:increment(previous?.totalWins??0,p.qualifiedArenaWins),
     bestWins:Math.max(previous?.bestWins??0,p.qualifiedArenaWins),lastWeekId:p.weekId,lastWeekWins:p.qualifiedArenaWins};
   p.weeklyHonors=honors;p.rankPoints=honors.meritAfter;p.highestRankPoints=Math.max(p.highestRankPoints,p.rankPoints);delete p.weekBest;
-  p.weekId=week;p.activeInventory=emptyInventory();p.passiveLevels=emptyPassives();p.qualifiedArenaWins=0;
+  p.weekId=week;p.passiveLevels=emptyPassives();p.qualifiedArenaWins=0;
   for(const id of Object.keys(p.extraPassiveLevels))p.extraPassiveLevels[id]=0;
   p.weeklyStarterBonusClaimed=false;
   if(p.choice?.state==='pending')p.choice.state='expired';
-  if(p.activeMatch)for(const f of p.activeMatch.battle.factions)f.inventory=emptyInventory();
   p.leaderboard.pendingWins=p.leaderboard.optedIn?0:null;p.leaderboard.syncStatus=p.leaderboard.optedIn?'pending':'off';
   syncRankUnlocks(p);syncCosmetics(p);
   syncManeuverUnlocks(p);
@@ -205,7 +190,7 @@ export function lessonOpen(p:Profile,id:MapId):boolean {
   return index===0||index>0&&p.tutorialFirstWins.includes(TUTORIAL_LESSONS[index-1]!);
 }
 export function lessonWon(p:Profile,id:MapId):boolean{
-  return p.tutorialFirstWins.includes(id)||id==='L04'&&p.tutorialLessons.includes(id);
+  return p.tutorialFirstWins.includes(id);
 }
 function increment(n:number,amount=1):number {
   if(!Number.isSafeInteger(n+amount))throw new RangeError('记录数值超出安全范围，请恢复存档');
@@ -221,17 +206,11 @@ function sample<T>(source:T[],count:number,random:()=>number):T[] {
   while(out.length<count&&pool.length)out.push(pool.splice(randomIndex(pool.length,random),1)[0]!);
   return out;
 }
-export function mixedCandidates(unlocked:CardId[],random:()=>number):CardId[] {
-  const pool=CARD_IDS.filter(id=>unlocked.includes(id));
-  if(!pool.length)throw new Error('已解锁卡池为空，请恢复进度');
-  const picked=[...sample(pool.filter(id=>CARDS[id].kind==='active'),2,random),...sample(pool.filter(id=>CARDS[id].kind==='passive'),1,random)];
-  return [...picked,...sample(pool.filter(id=>!picked.includes(id)),3-picked.length,random)];
-}
 function passiveCandidates(ids:CardId[],levels:PassiveLevels):PassiveCardId[]{
   return ALL_PASSIVE_IDS.filter(id=>ids.includes(id)&&belowRewardCap(id,levels));
 }
 export function canRefreshChoice(c:Choice|null,levels:PassiveLevels):c is Choice{
-  if(!c||c.state!=='pending'||c.refreshed||![2,3].includes(c.candidateIds.length)||c.candidateIds.some(id=>CARDS[id].kind!=='passive'))return false;
+  if(!c||c.state!=='pending'||c.refreshed||![2,3].includes(c.candidateIds.length)||!c.candidateIds.every(id=>ALL_PASSIVE_IDS.includes(id)))return false;
   // A saved offer can contain a card that has since reached its cap.
   const pool=passiveCandidates(c.unlockSnapshot,levels);
   return pool.length>=c.candidateIds.length&&pool.some(id=>!c.candidateIds.includes(id));
@@ -258,16 +237,16 @@ export function dailyFirstWinAward(pointsBefore:number,base:number):number{
 }
 export const TIERED_MERIT = { champion:30, tied:20, second:15, third:5, minimumMs:participationMinimumMs() } as const;
 /** Participation rewards use simulation time; background and paused time never qualify. */
-export function tieredMerit(result:BattleResult|null,champion:boolean,participated:boolean,policy:Match['meritPolicy']='tiered-v1',durationMs?:MatchDuration):number {
+export function tieredMerit(result:BattleResult|null,champion:boolean,participated:boolean,durationMs?:MatchDuration):number {
   if(!result||!participated||!Number.isSafeInteger(result.atMs)||result.atMs<0)return 0;
   if(champion)return TIERED_MERIT.champion;
   if(result.atMs<participationMinimumMs(durationMs))return 0;
-  if(policy==='tiered-v2'&&result.playerRank===1&&result.independentWinner===null)return TIERED_MERIT.tied;
+  if(result.playerRank===1&&result.independentWinner===null)return TIERED_MERIT.tied;
   // Placement merit is independent of choice grants; future runner-up pity belongs there.
   return result.playerRank===2?TIERED_MERIT.second:result.playerRank===3?TIERED_MERIT.third:0;
 }
 
-export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement['settlementKind'],random:()=>number,lateReversal=false):Settlement {
+export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement['settlementKind'],random:()=>number):Settlement {
   if(p.latestResult?.matchId===matchId)return p.latestResult;
   const match=p.activeMatch;
   if(!match||match.battle.id!==matchId)throw new Error('对局已变化');
@@ -276,21 +255,17 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
   if(b.result)kind='natural';
   if(kind==='natural'&&!b.result)throw new Error('对局尚未结束');
   syncCosmetics(p);
-  if(b.tuningVersion===1)syncUnlocks(p);
-  else syncManeuverUnlocks(p);
+  syncUnlocks(p);
   const formal=match.modeId==='arena-four'&&match.rankedCommitment;
   const qualified=formal&&kind==='natural'&&b.result?.independentWinner==='P'&&b.hasPlayerDispatch;
-  const rank=b.result?.playerRank??0;
   const lessonVictory=match.modeId==='tutorial'&&kind==='natural'&&b.result?.independentWinner==='P';
   const firstDrill=lessonVictory&&b.mapId==='L04'&&lessonOpen(p,b.mapId)&&!lessonWon(p,b.mapId);
   const delta=firstDrill?Math.min(DRILL_MERIT,Number.MAX_SAFE_INTEGER-p.rankPoints):
-    !formal||kind==='technical_void'?0:
-    (match.meritPolicy==='tiered-v1'||match.meritPolicy==='tiered-v2')?tieredMerit(b.result,qualified,kind==='natural'&&b.hasPlayerDispatch,match.meritPolicy,b.pace?.durationMs):
-    match.meritPolicy==='growth-v1'?(qualified?30:0):kind==='forfeit'?-10:qualified?30:rank===2?-5:rank===3?-8:rank===4?-10:0;
-  const tiedReward=formal&&kind==='natural'&&match.meritPolicy==='tiered-v2'&&delta===TIERED_MERIT.tied;
+    formal&&kind==='natural'?tieredMerit(b.result,qualified,b.hasPlayerDispatch,b.pace?.durationMs):0;
+  const tiedReward=formal&&kind==='natural'&&delta===TIERED_MERIT.tied;
   const daily=b.dailyAffix!==undefined?{date:beijingDateAt(match.realStartedAt),merit:0}:undefined;
   const firstRandomMerit=!daily&&match.firstRandom&&formal&&kind==='natural'&&b.hasPlayerDispatch&&
-    match.meritPolicy==='tiered-v2'&&!match.challengeCode&&b.topology?.version===5&&p.firstRandomUsedOn===beijingDateAt(match.realStartedAt)
+    !match.challengeCode&&b.topology?.version===5&&p.firstRandomUsedOn===beijingDateAt(match.realStartedAt)
     ?firstRandomAward(p.rankPoints,delta):0;
   let dailyBest:Profile['dailyChallenge']=null;
   if(daily&&daily.date===beijingDateAt(now)&&daily.date===beijingDateAt(p.maxObservedTime)&&
@@ -302,37 +277,37 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
     if(betterScore(next,previous,true))dailyBest={date:daily.date,best:next};
   }
   const merit=daily?Math.min(delta,Number.MAX_SAFE_INTEGER-p.rankPoints)+daily.merit:delta+firstRandomMerit;
-  const points=Math.max(0,increment(p.rankPoints,merit));
+  const points=increment(p.rankPoints,merit);
   // Include promotions earned by this result. A pending draw keeps its own frozen pool.
-  const passiveOnly=tiedReward||b.ruleRevision==='1.7'||b.ruleRevision==='1.8';
-  const snapshot=p.unlockedCardIds.filter(id=>belowRewardCap(id,p.passiveLevels));
-  if(passiveOnly&&p.tutorialFirstWins.includes('L01')){
+  const snapshot=passiveCandidates(p.unlockedCardIds,p.passiveLevels);
+  if(p.tutorialFirstWins.includes('L01')){
     for(const id of RANKED_PASSIVES)if(points>=RANK_MERIT[id]||cardUnlocked(p,id))snapshot.push(id);
   }
-  const candidates=!(qualified||tiedReward)?[]:passiveOnly?sample(passiveCandidates(snapshot,p.passiveLevels),tiedReward?2:3,random):mixedCandidates(snapshot,random);
+  const candidates=qualified||tiedReward?sample(snapshot,tiedReward?2:3,random):[];
   const completion=formal&&kind==='natural'&&b.hasPlayerDispatch?increment(p.formalCompleted):p.formalCompleted;
   const wins=qualified?increment(p.qualifiedArenaWins):p.qualifiedArenaWins;
   const result:Settlement={matchId,mapId:b.mapId,modeId:match.modeId,settledAt:now,settlementWeek:p.weekId,settlementKind:kind,result:b.result,
     qualified,rankDeltaRequested:merit,rankDeltaApplied:points-p.rankPoints,rankPointsBefore:p.rankPoints,rankPointsAfter:points,highestRankPointsAfter:Math.max(p.highestRankPoints,points),
-    winsBefore:p.qualifiedArenaWins,winsAfter:wins,formalCompletedBefore:p.formalCompleted,formalCompletedAfter:completion,fixedChoices:candidates,resultAcknowledged:kind!=='natural'};
+    winsBefore:p.qualifiedArenaWins,winsAfter:wins,formalCompletedBefore:p.formalCompleted,formalCompletedAfter:completion,playerDispatched:b.hasPlayerDispatch,fixedChoices:candidates,resultAcknowledged:kind!=='natural'};
+  restoreConquest(p);
+  const opened=recordConquest(p);
+  if(opened)result.openedStage=opened;
   if(firstDrill)result.firstDrill=true;
   if(daily)result.daily=daily;
-  if(match.meritPolicy)result.meritPolicy=match.meritPolicy;
   if(formal&&b.pace)result.durationMs=b.pace.durationMs;
+  if(formal){
+    if(!match.review||!b.strategyStats)throw new Error('正式局战报记录不完整');
+    result.review={...match.review,kinds:[...match.review.kinds],strategyStats:{...b.strategyStats}};
+  }
   if(formal&&kind==='natural'&&b.result){
-    const highlight=selectHighlight(b.result,b.highlights,lateReversal);
+    const highlight=selectHighlight(b.result,b.highlights,result.review!.reversed);
     if(highlight){
       result.highlight=highlight;
-      p.highlightCounts[highlight.id]=Math.min(Number.MAX_SAFE_INTEGER,(p.highlightCounts[highlight.id]??0)+1);
+      p.highlightCounts[highlight.id]=Math.min(Number.MAX_SAFE_INTEGER,p.highlightCounts[highlight.id]+1);
       if(!p.medals.includes(highlight.id))p.medals.push(highlight.id);
     }
   }
   if(firstRandomMerit)result.firstRandomMerit=firstRandomMerit;
-  if(match.meritPolicy==='tiered-v1'||match.meritPolicy==='tiered-v2')result.playerDispatched=b.hasPlayerDispatch;
-  if(match.review){
-    result.review={...match.review,kinds:[...match.review.kinds]};
-    if(b.strategyStats)result.review.strategyStats={...b.strategyStats};
-  }
   const campaign=campaignFromBattle(b);if(campaign&&b.result)result.campaignCode=encodeCampaign(campaign);
   if(match.challengeCode&&campaign&&b.result)result.challengeCode=match.challengeCode;
   if(lessonVictory){
@@ -342,7 +317,7 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
     }
     syncUnlocks(p);
   }
-  if(candidates.length)p.choice={choiceId:`${matchId}:choice`,matchId,kind:'mixed',grantQuantity:1,candidateIds:candidates,unlockSnapshot:snapshot,poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  if(candidates.length)p.choice={choiceId:`${matchId}:choice`,matchId,kind:'passive',grantQuantity:1,candidateIds:candidates,unlockSnapshot:snapshot,weekId:p.weekId,state:'pending',selected:null};
   p.rankPoints=points;p.highestRankPoints=result.highestRankPointsAfter;p.formalCompleted=completion;p.qualifiedArenaWins=wins;
   syncRankUnlocks(p);
   if(qualified&&p.leaderboard.optedIn){p.leaderboard.pendingWins=wins;p.leaderboard.syncStatus='pending';}
@@ -362,13 +337,12 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
 export function claimChoice(p:Profile,id:string,cardId:CardId,now:number):boolean {
   if(observeTime(p,now)==='backward')throw new Error('请先校准设备时间');
   const c=p.choice;
-  if(!c||c.choiceId!==id||c.state!=='pending'||c.weekId!==p.weekId||!c.candidateIds.includes(cardId))return false;
-  if(CARDS[cardId].kind==='active')p.activeInventory[cardId as ActiveCardId]=increment(p.activeInventory[cardId as ActiveCardId]??0);
-  else if(isRankedPassive(cardId)){
+  if(!c||c.choiceId!==id||c.state!=='pending'||c.weekId!==p.weekId||CARDS[cardId]?.kind!=='passive'||!c.candidateIds.includes(cardId as PassiveCardId))return false;
+  if(isRankedPassive(cardId)){
     if(!cardUnlocked(p,cardId))return false;
     p.extraPassiveLevels[cardId]=increment(passiveLevel(p,cardId));
   }else if(!grantBasePassive(p,cardId as BasePassiveId))return false;
-  c.selected=cardId;c.state='claimed';if(p.latestResult?.matchId===c.matchId)p.latestResult.resultAcknowledged=true;
+  c.selected=cardId as PassiveCardId;c.state='claimed';if(p.latestResult?.matchId===c.matchId)p.latestResult.resultAcknowledged=true;
   return true;
 }
 export function rankName(points:number):string {

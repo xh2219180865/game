@@ -19,9 +19,9 @@ function outcome(id:ActiveCardId,s:StrategyStats):string{
     case 'recall':return `回援 ${s.returned} 人，守城少损失 ${s.guarded} 人`;
   }
 }
-export function strategyOutcomes(review:BattleReview){
+export function strategyOutcomes(review:BattleReview & {strategyStats:StrategyStats}){
   const stats=review.strategyStats;
-  return stats?review.kinds.map(id=>({name:CARDS[id].short,detail:outcome(id,stats)})):[];
+  return review.kinds.map(id=>({name:CARDS[id].short,detail:outcome(id,stats)}));
 }
 
 /** Use the same return path as the order. Previewing must leave the live column untouched. */

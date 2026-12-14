@@ -23,7 +23,7 @@ async function harness(width=375,height=812){
 }
 for(const [w,h] of [[320,568],[375,812],[430,932]])test(`tutorial sequence and report ${w}`,async()=>{
  const t=await harness(w,h);await t.s.start('L01');await t.win();
- t.tap('result-details');t.draw();assert.equal(t.find('result-details').label,'收起详情 ‹');
+ t.tap('result-details');t.draw();assert.equal(t.find('result-details').label,'返回战报 ‹');
  t.tap('result-details');t.draw();
  for(const next of ['L02','L03'] as const){assert.equal(t.find('again').label,'继续下一课');t.tap('again');await idle(t.s);t.draw();assert.equal(t.s.page,'battle');assert.equal(t.s.match!.battle.mapId,next);await t.win();}
  t.tap('again');await idle(t.s);assert.equal(t.s.page,'prepare');assert.equal(t.s.match,null);
@@ -49,7 +49,7 @@ test('teaching defeat retries the same lesson without unlocking the next',async(
  assert.equal(t.s.match!.battle.mapId,'L01');assert.deepEqual(t.s.profile!.tutorialFirstWins,[]);
 });
 for(const [width,height] of [[320,568],[375,812],[430,932]])test(`prepare rules and map selection ${width}`,async()=>{
- const t=await harness(width,height);t.s.page='prepare';t.draw();const before=JSON.stringify(t.s.profile);
+ const t=await harness(width,height);t.s.profile!.tutorialFirstWins=['L01'];t.s.profile!.conquest!.inherited=2;t.s.page='prepare';t.draw();const before=JSON.stringify(t.s.profile);
  const seek=(id:string)=>{t.v.wheel(-10000);t.draw();for(let i=0;i<150;i++){if(t.v.regions.some(r=>r.id===id))return;t.v.wheel(12);t.draw();}assert.fail(`missing ${id}`);};
  seek('prepare-options');t.tap('prepare-options');t.draw();seek('map-mode');
  assert.equal(t.find('map-mode').label,'固定阵型 · 切换');t.tap('map-mode');t.draw();assert.equal(t.s.mapMode,'random');

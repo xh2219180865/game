@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { armyScale, combatCaption, hitScale, drawArmyScale, drawBanner } from '../src/render/combat-feedback.ts';
@@ -46,7 +47,7 @@ import { freshProfile } from '../src/core/progress.ts';
 import { applyBattleAction } from '../src/core/battle.ts';
 test('committed supply floats once, repeated rendering is pure, and restored feedback clears',()=>{
   const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
-  s.profile=freshProfile(0,'caption');const b=createBattle('A01',{id:'caption',ruleRevision:'1.8',firstDragCompleted:true});s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
+  s.profile=freshProfile(0,'caption');const b=createBattle('A01',{id:'caption',ruleRevision:'1.8',firstDragCompleted:true});s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
   const v=new GameView(d.ctx,s);v.viewport={width:375,height:812,top:44,bottom:24};v.draw(0);
   const target=b.camps.find(c=>c.owner==='P')!;
   const r=applyBattleAction(b,{kind:'card',cardId:'supply',targetId:target.id,faction:'P',sequence:1});assert.ok(r.ok);v.events(r.events);v.events(r.events);

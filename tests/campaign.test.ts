@@ -7,14 +7,11 @@ import {battleMap} from '../src/core/maps.ts';
 import {TEMPLATE_MAPS} from '../src/core/topology.ts';
 import type {BattleResult,BattleEvent} from '../src/core/types.ts';
 
-const sample=():Campaign=>({topology:{version:3,template:'radial',seed:0xffffffff},durationMs:180000,difficulty:'beginner',aiVersion:2,passives:{farming:0,logistics:2,fortification:3}});
+const sample=():Campaign=>({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'radial',seed:0xffffffff},durationMs:180000,difficulty:'beginner',aiVersion:2,passives:{farming:0,logistics:2,fortification:3}});
 const score={atMs:179999,camps:6,troops:123,rank:1,won:true};
-// Captured before adding MD4. Each old format must preserve its exact bytes and combat flags.
 for(const [rules,plain,scored] of [
-  [{},'MD1.3.0.1z141z3.50.2.0.0.2.3.fmxc2q','MD1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.1c8l9c7'],
-  [{engagementVersion:1},'MD2.1.3.0.1z141z3.50.2.0.0.2.3.10nog76','MD2.1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.bry2av'],
   [{engagementVersion:1,tuningVersion:1},'MD3.1.3.0.1z141z3.50.2.0.0.2.3.1o58ref','MD3.1.3.0.1z141z3.50.2.0.0.2.3.3uvz.6.3f.1.1.10exzje'],
-] as const)test(`${plain.slice(0,3)} legacy preparation and result codes are byte-stable`,()=>{
+] as const)test(`${plain.slice(0,3)} preparation and result codes are byte-stable`,()=>{
   for(const code of [plain,scored]){
     const expected={...sample(),...rules,...(code===scored?{score}:{})};
     assert.deepEqual(parseCampaign(code),expected);
@@ -39,8 +36,8 @@ test('MD4 rejects unsupported metadata, downgrade attempts and checksummed malfo
     {affixIds:[1,1]},{affixIds:[1.5]},{affixIds:[1,2,3,4,5,6,7,8,9]},{extra:1}]){
     const c=current();Object.assign(c.topology,options);assert.throws(()=>encodeCampaign(c),RangeError);
   }
-  const old=sample();old.topology.themeId=1;assert.throws(()=>encodeCampaign(old),RangeError);
-  old.engagementVersion=1;assert.throws(()=>encodeCampaign(old),RangeError);
+  const old=sample();delete old.tuningVersion;assert.throws(()=>encodeCampaign(old),RangeError);
+  for(const raw of ['MD1.3.0.1z141z3.50.2.0.0.2.3.fmxc2q','MD2.1.3.0.1z141z3.50.2.0.0.2.3.10nog76'])assert.equal(parseCampaign(raw),null);
   function signed(body:string){
     let h=2166136261;for(const ch of body)h=Math.imul(h^ch.charCodeAt(0),16777619);
     return body+'.'+(h>>>0).toString(36);
@@ -62,7 +59,7 @@ for(const version of [1,2,3,4] as const)for(const template of ['radial','pass','
 });
 test('campaign invalid input, damaged checksum and unsupported ranges never throw or load a map',()=>{
   const code=encodeCampaign(sample());
-  for(const value of [null,undefined,{},[],3,'',JSON.stringify(sample()),'MD2'+code.slice(3),code+'.x',code.slice(0,-1)+'!',code.replace('MD1.3','MD1.4'),'战役令：'+code+'\n战役令：'+code,'x'.repeat(1025),`<script>${code}</script>`])assert.equal(parseCampaign(value),null,String(value));
+  for(const value of [null,undefined,{},[],3,'',JSON.stringify(sample()),'MD2'+code.slice(3),code+'.x',code.slice(0,-1)+'!',code.replace('MD3.1','MD3.2'),'战役令：'+code+'\n战役令：'+code,'x'.repeat(1025),`<script>${code}</script>`])assert.equal(parseCampaign(value),null,String(value));
   for(const variant of [{durationMs:179999},{difficulty:'expert'},{aiVersion:3},{topology:{version:3,template:'nope',seed:1}},{passives:{farming:-1,logistics:0,fortification:0}},{score:{atMs:180001,camps:2,troops:20,rank:1,won:true}}])assert.throws(()=>encodeCampaign({...sample(),...variant} as Campaign));
   let seed=12;for(let i=0;i<500;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const at=seed%code.length;const broken=code.slice(0,at)+'!'+code.slice(at+1);assert.equal(parseCampaign(broken),null);}
 });

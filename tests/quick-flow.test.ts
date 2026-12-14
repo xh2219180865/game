@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameView } from '../src/render/game.ts';
 import { GameSession } from '../src/app/session.ts';
-import { ACTIVE_IDS, CARD_IDS } from '../src/core/progress.ts';
+import { ALL_ACTIVE_IDS as ACTIVE_IDS } from '../src/core/tactics.ts';
+import { CARD_IDS } from '../src/core/progress.ts';
 import { loadArt } from '../src/render/assets.ts';
 import type { ArtImage } from '../src/render/assets.ts';
 
@@ -33,7 +34,7 @@ async function harness(width:number,height:number){
   session.profile!.firstDragCompleted=true;
   session.profile!.tutorialFirstWins=['L01','L02','L03'];
   session.profile!.unlockedCardIds=[...CARD_IDS];
-  session.profile!.activeInventory={mobilize:3,march:3,supply:3,feint:3};
+
   const view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};
   const find=(id:string)=>{const region=view.regions.find(r=>r.id===id);assert.ok(region,`missing visible ${id}`);return region;};
   const snapshot=()=>({profile:JSON.stringify(session.profile),bytes:[...data],writes});
@@ -69,7 +70,7 @@ for(const [width,height]of SIZES){
     session.tick(100);assert.equal(session.match!.battle.gameMs,gameMs+100,'only explicit resume allows simulation to advance');
   });
 
-  test(`quick strategy ${width}: all four cards remain reachable for direct switching and cancellation without consumption`,async()=>{
+  test(`quick strategy ${width}: all six cards remain reachable for direct switching and cancellation without consumption`,async()=>{
     const {session,view,find,snapshot}=await harness(width,height);
     await session.start('A01');view.draw(0);const before=snapshot();
     let frame=0;

@@ -43,16 +43,16 @@ test('swift affects every faction at departure, stacks with decisive speed and k
     const target=b.camps.find(c=>c.id===targetId)!;
     assert.ok(applyBattleAction(b,{kind:'dispatch',faction:f.id,sourceId:source.id,targetId,sequence:1}).ok);
     const army=b.armies.at(-1)!;
-    assert.equal(army.speed,30);
-    assert.equal(army.arrivalAtMs,travelTime(source,target,30));
-    assert.equal(movementSpeed(b,source,f,true),48);
-    assert.equal(movementSpeed(ordinary,source,f),24);
+    assert.equal(army.speed,25);
+    assert.equal(army.arrivalAtMs,travelTime(source,target,25));
+    assert.equal(movementSpeed(b,source,f,true),40);
+    assert.equal(movementSpeed(ordinary,source,f),20);
   }
   const source=b.camps[0]!,player=factionOf(b,'P')!;
   b.gameMs=135000;
-  assert.equal(movementSpeed(b,source,player),37.5);
-  assert.equal(movementSpeed(b,{...source,type:'relay'},player),48);
-  assert.equal(movementSpeed(b,{...source,type:'relay'},player,true),64);
+  assert.equal(movementSpeed(b,source,player),33.75);
+  assert.equal(movementSpeed(b,{...source,type:'relay'},player),36);
+  assert.equal(movementSpeed(b,{...source,type:'relay'},player,true),48);
 });
 
 test('strategy reduces all eight cooldowns for both sides and rounds once after passive stacking',()=>{
@@ -87,15 +87,15 @@ test('decisive splits production at exactly half time and leaves an ordinary cop
     battle.gameMs=89000;
     advanceBattle(battle,91000);
   }
-  assert.deepEqual(b.camps[0]!.credit,fraction(37,40));
+  assert.deepEqual(b.camps[0]!.credit,fraction(287,500));
   assert.deepEqual(ordinary.camps[0]!.credit,fraction(17,50));
-  assert.equal(movementSpeed(b,b.camps[0]!,factionOf(b,'P')!),30);
-  assert.equal(movementSpeed(ordinary,ordinary.camps[0]!,factionOf(ordinary,'P')!),24);
+  assert.equal(movementSpeed(b,b.camps[0]!,factionOf(b,'P')!),27);
+  assert.equal(movementSpeed(ordinary,ordinary.camps[0]!,factionOf(ordinary,'P')!),20);
 });
 
 test('affixes cannot enter tutorials or legacy battles and cannot be dropped by a campaign round trip',()=>{
   for(const dailyAffix of ['unknown','toString',null,1])assert.throws(()=>createBattle('A01',{...CURRENT_RULES,id:'bad',dailyAffix:dailyAffix as never}),RangeError);
-  assert.throws(()=>createBattle('A01',{id:'legacy',ruleRevision:'1.8',dailyAffix:'swift'}),RangeError);
+  assert.throws(()=>createBattle('A01',{id:'obsolete',ruleRevision:'1.7',dailyAffix:'swift'}),RangeError);
   assert.throws(()=>createBattle('L04',{...CURRENT_RULES,id:'drill',dailyAffix:'swift'}),RangeError);
   const daily=opening('2026-12-12'),ordinary=opening('2026-12-12',false),campaign=campaignFromBattle(ordinary)!;
   assert.equal('dailyAffix' in ordinary,false);

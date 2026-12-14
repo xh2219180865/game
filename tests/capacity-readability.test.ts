@@ -41,7 +41,7 @@ test('round troop badge alone keeps the same radius for one, two and three digit
     d.ctx.arc=(x,y,r)=>{assert.equal(x,0);assert.equal(y,0);arcs.push(r);};
     drawCityPlaque(d.ctx,{x:100,y:100,width:36},camp,50,0,false,false,true);
     assert.deepEqual(d.texts.map(t=>t.text),[String(garrison)]);
-    assert.deepEqual(arcs,[CAMP_RADIUS,CAMP_RADIUS-2.9,CAMP_RADIUS-1.25,CAMP_RADIUS+1],'inner bronze ring, capacity arc and upgrade rim');
+    assert.deepEqual(arcs,[CAMP_RADIUS,CAMP_RADIUS-1.25,CAMP_RADIUS+1],'single frame, capacity arc and upgrade accent');
     assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
   }
 });
@@ -84,14 +84,14 @@ test('each recruiting faction uses its own rim until the same amber warning thre
   assert.ok(!rims.has(capacityRim(null)));
 });
 
-test('neutral cities always have a single cool iron rim, even when selected or over capacity',()=>{
+test('tier one neutral cities always have a single warm stone rim, even when selected or over capacity',()=>{
   for(const value of [0,50,89,90,100,140])for(const capacity of [100,undefined,NaN,0])for(const selected of [false,true]){
     const d=canvasRecorder(),strokes:string[]=[],radii:number[]=[];
     d.ctx.arc=(_x,_y,r)=>radii.push(r);
     d.ctx.stroke=()=>{assert.ok(d.ctx.lineWidth<=1.5);strokes.push(String(d.ctx.strokeStyle));};
     campPennant(d.ctx,0,0,value,null,selected,1,true,0,false,true,capacity);
     assert.deepEqual(radii,[CAMP_RADIUS]);
-    assert.deepEqual(strokes,['#71808E']);
+    assert.deepEqual(strokes,['#C0AE92']);
     assert.deepEqual(d.texts.map(t=>t.text),[String(value)]);assert.equal(d.depth(),0);
   }
 });

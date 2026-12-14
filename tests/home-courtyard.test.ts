@@ -70,7 +70,7 @@ test('home follows preparation settings without rolling a random map or changing
 
 test('returning home from an imported campaign keeps the challenge until the conditions change',async()=>{
   const h=await harness(280,508,60),s=h.session;ready(s);
-  const code=encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:240000,difficulty:'normal',aiVersion:2,passives:s.profile!.passiveLevels});
+  const code=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:998},durationMs:240000,difficulty:'normal',aiVersion:2,passives:s.profile!.passiveLevels});
   assert.ok(s.importCampaign(code));h.draw();h.tap('back');h.draw();
   assert.match(h.find('home-prepare').label,/渡江争锋.*4 分钟.*普通电脑.*好友同图挑战/);
   assert.ok(h.d.marks.some(m=>m.visible&&m.text==='同图挑战'));
@@ -103,7 +103,7 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
 for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtyard notices ${width}, maximum ${maximum}: full weekly and passive reward text remains scrollable above fixed controls`,async()=>{
   const h=await harness(width,height,60);ready(h.session);const p=h.session.profile!,beforeLevel=maximum?Number.MAX_SAFE_INTEGER-1:3,afterLevel=beforeLevel+1;
   p.passiveLevels.fortification=afterLevel;
-  p.choice={choiceId:'courtyard-reward',matchId:'memory-reward-display',kind:'mixed',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'claimed',selected:'fortification'};
+  p.choice={choiceId:'courtyard-reward',matchId:'memory-reward-display',kind:'passive',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'claimed',selected:'fortification'};
   h.view.present({kind:'passive-claim',choiceId:'courtyard-reward',cardId:'fortification',before:beforeLevel,after:afterLevel});h.session.weekNotice=true;h.draw();
   const before=h.snapshot(),texts=new Set<string>(),fixed=ENTRIES.map(h.find);let reachedDismiss=false;
   for(let frame=0;frame<100;frame++){
@@ -114,7 +114,7 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
     h.view.wheel(12);h.draw();
   }
   const visible=[...texts].join('');
-  for(const text of ['新周开启','上周兵法、库存和奖励已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
+  for(const text of ['新周开启','上周兵法和奖励已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
   if(!maximum)assert.ok(visible.includes('当前一级容量 61'));
   assert.ok(reachedDismiss);assert.deepEqual(h.snapshot(),before);
   h.tap('dismiss-week');h.draw();assert.equal(h.session.weekNotice,false);assert.deepEqual(h.snapshot(),before);
@@ -149,7 +149,7 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
   // A pending reward is a separate saved UI state; this does not manufacture a reward claim.
   const p=h.session.profile!;p.latestResult!.resultAcknowledged=true;
-  p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'passive',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   h.session.page='home';h.draw();assert.equal(h.find('home-result').label,'待领战赏');const rewardState=h.snapshot();
   assert.equal(h.find('primary').label,'领取战赏');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);

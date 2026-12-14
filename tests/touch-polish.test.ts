@@ -99,7 +99,7 @@ test('relay dwell resets when leaving B and cannot arm on a quick return',async(
   assert.equal((h.v as any).gesture.relayVia,undefined);h.v.up(1,c.x,c.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,0);
 });
 test('L01 cues follow actual first dispatch, expansion, defence and upgrade without changing battle state',()=>{
-  const b=createBattle('L01',{id:'lesson',ruleRevision:'1.6'}),hint=()=>{const before=structuredClone(b),cue=firstLessonCue(b);assert.deepEqual(b,before);return cue!;};
+  const b=createBattle('L01',{id:'lesson',ruleRevision:'1.8'}),hint=()=>{const before=structuredClone(b),cue=firstLessonCue(b);assert.deepEqual(b,before);return cue!;};
   assert.match(hint().message,/出兵 12，留守 12/);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'L01-P1',targetId:'L01-N1'}).ok);assert.equal(hint().id,'march');
   b.camps[1]!.owner='P';assert.equal(hint().id,'expand');

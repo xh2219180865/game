@@ -16,8 +16,8 @@ import {canvasRecorder} from './canvas-recorder.ts';
 import type {Battle,ActiveCardId,FactionId} from '../src/core/types.ts';
 
 const home='A01-P1',front='A01-N4',other='A01-E1';
-function setup(legacy=false,slot:ActiveCardId='recall'){
-  const b=createBattle('A01',{id:'stats',...CURRENT_RULES,...(legacy?{}:{strategyVersion:1}),
+function setup(slot:ActiveCardId='recall'){
+  const b=createBattle('A01',{id:'stats',...CURRENT_RULES,
     topology:{version:4,template:'radial',seed:101},strategyLoadout:['march','supply','mobilize','feint','rampart',slot]});
   for(const f of b.factions)f.nextAiAtMs=300000;
   return b;
@@ -34,29 +34,27 @@ function send(b:Battle,sourceId:string,targetId:string,march=false){
 const city=(b:Battle,id:string)=>b.camps.find(c=>c.id===id)!;
 
 test('fire freezes only new recruitment, including chained casts, split ticks and saved games',()=>{
-  for(const legacy of [false,true]){
-    const b=setup(legacy),c=city(b,home);
+    const b=setup(),c=city(b,home);
     cast(b,'mobilize',home);advanceBattle(b,500);cast(b,'feint',home,'E1');
     advanceBattle(b,1100);cast(b,'feint',home,'E2');
-    assert.equal(c.mobilizeUntil,legacy?6000:18000);
+    assert.equal(c.mobilizeUntil,20000);
     const clone=JSON.parse(JSON.stringify(b));validateBattle(clone);
-    advanceBattle(b,18000);
-    for(let t=1200;t<=18000;t+=100)advanceBattle(clone,t);
+    advanceBattle(b,20000);
+    for(let t=1200;t<=20000;t+=100)advanceBattle(clone,t);
     assert.deepEqual(clone,b);
-    assert.equal(c.garrison,legacy?16:33);
-    assert.equal(b.strategyStats?.recruits,legacy?undefined:18);
-    assert.equal(b.strategyStats?.burned,legacy?undefined:0);
+    assert.equal(c.garrison,31);
+    assert.equal(b.strategyStats?.recruits,18);
+    assert.equal(b.strategyStats?.burned,0);
     validateBattle(b);
-  }
 });
 
 test('fire only counts the player segment and excludes burns after a capture',()=>{
   const b=setup();
   cast(b,'feint',other,'E2');advanceBattle(b,1111);cast(b,'feint',other);validateBattle(b);
   const bad=structuredClone(b);city(bad,other).playerFire=[100];assert.throws(()=>validateBattle(bad),/火攻/);
-  advanceBattle(b,6000);assert.equal(b.strategyStats!.burned,0);
-  advanceBattle(b,7350);assert.equal(b.strategyStats!.fireMs,1350);assert.equal(b.strategyStats!.burned,1);
-  advanceBattle(b,12000);assert.equal(b.strategyStats!.fireMs,FEINT.durationMs);assert.equal(b.strategyStats!.burned,6);
+  advanceBattle(b,FEINT.durationMs);assert.equal(b.strategyStats!.burned,0);
+  advanceBattle(b,FEINT.durationMs+1350);assert.equal(b.strategyStats!.fireMs,1350);assert.equal(b.strategyStats!.burned,1);
+  advanceBattle(b,2*FEINT.durationMs);assert.equal(b.strategyStats!.fireMs,FEINT.durationMs);assert.equal(b.strategyStats!.burned,7);
   assert.equal(city(b,other).playerFire,undefined);
   const early=setup(),target=city(early,front);target.owner='E1';target.garrison=1;
   cast(early,'feint',front);const a=send(early,home,front,true);
@@ -76,8 +74,6 @@ test('return activates protection on landing only, excludes overflow and rejects
   assert.equal(b.strategyStats!.marchMs,0);validateBattle(b);
   const broken=structuredClone(b);city(broken,home).recallUntil!++;assert.throws(()=>validateBattle(broken),/收兵/);
   advanceBattle(b,c.recallUntil!);assert.equal(c.recallUntil,undefined);validateBattle(b);
-  const old=setup(true),army=send(old,home,front);advanceBattle(old,600);
-  cast(old,'recall',army.id);advanceBattle(old,army.arrivalAtMs);assert.equal(city(old,home).recallUntil,undefined);
 });
 
 test('wall and recalled guard block real losses only, never double-count protection',()=>{
@@ -85,7 +81,7 @@ test('wall and recalled guard block real losses only, never double-count protect
     const b=setup(),c=city(b,home),enemy=city(b,front);
     enemy.owner='E1';enemy.garrison=20;enemy.ability='grain';
     const raid=send(b,front,home,true),retreat=send(b,home,front);
-    advanceBattle(b,300);cast(b,'recall',retreat.id);
+    advanceBattle(b,900);cast(b,'recall',retreat.id);
     if(wall)cast(b,'rampart',home);
     advanceBattle(b,raid.arrivalAtMs);
     assert.equal(c.owner,'P');assert.equal(b.strategyStats!.returned,10);
@@ -97,7 +93,7 @@ test('wall and recalled guard block real losses only, never double-count protect
 });
 
 test('ambush counts actual hit and delay on arrival and warns when the first column has passed',()=>{
-  const b=setup(false,'ambush'),a=send(b,other,front),road=roadId(other,front),original=a.arrivalAtMs;
+  const b=setup('ambush'),a=send(b,other,front),road=roadId(other,front),original=a.arrivalAtMs;
   advanceBattle(b,original-50);assert.match(ambushHint(b,road)!,/已通过/);
   cast(b,'ambush',road);advanceBattle(b,original);assert.equal(b.strategyStats!.ambush,0);
   const next=send(b,other,front),plain=next.arrivalAtMs;
@@ -107,19 +103,20 @@ test('ambush counts actual hit and delay on arrival and warns when the first col
 });
 
 test('supply, barrage and charge count clipped outcomes and ignore invalid targets',()=>{
-  const b=setup(false,'barrage'),c=city(b,home),t=city(b,front);
+  const b=setup('barrage'),c=city(b,home),t=city(b,front);
   const bad=applyBattleAction(b,{kind:'card',cardId:'supply',faction:'P',targetId:other,sequence:1});
   assert.equal(bad.ok,false);assert.deepEqual(b.strategyStats,emptyStrategyStats());
   c.garrison=49;cast(b,'supply',home);assert.equal(b.strategyStats!.supplied,1);
   t.owner='E1';t.garrison=32;t.ability='grain';
   cast(b,'barrage',front);assert.equal(b.strategyStats!.barrage,7);
-  const a=send(b,home,front,true);advanceBattle(b,a.arrivalAtMs);
-  assert.equal(b.strategyStats!.marchMs,1566);assert.equal(b.strategyStats!.charge,3);
+  const a=send(b,home,front,true),events=advanceBattle(b,a.arrivalAtMs);
+  assert.equal(events.find(e=>e.type==='arrival')!.chargeBonus,4);
+  assert.equal(b.strategyStats!.marchMs,1879);assert.equal(b.strategyStats!.charge,3,'only three defenders remain after the base attack');
   const invalid=structuredClone(b);invalid.strategyStats!.supplied=-1;assert.throws(()=>validateBattle(invalid),/贡献/);
-  assert.throws(()=>createBattle('A01',{id:'bad',strategyVersion:1}),/strategy/);
+  assert.throws(()=>createBattle('A01',{id:'bad',strategyVersion:2}),RangeError);
 });
 
-test('a real session settles a saved contribution exactly once; old reviews remain readable',async()=>{
+test('a real session settles a saved contribution exactly once; incomplete reports are rejected',async()=>{
   const data=new Map<string,string>();
   const make=()=>new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},
     now:()=>1796263200000,random:()=>.2,notify(){},events(){}});
@@ -133,10 +130,12 @@ test('a real session settles a saved contribution exactly once; old reviews rema
   assert.equal(resumed.match!.battle.strategyStats!.fireMs,250);
   const b=resumed.match!.battle;advanceSimulation(b,b.deadlineMs!);await resumed.forfeit();
   const result=make();await result.load();const review=result.profile!.latestResult!.review!;
-  assert.equal(review.strategyStats!.supplied,10);assert.equal(review.strategyStats!.burned,6);
+  assert.equal(review.strategyStats!.supplied,10);assert.equal(review.strategyStats!.burned,7);
   assert.equal(strategyOutcomes(review).length,2);validateProfile(result.profile!);
-  const old={...review};delete old.strategyStats;assert.ok(validReview(old));assert.deepEqual(strategyOutcomes(old),[]);
-  assert.equal(validReview({...review,strategyStats:{burned:0}}),false);
+  for(const key of ['strategyStats','trailing','reversed'] as const){
+    const invalid=structuredClone(result.profile!);delete invalid.latestResult!.review![key];assert.throws(()=>validateProfile(invalid));
+  }
+  assert.throws(()=>validateProfile({...result.profile,latestResult:{...result.profile!.latestResult,review:{...review,strategyStats:{burned:0}}}}));
   for(const width of [280,390]){
     const d=canvasRecorder(),v=new GameView(d.ctx,result);result.page='result';
     v.viewport={width,height:width===390?844:568,top:16,bottom:12};

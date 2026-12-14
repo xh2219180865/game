@@ -42,7 +42,7 @@ function browser(deny:boolean){
   };
 }
 
-const campaign={topology:{version:3,template:'pass',seed:105},durationMs:180000,difficulty:'normal',aiVersion:2,
+const campaign={engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:105},durationMs:180000,difficulty:'normal',aiVersion:2,
   passives:{farming:0,logistics:0,fortification:0},score:{atMs:160500,camps:6,troops:88,rank:1,won:true}} as const;
 const payload={title:'同图挑战',code:encodeCampaign(campaign)};
 const expected=`${payload.title}\n战役令：${payload.code}`;

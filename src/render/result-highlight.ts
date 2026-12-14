@@ -1,5 +1,5 @@
 import type {BattleResult} from '../core/types.ts';
-import {HIGHLIGHTS,standingHighlight,type BattleHighlight} from '../core/battle-review.ts';
+import {HIGHLIGHTS,type BattleHighlight} from '../core/battle-review.ts';
 import {drawWarmCard} from './warm-card.ts';
 import {displayFont} from './typography.ts';
 import {factionColor} from './faction-palette.ts';
@@ -7,8 +7,7 @@ import {factionColor} from './faction-palette.ts';
 type Standing=BattleResult['stats'][number];
 export interface VictoryHighlight {title:string;detail?:string;own:Standing;rival:Standing}
 /** Read final standings, never decide ranks or rewards here. */
-export function resultHighlight(r:BattleResult,lateReversal=false,saved?:BattleHighlight):VictoryHighlight|null{
-  const h=saved??standingHighlight(r,lateReversal);
+export function resultHighlight(r:BattleResult,h?:BattleHighlight):VictoryHighlight|null{
   if(!h)return null;
   const own=r.stats.find(s=>s.faction==='P'),rival=r.stats.filter(s=>s.faction!=='P').sort((a,b)=>b.camps-a.camps||b.troops-a.troops)[0];
   if(!own||!rival)return null;

@@ -12,8 +12,8 @@ export function validStrategyStats(v:unknown):v is StrategyStats{
   const s=v as StrategyStats;
   return statKeys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0);
 }
-export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[];strategyStats?:StrategyStats}
-export function newBattleReview(b:Battle):BattleReview{return {version:1,lastEventId:b.nextEventId-1,peakCamps:b.camps.filter(c=>c.owner==='P').length,oneCampAfterExpansion:false,casts:0,kinds:[]};}
+export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[];trailing:boolean;reversed:boolean}
+export function newBattleReview(b:Battle):BattleReview{return {version:1,lastEventId:b.nextEventId-1,peakCamps:b.camps.filter(c=>c.owner==='P').length,oneCampAfterExpansion:false,casts:0,kinds:[],trailing:false,reversed:false};}
 /** Fold committed events only. No RNG, simulation clocks or combat state are changed. */
 export function observeReview(review:BattleReview|undefined,owners:Map<string,string|null>,events:readonly BattleEvent[]):void{
   if(!review)return;
@@ -27,7 +27,7 @@ export function observeReview(review:BattleReview|undefined,owners:Map<string,st
 }
 export function validReview(v:unknown):v is BattleReview{
   if(!v||typeof v!=='object'||Array.isArray(v))return false;const r=v as BattleReview;
-  if(r.strategyStats!==undefined&&!validStrategyStats(r.strategyStats))return false;
+  if(typeof r.trailing!=='boolean'||typeof r.reversed!=='boolean'||r.reversed&&!r.trailing)return false;
   return r.version===1&&[r.lastEventId,r.peakCamps,r.casts].every(n=>Number.isSafeInteger(n)&&n>=0)&&r.peakCamps<=12&&typeof r.oneCampAfterExpansion==='boolean'&&(!r.oneCampAfterExpansion||r.peakCamps>=2)&&Array.isArray(r.kinds)&&r.kinds.length<=r.casts&&new Set(r.kinds).size===r.kinds.length&&r.kinds.every(k=>SELECTABLE_ACTIVE_IDS.includes(k));
 }
 export const HIGHLIGHTS={

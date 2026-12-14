@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import type { GameSession } from '../src/app/session.ts';
 import type { GameAudio } from '../src/platform/audio.ts';
 import type { GameView } from '../src/render/game.ts';
@@ -28,7 +29,7 @@ export function observeRuntime(session:GameSession,audio:GameAudio,view:GameView
   function snapshot(){
     const b=session.match?.battle;
     return {at:Date.now(),visibility:document.visibilityState,page:session.page,busy:session.busy,error:session.error,battleId:b?.id??null,gameMs:b?.gameMs??null,battleStatus:b?.status??null,
-      rank:session.profile?.rankPoints,inventory:session.profile?.activeInventory,settings:session.profile?.settings,vibrationAvailable:typeof navigator.vibrate==='function',audioCalls:{...audioCalls},
+      rank:session.profile?.rankPoints,orders:session.match?.battle.factions[0]?.orders,settings:session.profile?.settings,vibrationAvailable:typeof navigator.vibrate==='function',audioCalls:{...audioCalls},
       input:{card:view.card,gesture:inputState.gesture?{id:inputState.gesture.id,source:inputState.gesture.source,drag:inputState.gesture.drag}:null},
       armies:b?.armies.map(a=>({id:a.id,count:a.remainingCount,position:armyPosition(a,b.gameMs),arrivalAtMs:a.arrivalAtMs,volleyState:a.volleyState,volleyCheckAtMs:a.volleyCheckAtMs})),
       camps:b?.camps.map(c=>({id:c.id,owner:c.owner,garrison:c.garrison,nextShotAtMs:c.nextShotAtMs,mobilizeUntil:c.mobilizeUntil,feintUntil:c.feintUntil})),
@@ -78,10 +79,10 @@ export function observeRuntime(session:GameSession,audio:GameAudio,view:GameView
     try{
       await session.suspend();await idle();
       const now=Date.now(),p=freshProfile(now,session.profile!.generation);p.nextMatchSequence=session.profile!.nextMatchSequence;
-      p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:3,march:3,supply:3,feint:3};p.passiveLevels={farming:2,logistics:2,fortification:2};p.rankPoints=60;p.highestRankPoints=90;
-      const battle=createBattle('A01',{id:`${p.generation}:${p.nextMatchSequence++}`,firstDragCompleted:true,inventory:p.activeInventory,passives:p.passiveLevels});
+      p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:2,logistics:2,fortification:2};p.rankPoints=60;p.highestRankPoints=90;
+      const battle=createBattle('A01',{id:`${p.generation}:${p.nextMatchSequence++}`,firstDragCompleted:true,passives:p.passiveLevels});
       const archer=battle.camps.find(c=>c.id==='A01-N2')!,tower=battle.camps.find(c=>c.id==='A01-N5')!;archer.owner='P';archer.garrison=20;tower.owner='E1';tower.garrison=20;tower.nextShotAtMs=2000;battle.status='paused';
-      p.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
+      p.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
       const store=new SaveStore({async read(k){return localStorage.getItem(k);},async write(k,v){localStorage.setItem(k,v);},async remove(k){localStorage.removeItem(k);}});await store.load();await store.save(p,now);await session.load();
       trace=[];recentEvents.length=0;record('fixture.loaded');
     }catch(error){record('fixture.failed',String(error));}finally{seed.disabled=false;}

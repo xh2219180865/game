@@ -34,10 +34,10 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
   tap('card-supply');draw();assert.equal(v.card,null);assert.equal(factionOf(s.match!.battle,'P')!.orders!.readyAt.supply,24000);
 });
 
-for(const revision of ['1.6','1.7','1.8'] as const)test(`selected ${revision} order eases up with its hit region at 390×844`,async()=>{
+for(const revision of ['1.8'] as const)test(`selected ${revision} order eases up with its hit region at 390×844`,async()=>{
   const {s,v,draw,tap}=await harness(390,844);
   await s.start('A01');s.profile!.settings.reducedMotion=false;
-  const b=createBattle('A01',{id:'lift',ruleRevision:revision,firstDragCompleted:true,inventory:{march:1}});
+  const b=createBattle('A01',{id:'lift',ruleRevision:revision,firstDragCompleted:true});
   s.match!.battle=b;draw();
   const find=()=>v.regions.find(r=>r.id==='card-march')!;
   const initial=find(),state=JSON.stringify(b);
@@ -51,11 +51,11 @@ for(const revision of ['1.6','1.7','1.8'] as const)test(`selected ${revision} or
   assert.equal(JSON.stringify(b),state);
 });
 
-for(const [revision,cap] of [['1.5',6],['1.6',6],['1.7',12],['1.8',10]] as const){
+for(const [revision,cap] of [['1.8',10]] as const){
   test(`supply ${revision}: selection, target preview and execution share the same limit`,async()=>{
     const h=await harness(390,844);
     await h.s.start('A01');
-    const b=createBattle('A01',{id:'supply',ruleRevision:revision,firstDragCompleted:true,loadout:['supply','march'],inventory:{mobilize:0,march:0,supply:1,feint:0}});
+    const b=createBattle('A01',{id:'supply',ruleRevision:revision,firstDragCompleted:true});
     h.s.match!.battle=b;
     h.draw();h.tap('card-supply');h.draw();
     assert.equal(h.v.card,'supply');assert.ok(h.labels.join('').includes(`最多补 ${cap} 兵`));
@@ -77,7 +77,7 @@ test('home routes outstanding rewards and reports directly and handles failed ba
   const h=await harness(390,844);
   await h.s.startFormal();await h.s.forfeit();
   const p=h.s.profile!,report=p.latestResult!;report.resultAcknowledged=false;
-  p.choice={choiceId:'pending',matchId:report.matchId,kind:'mixed',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  p.choice={choiceId:'pending',matchId:report.matchId,kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   h.draw();h.tap('primary');assert.equal(h.s.page,'result');assert.equal(h.s.match,null);
   report.resultAcknowledged=true;h.s.page='home';
   h.draw();h.tap('primary');assert.equal(h.s.page,'choice');assert.equal(h.s.match,null);

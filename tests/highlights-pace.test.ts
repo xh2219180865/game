@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {advanceBattle,applyBattleAction,createBattle} from '../src/core/battle.ts';
@@ -20,14 +21,14 @@ function report(atMs:number,rank=1,won=rank===1):BattleResult{
 }
 function profile(b:Battle){
   const p=freshProfile(now,'career');p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];syncUnlocks(p);
-  p.activeMatch={battle:b,modeId:'arena-four',meritPolicy:'tiered-v2',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
   return p;
 }
-function draw(p:ReturnType<typeof profile>){
+function draw(p:ReturnType<typeof profile>,review=false){
   const session=new GameSession({now:()=>now,random:()=>.3,notify(){},events(){},storage:{
     async read(){return null;},async write(){assert.fail('drawing must be read-only');},async remove(){assert.fail();}}});
   session.profile=p;session.page='result';
-  const d=canvasRecorder(),v=new GameView(d.ctx,session);v.viewport={width:390,height:844,top:44,bottom:34};v.draw(0);d.texts.length=0;v.draw(2000);
+  const d=canvasRecorder(),v=new GameView(d.ctx,session);v.viewport={width:390,height:844,top:44,bottom:34};v.draw(0);if(review)v.regions.find(r=>r.id==='result-details')!.run();d.texts.length=0;v.draw(2000);
   return d.texts.filter(t=>t.visible).map(t=>t.text).join('');
 }
 function enemyCamp(b:Battle){return b.camps.find(c=>c.id==='A01-N4')!;}
@@ -54,7 +55,8 @@ test('the selected highlight survives a reload and only that career counter adva
     if(deadline){b.result.reason='deadline';b.result.stats[1]!.camps=2;}
     if(id==='ironWall'||id==='sharpshooter')b.highlights={blocked:25,barrageArmies:id==='sharpshooter'?2:0,diversion:false};
     p.highlightCounts[id]=1;p.medals=[id];
-    const r=settleMatch(p,b.id,now,'natural',()=>.1,id==='reversal');
+    if(id==='reversal')Object.assign(p.activeMatch!.review!,{trailing:true,reversed:true});
+    const r=settleMatch(p,b.id,now,'natural',()=>.1);
     assert.equal(r.highlight?.id,id);assert.equal(r.rankDeltaApplied,30);
     const saved=decodeEnvelope(JSON.stringify(envelopeFor(p,1,now))).data;
     assert.equal(saved.highlightCounts[id],2);assert.deepEqual(saved.medals,[id]);
@@ -138,8 +140,8 @@ test('diversion is sampled at capture, excludes neutral and safe captures, persi
     assert.equal(r.highlight?.id,'diversion');
     assert.equal(settleMatch(p,b.id,now,'natural',()=>.5),r);
     const saved=decodeEnvelope(JSON.stringify(envelopeFor(p,1,now))).data;
-    assert.deepEqual(saved.medals,['diversion']);assert.deepEqual(saved.highlightCounts,{diversion:1,sharpshooter:0,ironWall:0,sweep:0});
-    const text=draw(saved);assert.match(text,/围魏救赵.*军功 \+30.*生涯达成 1 次/);
+    assert.deepEqual(saved.medals,['diversion']);assert.deepEqual(saved.highlightCounts,{diversion:1,sharpshooter:0,ironWall:0,sweep:0,reversal:0,tiebreak:0});
+    const text=draw(saved);assert.match(text,/军功 \+30.*围魏救赵.*生涯达成 1 次/);
     assert.doesNotMatch(text,/箭无虚发|秋风扫落叶|闪电破局|铜墙铁壁/);
   }
 });
@@ -152,17 +154,17 @@ test('malformed highlight evidence and forged rewards are rejected, forfeits are
 for(const [duration,min] of [[180000,35000],[240000,60000]] as const)test(`${duration}: merit at exact cutoff, legacy receipt and report explanation`,()=>{
   for(const [rank,award] of [[1,20],[2,15],[3,5],[4,0]] as const){
     const r=report(min,rank,false);
-    assert.equal(tieredMerit(r,false,true,'tiered-v2',duration),award);
-    assert.equal(tieredMerit(r,false,false,'tiered-v2',duration),0);
-    assert.equal(tieredMerit({...r,atMs:min-1},false,true,'tiered-v2',duration),0);
+    assert.equal(tieredMerit(r,false,true,duration),award);
+    assert.equal(tieredMerit(r,false,false,duration),0);
+    assert.equal(tieredMerit({...r,atMs:min-1},false,true,duration),0);
   }
-  assert.equal(tieredMerit(report(1),true,true,'tiered-v2',duration),30);
+  assert.equal(tieredMerit(report(1),true,true,duration),30);
   for(const at of [min-1,min]){
     const b=field(duration),p=profile(b);b.hasPlayerDispatch=true;b.result=report(at,2);b.status='finished';
     const r=settleMatch(p,b.id,now,'natural',()=>0);
     assert.equal(r.rankDeltaApplied,at===min?15:0);validateProfile(p);
     assert.equal(r.durationMs,duration);
-    if(at<min)assert.ok(draw(p).includes(`战斗满 ${min/1000} 秒`));
+    if(at<min){assert.ok(!draw(p).includes('战斗满'));assert.ok(draw(p,true).includes(`战斗满 ${min/1000} 秒`));}
     if(duration===180000&&at===min){delete r.durationMs;assert.throws(()=>validateProfile(p),/阶梯军功/);}
     if(at<min){delete r.durationMs;validateProfile(p);}
   }

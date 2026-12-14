@@ -88,7 +88,8 @@ test(`3x: ${cue}, archer volley and recall share a fixed origin, even when the r
   const send=applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id,march});
   assert.ok(send.ok);h.view.events(send.events);
   const a=b.armies[0]!,volley=a.volleyCheckAtMs!;
-  for(const t of [0,volley-1,volley,volley+150,1200]){
+  const recallAt=Math.max(1200,volley+150);
+  for(const t of [0,volley-1,volley,volley+150,recallAt]){
     h.view.events(advanceBattle(b,t));h.draw();
     const {x,y,lift}=h.checkCount();assert.equal(lift,0);
     const buff=h.texts.find(text=>text.value===cue)!;
@@ -99,7 +100,7 @@ test(`3x: ${cue}, archer volley and recall share a fixed origin, even when the r
   assert.ok(recall.ok);h.view.events(recall.events);h.draw();
   assert.deepEqual(h.checkCount(),before);
   assert.equal(h.texts.some(t=>t.value.includes('疾')),false);
-  for(const t of [1201,1400,a.arrivalAtMs-1]){
+  for(const t of [recallAt+1,recallAt+200,a.arrivalAtMs-1]){
     h.view.events(advanceBattle(b,t));h.draw();assert.equal(h.checkCount().lift,0);
   }
 });

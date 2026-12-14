@@ -1,5 +1,5 @@
 import {asNumber} from './fraction.ts';
-import {ENGAGEMENT_V1, passiveGain, GRAIN_PERCENT, rampartRule, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
+import {ENGAGEMENT_V1, passiveGain, GRAIN_PERCENT, RAMPART, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
 import { mapTheme, OUTPOST_GARRISON, PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
@@ -19,9 +19,13 @@ export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; 
 };
 export const CITY_ABILITY_IDS = Object.keys(CITY_ABILITIES) as CityAbility[];
 
-/** Versioned separately from map topology: old saves never acquire new abilities. */
+/** Basic lessons teach movement and retain only the fort tower. */
 export function cityAbilityLayout(map: MapDefinition, seed = 0, version:TopologySpec['version']=1): Map<string, CityAbility> {
   const result = new Map<string, CityAbility>();
+  if(map.tutorial&&map.id!=='L04'){
+    for(const c of map.camps)if(c.type==='fort')result.set(c.id,'tower');
+    return result;
+  }
   for (const c of map.camps.filter(c=>c.owner)) result.set(c.id,'grain');
   if(map.id==='L04')result.set('L04-E1','tower');
   const neutral=map.camps.filter(c=>!c.owner);
@@ -82,11 +86,11 @@ export function cityAbilityLayout(map: MapDefinition, seed = 0, version:Topology
 }
 
 export function abilityOf(b: Pick<Battle,'ruleRevision'>, c:Camp): CityAbility | undefined {
-  return b.ruleRevision==='1.8'?c.ability:undefined;
+  return c.ability;
 }
 export function weaponOf(b:Pick<Battle,'ruleRevision'>, c:Camp):'tower'|'stone'|'fire'|undefined {
   const ability=abilityOf(b,c);
-  return b.ruleRevision==='1.8'?(ability==='tower'||ability==='stone'||ability==='fire'?ability:undefined):c.type==='fort'?'tower':undefined;
+  return ability==='tower'||ability==='stone'||ability==='fire'?ability:undefined;
 }
 export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
   return kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?4800-(tier-1)*300:3200-(tier-1)*200;
@@ -94,11 +98,11 @@ export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
 export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?TOWER_RANGE:kind==='stone'?105:82; }
 /** Innate guard armour is separate from (and not silenced with) city abilities. */
 export function guardReduction(b:Pick<Battle,'engagementVersion'|'ruleRevision'>,c:Pick<Camp,'type'|'owner'>):number{
-  return b.engagementVersion===1&&b.ruleRevision==='1.8'&&c.owner&&c.type==='fort'?ENGAGEMENT_V1.guardReductionPercent:0;
+  return b.engagementVersion===1&&c.owner&&c.type==='fort'?ENGAGEMENT_V1.guardReductionPercent:0;
 }
 /** Resolve before subtracting losses or changing ownership, including simultaneous reinforcements. */
 export function garrisonProtection(b:Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'>,c:Camp,defenders=c.garrison):'wood'|'guard'|undefined{
-  if(!c.owner||b.ruleRevision!=='1.8'||(b.engagementVersion===1&&defenders<=0))return;
+  if(!c.owner||(b.engagementVersion===1&&defenders<=0))return;
   const guard=guardReduction(b,c);
   if(c.ability==='wood'&&c.feintUntil<=b.gameMs&&WOOD_PERCENT>=guard)return 'wood';
   if(guard)return 'guard';
@@ -109,8 +113,8 @@ export function bulwarkLayers(b:DefenseRules,c:Camp):number{
 }
 /** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
 export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true):number {
-  if(b.ruleRevision!=='1.8'||!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
-  const rule=rampartRule(b);
+  if(!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
+  const rule=RAMPART;
   const protection=includeInnate?garrisonProtection(b,c,defenders):undefined;
   const innate=protection==='wood'?WOOD_PERCENT:protection==='guard'?ENGAGEMENT_V1.guardReductionPercent:0;
   const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;

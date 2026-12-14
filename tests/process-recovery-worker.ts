@@ -1,3 +1,4 @@
+import {weaponOf} from '../src/core/city-abilities.ts';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
@@ -52,8 +53,8 @@ async function tickTo(at:number){while(session.match!.battle.gameMs<at){session.
 
 async function start(){
   session=make();await session.load();assert.equal(session.error,'');const p=session.profile!;
-  p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:2,march:2,supply:2,feint:2};p.passiveLevels={farming:2,logistics:2,fortification:2};p.rankPoints=60;p.highestRankPoints=scenario==='win'?80:90;
-  assert.equal(await session.start('A01'),true);const b=session.match!.battle;
+  p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:2,logistics:2,fortification:2};p.rankPoints=60;p.highestRankPoints=scenario==='win'?80:90;
+  assert.equal(await (session.selectDuration(240000),session.start('A01')),true);const b=session.match!.battle;
   b.camps.find(c=>c.id==='A01-P1')!.garrison=30;
   for(const f of b.factions)f.nextAiAtMs=10000;
   if(scenario==='tower'||scenario==='volley'){
@@ -66,7 +67,7 @@ async function start(){
     for(const c of b.camps){
       if(c.owner===null)c.owner=scenario==='win'?'P':'E1';
       c.garrison=c.owner==='P'?30:c.owner==='E1'&&scenario==='loss'?50:0;c.credit=fraction(0);
-      if(c.type==='fort')c.nextShotAtMs=240001;
+      const weapon=weaponOf(b,c);if(weapon)c.nextShotAtMs=240001;
     }
   }
   await session.pause();await session.resume();const beforeOperation=copy(session.profile!);
@@ -89,7 +90,7 @@ async function start(){
     if(barrier==='committed')await stop(`saved-${scenario}`,beforeOperation,session.profile!);
   }else{
     const accepted=scenario==='march'?await session.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4',march:true}):await session.action({kind:'card',cardId:scenario,targetId:scenario==='feint'?'A01-E1':'A01-P1'});
-    assert.equal(accepted,true);assert.equal(session.profile!.activeInventory[scenario],1);
+    assert.equal(accepted,true);assert.ok(session.match!.battle.factions[0]!.orders!.readyAt[scenario]>0);
     if(barrier==='committed')await stop('committed',beforeOperation,session.profile!);
   }
   assert.ok(saved);await send({kind:'complete',pid:process.pid,profile:copy(session.profile!),saved:copy(saved),beforeOperation,disk:await disk()});
@@ -99,7 +100,7 @@ async function restore(){
   session=make();await session.load();assert.equal(session.error,'');const loaded=copy(session.profile!),page=session.page,eventsOnLoad=copy(events),diskOnLoad=await disk();
   let blocked:Profile|null=null,manualResume:Profile|null=null,rejectedAnotherFormal:boolean|null=null;
   if(session.match){
-    rejectedAnotherFormal=!(await session.start('A02'));blocked=copy(session.profile!);assert.equal(rejectedAnotherFormal,true);
+    rejectedAnotherFormal=!(await (session.selectDuration(240000),session.start('A02')));blocked=copy(session.profile!);assert.equal(rejectedAnotherFormal,true);
   }
   session.tick(250);await idle(session);const paused=copy(session.profile!);
   if(session.match){

@@ -99,9 +99,9 @@ test('H03 H04 H05: troop arrival, commands and win/loss have distinct sound vari
 });
 test('H11: settled overflow and equal opposing arrivals produce one arrival sound without a capture command',()=>{
   for(const initial of [48,50,'clash'] as const){
-    const {audio,oscillators}=harness(),b=createBattle('A01',{id:`arrival-${initial}`,ruleRevision:'1.5'});
+    const {audio,oscillators}=harness(),b=createBattle('A01',{id:`arrival-${initial}`,ruleRevision:'1.8'});
     const left=b.camps.find(c=>c.id==='A01-N2')!,right=b.camps.find(c=>c.id==='A01-N3')!,target=b.camps.find(c=>c.id==='A01-N5')!;
-    left.owner='P';left.garrison=20;target.owner=initial==='clash'?'E1':'P';target.garrison=initial==='clash'?0:initial;target.nextShotAtMs=2000;
+    left.x=target.x+50;left.y=target.y;right.x=target.x-50;right.y=target.y;    left.owner='P';left.garrison=20;target.owner=initial==='clash'?'E1':'P';target.garrison=initial==='clash'?0:initial;target.nextShotAtMs=2000;
     assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sourceId:left.id,targetId:target.id,sequence:1}).ok);
     if(initial==='clash'){
       right.owner='E2';right.garrison=20;

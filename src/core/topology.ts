@@ -47,7 +47,7 @@ export function seededRandom(seed:number):()=>number {
   let state=seed>>>0;
   return ()=>{state=(state+0x6d2b79f5)>>>0;let n=state;n=Math.imul(n^(n>>>15),n|1);n^=n+Math.imul(n^(n>>>7),n|61);return ((n^(n>>>14))>>>0)/4294967296;};
 }
-const THEMES=[
+export const MAP_THEMES=[
   {id:1,name:'均衡常规',troop:null,ability:null},
   {id:2,name:'重防铁壁',troop:'fort',ability:'wood'},
   {id:3,name:'奔袭平原',troop:'relay',ability:'drum'},
@@ -55,7 +55,7 @@ const THEMES=[
 ] as const;
 export function mapTheme(seed:number){
   // Separate streams keep site count, retry count, faction shuffle and abilities independent.
-  return THEMES[Math.floor(seededRandom(seed^0x2ac73bf1)()*THEMES.length)]!;
+  return MAP_THEMES[Math.floor(seededRandom(seed^0x2ac73bf1)()*MAP_THEMES.length)]!;
 }
 export const OUTPOST_GARRISON=4;
 export function randomTopology(template:TopologyTemplate,seed:number):TopologySpec{

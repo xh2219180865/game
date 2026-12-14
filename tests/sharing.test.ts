@@ -21,7 +21,7 @@ test('wechat input cancel, failure and unsupported versions are safe',async()=>{
 test('WeChat retries invalid input with the same draft and lets the user cancel or repair it',async()=>{
   let prompt!:Parameters<NonNullable<WechatSharingApi['showModal']>>[0];
   const p=wechatSharing({showModal:o=>{prompt=o;}});
-  const code=encodeCampaign({topology:{version:2,template:'pass',seed:0},durationMs:180000,aiVersion:1,difficulty:'normal',passives:{farming:0,fortification:0,logistics:0}});
+  const code=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:2,template:'pass',seed:0},durationMs:180000,aiVersion:1,difficulty:'normal',passives:{farming:0,fortification:0,logistics:0}});
   const request=p.requestCode(value=>!!parseCampaign(value));
   assert.equal(prompt.title,'输入战役令');
   for(const content of ['','MD1.broken',code+'!']){
@@ -39,7 +39,7 @@ test('untrusted launch shapes are ignored and clipboard text includes the full c
   for(const q of [null,undefined,[],3,'campaign=x',{}, {campaign:{bad:true}}])assert.equal(launchCampaign(q),null);assert.equal(launchCampaign({campaign:'code'}),'code');assert.equal(shareText({title:'a'}),'a');
 });
 test('launch query accepts raw or escaped scores exactly once and rejects malformed input',async()=>{
-  const campaign={topology:{version:2,template:'pass',seed:0},durationMs:180000,aiVersion:1,difficulty:'normal',
+  const campaign={engagementVersion:1,tuningVersion:1,topology:{version:2,template:'pass',seed:0},durationMs:180000,aiVersion:1,difficulty:'normal',
     passives:{farming:1,fortification:0,logistics:0},score:{won:true,camps:3,troops:4,atMs:100000,rank:1}} as const;
   const code=encodeCampaign(campaign),escaped=code.replaceAll('.','%2E');
   for(const value of [code,escaped])assert.deepEqual(parseCampaign(launchCampaign({campaign:value})),campaign);

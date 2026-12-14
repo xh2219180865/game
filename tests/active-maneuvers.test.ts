@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
@@ -32,7 +33,7 @@ function finish(p:Profile,rank:1|2|4,dispatched=true){
   b.hasPlayerDispatch=dispatched;b.status='finished';b.gameMs=b.deadlineMs!;
   b.result={atMs:b.gameMs,reason:'deadline',playerRank:rank,independentWinner:rank===1?'P':'E1',
     ranks:{P:rank,E1:rank===1?2:1},stats:[{faction:'P',rank,camps:rank===1?4:1,troops:60},{faction:'E1',rank:rank===1?2:1,camps:3,troops:40}]};
-  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,meritPolicy:'tiered-v2',startWeekId:p.weekId,realStartedAt:now};
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,startWeekId:p.weekId,realStartedAt:now};
   return settleMatch(p,b.id,now,'natural',()=>.1);
 }
 
@@ -102,7 +103,7 @@ test('a locked deck cannot be saved and a stale slot cannot block either challen
     assert.equal(s.error,'');assert.deepEqual(s.strategyLoadout,ALL_ACTIVE_IDS);
     p.strategyLoadout=[...deck];
     const expected=['mobilize',...deck.slice(1)];
-    const code=invitation?s.preparationCode()!:encodeCampaign({topology:{version:1,template:'pass',seed:32},
+    const code=invitation?s.preparationCode()!:encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:1,template:'pass',seed:32},
       aiVersion:1,durationMs:240000,difficulty:'normal',passives:p.passiveLevels});
     if(invitation){assert.ok(s.receiveChallenge(code));assert.ok(await s.acceptChallenge(code));}
     else {assert.ok(s.importCampaign(code));assert.deepEqual(factionOf(s.formalPreview,'P')!.orders!.equipped,expected);assert.ok(await s.startFormal());}
@@ -201,11 +202,10 @@ test('locked cards explain both routes without equipping, and the report precede
   s.page='prepare';draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
 });
 
-test('legacy inventory marches remain valid without admitting cards outside the old rules',()=>{
-  const b=createBattle('L01',{id:'legacy',ruleRevision:'1.6'});
-  factionOf(b,'P')!.inventory.march=2;
-  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'L01-P1',targetId:'L01-N1',march:true}).ok);
-  assert.deepEqual(b.maneuverUses,{march:1});validateBattle(b);
+test('basic lessons reject forced marches and invalid use logs',()=>{
+  const b=createBattle('L01',{id:'lesson',ruleRevision:'1.8'});
+  assert.ok(!applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'L01-P1',targetId:'L01-N1',march:true}).ok);
+  assert.equal(b.maneuverUses,undefined);validateBattle(b);
   assert.throws(()=>validateBattle({...b,maneuverUses:{ambush:1}}),/施放/);
 });
 

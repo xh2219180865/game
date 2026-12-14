@@ -24,7 +24,7 @@ async function reset(){
   session=new GameSession({storage,now:()=>Date.now(),random:()=>.3,notify:message=>view?.notify(message),events:events=>view.events(events),present:event=>view.present(event)});
   view=new GameView(ctx,session);resize();await session.load();
   const p=session.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];
-  p.activeInventory={mobilize:9,march:9,supply:9,feint:9};p.settings.reducedMotion=params.get('motion')==='reduced';p.settings.sound=false;
+  p.settings.reducedMotion=params.get('motion')==='reduced';p.settings.sound=false;
   await session.start('A01',false,{version:1,template:'radial',seed:PRESET_SEEDS.radial});
   const b=session.match!.battle,home=b.camps.find(c=>c.id==='A01-P1')!,target=b.camps.find(c=>c.id==='A01-N4')!,center=b.camps.find(c=>c.id==='A01-N5')!;
   home.tier=3;home.garrison=80;target.owner='E1';target.garrison=12;center.owner='E1';center.nextShotAtMs=SHOT_INTERVAL[center.tier];

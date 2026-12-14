@@ -88,15 +88,15 @@ export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owne
     const radius=campRingRadius(tier,scale)*1.26;
     c.save();c.globalAlpha*=.72;c.translate(0,12);c.scale(radius,radius*.40);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
   }
-  if(tier===3){
-    // A static, low double rim belongs to the ground, never to the capacity gauge.
-    c.setLineDash([]);c.globalAlpha*=.84;
-    c.beginPath();c.ellipse(0,0,34*scale,13*scale,0,0,Math.PI*2);
-    c.lineWidth=2.8;c.strokeStyle='#39220DD1';c.stroke();
-    c.lineWidth=1.3;c.strokeStyle='#DBB66A';c.stroke();
-    c.beginPath();c.ellipse(0,0,31.5*scale,10.5*scale,0,0,Math.PI*2);
-    c.lineWidth=2;c.strokeStyle=owner?CITY_DYES[owner]:'#73777B';c.stroke();
-  }
+  // A round court in ground perspective covers the overlapping road ends.
+  const radius=(25+3*tier)*scale;
+  c.setLineDash([]);c.beginPath();c.ellipse(0,0,radius,radius*.56,0,0,Math.PI*2);
+  c.fillStyle=owner?'#493C2BED':'#52483BEC';c.fill();
+  c.lineWidth=3*scale;c.strokeStyle='#33281DCF';c.stroke();
+  c.lineWidth=1.25*scale;c.strokeStyle=tier===3?'#DBB66A':'#D1BC94CA';c.stroke();
+  c.beginPath();c.ellipse(0,0,radius-2.5*scale,radius*.56-2.5*scale,0,0,Math.PI*2);
+  c.fillStyle=owner?CITY_DYES[owner]+'94':'#998B7566';c.fill();
+  c.lineWidth=2*scale;c.strokeStyle=owner?CITY_DYES[owner]:'#C0AE92';c.stroke();
   c.restore();
 }
 

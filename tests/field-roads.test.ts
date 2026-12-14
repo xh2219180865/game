@@ -29,17 +29,20 @@ for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])test(`${id}: every re
         else assert.ok(layer.path.length>=8&&layer.path.length<=16,'wear remains a bounded batch of two to four ground patches');
         assert.match(String(layer.color),/^#[0-9A-F]{8}$/i,'soil layers expose the terrain beneath them');
         assert.ok(parseInt(String(layer.color).slice(7),16)<255,'no opaque ribbon covers the ground texture');
-        const widths=new Set<number>();
+        const widths=new Set<number>();let start=Infinity,end=-Infinity;
         for(const [x,y]of layer.path){
           const along=((x!-from.x)*dx+(y!-from.y)*dy)/length,across=((x!-from.x)*-dy+(y!-from.y)*dx)/length;
-          assert.ok(along>=15&&along<=length-15,'roads stop inside their own camp approach');
+          assert.ok(along>=-1e-8&&along<=length+1e-8,'no road overshoots the cities');
+          start=Math.min(start,along);end=Math.max(end,along);
           assert.ok(Math.abs(across)<=8*scale+1e-8,'soil detail stays within the new 16px shoulder around the real straight army route');widths.add(Math.round(Math.abs(across)*100));
         }
-        if(index<3)assert.ok(widths.size>3,'road edges vary without diverting the army centreline');
+        if(index<3){
+          assert.ok(start<1e-8&&end>length-1e-8,'each layer reaches both ground centres');
+          assert.ok(widths.size>3,'road edges vary without diverting the army centreline');
+        }
       }
     }
     assert.equal(JSON.stringify(b),before);assert.ok(!d.calls.includes('fillText')&&!d.calls.includes('drawImage'));
     const repeat=drawing();drawRoads(repeat.ctx,b,point,null,scale);assert.deepEqual(repeat.fills,d.fills,'redraw never flickers or changes road geometry');
   }
-  const legacy=drawing();drawRoads(legacy.ctx,{...b,ruleRevision:'1.5'},p=>p,null);assert.equal(legacy.calls.length,0,'legacy unrestricted dispatch must not acquire a new road network');
 });

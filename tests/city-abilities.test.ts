@@ -35,11 +35,11 @@ test('city abilities: all six exist, equal starts, deterministic maps and restra
 });
 
 test('city abilities: grain boosts natural production only, including exact split-frame simulation',()=>{
-  const b=fresh(),c=b.camps.find(c=>c.owner==='P')!,plain=structuredClone(b);
-  plain.ruleRevision='1.7';assert.equal(asNumber(productionRate(b,c,factionOf(b,'P'),0)),1.17);
+  const b=fresh(),c=b.camps.find(c=>c.owner==='P')!;
+  assert.equal(asNumber(productionRate(b,c,factionOf(b,'P'),0)),1.17);
   applyBattleAction(b,{kind:'card',cardId:'mobilize',faction:'P',sequence:1,targetId:c.id});
   const split=structuredClone(b);advanceBattle(b,6000);for(let t=17;t<6000;t+=17)advanceBattle(split,t);advanceBattle(split,6000);
-  assert.deepEqual(split,b);assert.equal(c.garrison,50); // Natural production stops at capacity; the last partial recruit does not round up.
+  assert.deepEqual(split,b);assert.equal(c.garrison,45);assert.equal(b.strategyStats!.recruits,18);
   const neutral=b.camps.find(c=>!c.owner)!;assert.equal(asNumber(productionRate(b,neutral,undefined,0)),0);
 });
 
@@ -112,7 +112,7 @@ test('city abilities: new orders have no two-card restriction; duplicate/cooling
   for(const id of ['mobilize','march','supply','feint'] as const)assert.equal(orderReady(b,p,id),true);
   const before=structuredClone(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:'missing',faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:1}).ok,true);
-  assert.equal(orderReady(b,p,'supply'),false);assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(p.inventory.supply,0);
+  assert.equal(orderReady(b,p,'supply'),false);assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(p.orders!.readyAt.supply,24000);
   const used=structuredClone(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:2}).ok,false);assert.deepEqual(b,used);
   b.status='paused';const paused=structuredClone(b);advanceBattle(b,5000);assert.deepEqual(b,paused);validateBattle(b);
 });
@@ -122,7 +122,7 @@ test('city abilities: malformed abilities, credits, inspired snapshots and weapo
     const b=fresh();mutate(b);assert.throws(()=>validateBattle(b));
   }
   const b=createBattle('A01',{id:'old'});b.camps[0]!.ability='wood';assert.throws(()=>validateBattle(b));
-  assert.throws(()=>createBattle('L01',{id:'bad',ruleRevision:'1.8'}));
+  assert.throws(()=>createBattle('L01',{id:'bad',ruleRevision:'1.7'}));
 });
 
 test('city abilities: actual AI battles keep valid clocks and saveable state on all templates',()=>{
@@ -145,17 +145,17 @@ test('open strategies: arrow rain needs adjacent support and damages real enemie
   assert.equal(applyBattleAction(invalid,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1}).ok,false);assert.deepEqual(invalid,before);
   const hostile=army(b,target,target.x+15,target.y,5),friendly={...army(b,target,target.x+15,target.y,5),faction:'P' as const};b.armies=[hostile,friendly];
   const r=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});assert.equal(r.ok,true);
-  assert.equal(target.garrison,14);assert.equal(target.owner,'E1');assert.equal(hostile.remainingCount,2);assert.equal(friendly.remainingCount,5);
-  assert.equal(r.events.find(e=>e.type==='card')?.sourceId,'A01-P1');assert.equal(p.orders!.readyAt.barrage,28000);
+  assert.equal(target.garrison,14);assert.equal(target.owner,'E1');assert.equal(hostile.remainingCount,3);assert.equal(friendly.remainingCount,5);
+  assert.equal(r.events.find(e=>e.type==='card')?.sourceId,'A01-P1');assert.equal(p.orders!.readyAt.barrage,32000);
   const after=structuredClone(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:2}).ok,false);assert.deepEqual(b,after);
 });
 
-test('open strategies: rampart works at full capacity, expires exactly and stacks with wood up to 50%',()=>{
+test('open strategies: rampart works at full capacity, expires exactly and stacks with wood up to 55%',()=>{
   for(const kind of ['grain','wood'] as const){
     const b=fresh(),c=owned(b,kind);c.garrison=50;
     assert.equal(applyBattleAction(b,{kind:'card',cardId:'rampart',targetId:c.id,faction:'P',sequence:1}).ok,true);
-    assert.equal(defendedDamage(b,c,10),kind==='wood'?5:6);assert.equal(c.garrison,50);assert.equal(c.rampartUntil,6000);
-    const split=structuredClone(b);advanceBattle(b,6000);advanceBattle(split,5999);assert.equal(split.camps.find(x=>x.id===c.id)!.rampartUntil,6000);advanceBattle(split,6000);assert.deepEqual(split,b);
+    assert.equal(defendedDamage(b,c,10),kind==='wood'?4:5);assert.equal(c.garrison,50);assert.equal(c.rampartUntil,7000);
+    const split=structuredClone(b);advanceBattle(b,7000);advanceBattle(split,6999);assert.equal(split.camps.find(x=>x.id===c.id)!.rampartUntil,7000);advanceBattle(split,7000);assert.deepEqual(split,b);
     assert.equal(c.rampartUntil,0);assert.equal(defendedDamage(b,c,10),kind==='wood'?8:10);
   }
 });
@@ -163,8 +163,8 @@ test('open strategies: rampart works at full capacity, expires exactly and stack
 test('open strategies: failed new casts and malformed new cooldowns cannot change or bypass rules',()=>{
   const b=fresh(),c=b.camps.find(c=>c.owner==='P')!;c.feintUntil=6000;const before=structuredClone(b);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'rampart',targetId:c.id,faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
-  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=28001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=6001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
-  const old=createBattle('A01',{id:'old-orders',ruleRevision:'1.7'}),oldBefore=structuredClone(old);
+  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=7001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
+  const old=createBattle('A01',{id:'old-orders',ruleRevision:'1.8'}),oldBefore=structuredClone(old);
   assert.equal(applyBattleAction(old,{kind:'card',cardId:'barrage',targetId:'A01-E1',faction:'P',sequence:1}).ok,false);assert.deepEqual(old,oldBefore);
 });
 

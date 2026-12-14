@@ -23,7 +23,7 @@ function originalsUnchanged(m:ReturnType<typeof memory>){assert.deepEqual(SLOT_K
 for(const mode of ['cards','reward','reward-logistics','reward-fortification'] as const)test(`WeChat audit ${mode}: preset passes real profile and envelope validation`,()=>{
   const p=createWechatAuditProfile(mode,NOW);validateProfile(p);
   assert.deepEqual(decodeEnvelope(JSON.stringify(envelopeFor(p,1,NOW))).data,p);
-  assert.deepEqual(p.activeInventory,{mobilize:3,march:3,supply:3,feint:3});
+  assert.equal(p.unlockedActiveManeuvers.slice(0,6).length,6);assert.ok(!('activeInventory' in p));
   if(mode==='cards'){
     assert.equal(p.activeMatch?.battle.mapId,'A01');assert.ok(p.activeMatch!.battle.factions.every(f=>f.nextAiAtMs>240000));
   }else{

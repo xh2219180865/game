@@ -17,18 +17,14 @@ function trap(b:Battle,from='E3') {
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'ambush',targetId:roadId(camp(b,from).id,'A02-N4'),sequence:1,faction:'P'}).ok);
 }
 
-test('the pass AI predicts an ambushed charge at its actual arrival; old battles retain the old decision',()=>{
+test('the pass AI predicts an ambushed charge at its actual arrival',()=>{
   for(const current of [true,false]){
     const b=pass(current);
     advanceSimulation(b,12000);trap(b);
-    const saved=cloneBattle(b),events=advanceSimulation(b,16257).filter(e=>e.faction==='E3');
-    if(!current){
-      assert.deepEqual(events.map(e=>e.type),['upgrade']);
-      continue;
-    }
-    assert.deepEqual(events.map(e=>[e.atMs,e.type,e.amount]),[[12900,'dispatch',22],[16257,'arrival',16],[16257,'capture',8]]);
-    for(let t=12250;t<16257;t+=250)advanceSimulation(saved,t);
-    advanceSimulation(saved,16257);assert.deepEqual(saved,b);
+    const saved=cloneBattle(b),events=advanceSimulation(b,16928).filter(e=>e.faction==='E3');
+    assert.deepEqual(events.map(e=>[e.atMs,e.type,e.amount]),[[12900,'dispatch',22],[16400,'upgrade',10],[16928,'arrival',16],[16928,'capture',8]]);
+    for(let t=12250;t<16928;t+=250)advanceSimulation(saved,t);
+    advanceSimulation(saved,16928);assert.deepEqual(saved,b);
   }
 });
 
@@ -60,8 +56,8 @@ test('a coordinated attack waits for the second, slowed column before grading th
   const second=chooseAiAction(b,'E3');
   assert.ok(second?.kind==='dispatch'&&second.sourceId==='A02-N2'&&!second.march);
   assert.ok(applyBattleAction(b,second).ok);
-  advanceBattle(b,10180);assert.equal(target.owner,null);
-  advanceBattle(b,10181);assert.equal(target.owner,'E3');assert.equal(target.garrison,2);
+  advanceBattle(b,11517);assert.equal(target.owner,null);
+  advanceBattle(b,11518);assert.equal(target.owner,'E3');assert.equal(target.garrison,2);
 });
 
 function siege(garrison=28,current=true) {
@@ -83,7 +79,7 @@ for(const order of ['feint','barrage'] as const)test(`normal AI prepares a short
   const resumed=cloneBattle(b),launch=advanceSimulation(b,16400).filter(e=>e.faction==='E3');
   assert.deepEqual(launch.map(e=>[e.atMs,e.reason,e.targetId]),[[16400,'march','A02-N4']]);
   assert.equal(ready.march,16400+tacticCooldown(b,'march'));assert.equal(actor.lastActionSequence,seq+2);
-  advanceSimulation(b,18781);advanceSimulation(resumed,18781);
+  advanceSimulation(b,20087);advanceSimulation(resumed,20087);
   assert.equal(camp(b,'N4').owner,'E3');assert.ok(camp(b,'N4').garrison>=2);
   assert.deepEqual(resumed,b);
 });
@@ -94,7 +90,7 @@ test('the AI skips wasted, unavailable and illegal setups, and never adds them t
   camp(blocked,'E3').feintUntil=17500;
   const cooling=siege();factionOf(cooling,'E3')!.orders!.readyAt.march=23500;
   const beginner=siege();beginner.ai!.difficulty='beginner';
-  for(const b of [blocked,cooling,beginner,siege(28,false),siege(40),siege(25)]){
+  for(const b of [blocked,cooling,beginner,siege(40),siege(22)]){
     const events=advanceSimulation(b,12900);
     assert.ok(!events.some(e=>e.faction==='E3'&&e.type==='card'&&(e.reason==='feint'||e.reason==='barrage')));
   }

@@ -63,7 +63,7 @@ test('legacy battle has original cadence and rejects malformed new AI state',()=
 });
 test('formal session snapshots selected difficulty and reload preserves battle behaviour',async()=>{
  const data=new Map<string,string>(),options={storage:{async read(k:string){return data.get(k)??null;},async write(k:string,v:string){data.set(k,v);},async remove(k:string){data.delete(k);}},now:()=>Date.parse('2026-12-03T12:00:00+08:00'),random:()=>.3,notify:()=>{},events:()=>{}};
- const s=new GameSession(options);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];
+ const s=new GameSession(options);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];
  s.selectDifficulty('normal');assert.ok(await s.startFormal());assert.equal(s.match!.battle.ai!.difficulty,'normal');s.selectDifficulty('beginner');assert.equal(s.aiDifficulty,'normal');
  const restored=new GameSession(options);await restored.load();assert.equal(restored.match!.battle.ai!.difficulty,'normal');assert.equal(restored.aiDifficulty,'normal');validateBattle(restored.match!.battle);
 });
@@ -88,7 +88,7 @@ for(const template of ['pass','poisson'] as const)test(`${template}: policy runs
 });
 test('failed formal save does not create an AI match or change selected difficulty',async()=>{
  let fail=false;const data=new Map<string,string>();const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('write failed');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>Date.parse('2026-12-03T12:00:00+08:00'),random:()=>.3,notify:()=>{},events:()=>{}});
- await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];
+ await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];
  s.selectDifficulty('normal');s.selectDifficulty('unknown' as never);assert.equal(s.aiDifficulty,'normal');fail=true;
  assert.equal(await s.startFormal(),false);assert.equal(s.match,null);assert.ok(s.error);assert.equal(s.aiDifficulty,'normal');
 });

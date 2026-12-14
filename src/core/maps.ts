@@ -17,11 +17,10 @@ function map(id: MapId, name: string, description: string, rows: NodeRow[], timi
     camps: rows.map(([suffix, x, y, owner, type, tier, garrison]): CampSeed => ({ id: `${id}-${suffix}`, x, y, owner, type, tier, garrison })) };
 }
 
-const legacyA01 = map('A01', '四旗争城', '先扩张，也别空了最后一城。', [
+const baseA01 = map('A01', '四旗争城', '先扩张，也别空了最后一城。', [
   ['P1',75,430,'P','barracks',1,20], ['E1',285,430,'E1','barracks',1,20], ['E2',75,110,'E2','barracks',1,20], ['E3',285,110,'E3','barracks',1,20],
   ['N1',180,120,null,'barracks',1,8], ['N2',75,270,null,'archery',1,8], ['N3',285,270,null,'archery',1,8], ['N4',180,420,null,'barracks',1,8], ['N5',180,270,null,'fort',1,10],
 ]);
-export const LEGACY_A01_CAMPS: readonly CampSeed[] = legacyA01.camps;
 // Keep the original geometry while opening diagonal space between the four fronts.
 // One ULP inward avoids a rotated 160 becoming 160.00000000000003 and adding 1 ms to ceil-based travel.
 const a01Cos = Math.cos(Math.PI / 20) * (1 - Number.EPSILON);
@@ -42,7 +41,7 @@ export const MAPS: Record<MapId, MapDefinition> = {
   L04: map('L04', '奇策破敌', '火烧连营压制箭塔、削弱铁壁，再用急行强袭夺城。', [
     ['P1',120,385,'P','relay',2,64], ['E1',240,155,'E','fort',2,48],
   ]),
-  A01: { ...legacyA01, camps: LEGACY_A01_CAMPS.map(c => ({ ...c,
+  A01: { ...baseA01, camps: baseA01.camps.map(c => ({ ...c,
     x: 180 + (c.x - 180) * a01Cos - (c.y - 270) * a01Sin,
     y: 270 + (c.x - 180) * a01Sin + (c.y - 270) * a01Cos,
   })) },
@@ -60,7 +59,6 @@ export function battleMap(b: Pick<Battle,'mapId'|'topology'>):MapDefinition { re
 
 export function neighbors(b: Pick<Battle,'mapId'|'ruleRevision'|'camps'|'topology'>, id: string): string[] {
   if (!b.camps.some(c=>c.id===id)) return [];
-  if (b.ruleRevision==='1.5') return b.camps.filter(c=>c.id!==id).map(c=>c.id);
   return battleMap(b).roads.flatMap(([a,z])=>a===id?[z]:z===id?[a]:[]);
 }
 

@@ -64,7 +64,6 @@ export class CityAbilityFeedback {
   private seen=0;
   reset():void{this.pulses.clear();this.grainAt.clear();this.seen=0;}
   consume(b:Battle,events:readonly BattleEvent[],reduced=false):void{
-    if(b.ruleRevision!=='1.8')return;
     for(const e of events){
       if(e.id<=this.seen||!Number.isFinite(e.atMs)||e.atMs<0||e.atMs>b.gameMs)continue;
       this.seen=e.id;

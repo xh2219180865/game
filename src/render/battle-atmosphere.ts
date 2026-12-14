@@ -1,3 +1,4 @@
+import type { FieldProjection } from './field-projection.ts';
 import {factionColor} from './faction-palette.ts';
 import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
@@ -49,29 +50,30 @@ export class BattleParticles {
       }
     }
   }
-  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,ox:number,oy:number,k:number,reduced:boolean):void{
+  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,ox:number,oy:number,k:number,reduced:boolean,project?:FieldProjection):void{
     if(reduced){for(const p of this.pool)p.life=0;return;}
     c.save();const opacity=c.globalAlpha;
     for(const p of this.pool){
       if(!p.life)continue;const age=b.gameMs-p.start;if(age<0)continue;if(age>=p.life){p.life=0;continue;}
-      const t=age/1000,fade=1-age/p.life;
+      const t=age/1000,fade=1-age/p.life,origin=project?.(p.x,p.y);
+      const px=origin?.x??ox+p.x*k,py=origin?.y??oy+p.y*k;
       if(p.kind==='spark'){
-        const u=age/p.life,x=ox+(p.x+p.vx*t*1.6)*k,y=oy+(p.y+p.vy*t*1.8+29*t*t)*k;
+        const u=age/p.life,x=px+p.vx*t*1.6*k,y=py+(p.vy*t*1.8+29*t*t)*k;
         c.globalAlpha=opacity*fade*fade;c.strokeStyle=p.color;c.lineWidth=2.6-u*1.5;c.lineCap='round';
         c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.25*k,y+p.vy*.25*k);c.stroke();continue;
       }
       c.globalAlpha=opacity*fade*(p.kind==='smoke'?.22:.75);c.fillStyle=p.color;
       if(p.kind==='stone'){
-        const x=ox+(p.x+p.vx*t)*k,y=oy+(p.y+p.vy*t+78*t*t)*k;
+        const x=px+p.vx*t*k,y=py+(p.vy*t+78*t*t)*k;
         c.fillStyle='#483529';c.fillRect(x,y,3.6*k,3*k);c.fillStyle=p.color;c.fillRect(x,y,2.8*k,1.6*k);continue;
       }
       if(p.kind==='ember'){
-        const x=ox+(p.x+p.vx*t)*k,y=oy+(p.y+p.vy*t)*k;
+        const x=px+p.vx*t*k,y=py+(p.vy*t)*k;
         c.lineCap='round';c.strokeStyle=p.color;c.lineWidth=4*fade*k;
         c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.05*k,y-8*fade*k);c.stroke();
         c.strokeStyle='#FFE47E';c.lineWidth=1.5*fade*k;c.stroke();continue;
       }
-      c.beginPath();c.arc(ox+(p.x+p.vx*t)*k,oy+(p.y+p.vy*t+(p.kind==='smoke'?0:10*t*t))*k,p.radius*(p.kind==='smoke'?1+t*2:1)*Math.max(.6,k),0,Math.PI*2);c.fill();
+      c.beginPath();c.arc(px+p.vx*t*k,py+(p.vy*t+(p.kind==='smoke'?0:10*t*t))*k,p.radius*(p.kind==='smoke'?1+t*2:1)*Math.max(.6,k),0,Math.PI*2);c.fill();
     }c.restore();
   }
 }

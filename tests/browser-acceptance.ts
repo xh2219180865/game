@@ -62,8 +62,9 @@ document.querySelector('#lesson')!.addEventListener('click',()=>void run(async()
 document.querySelector('#formal')!.addEventListener('click',()=>void run(async()=>{
   if(scenario==='week')testNow=Date.parse('2026-09-13T23:59:59+08:00');
   data.clear();fault=null;unreadable=false;events=[];notices=[];connect();await session.load();const p=session.profile!;
-  p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:3,march:3,supply:3,feint:3};
+  p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];
   p.settings.reducedMotion=new URLSearchParams(location.search).get('motion')==='reduced';p.settings.sound=new URLSearchParams(location.search).get('sound')!=='off';
+  if(scenario==='query'||scenario==='tactical'||scenario==='topology')p.conquest!.inherited=3;
   if(scenario==='cities'){session.page='prepare';return;}
   if(scenario==='topology'){session.page='prepare';return;}
   if(scenario==='card-identity'){
@@ -83,7 +84,6 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
   }
   if(scenario==='last-camp'){
     const prepared=createLastCampNotice(session.match!.battle.id);session.profile!.activeMatch!.battle=prepared.battle;
-    session.profile!.activeInventory={...prepared.battle.factions.find(f=>f.id==='P')!.inventory};
     await session.pause();await session.resume();
   }
   if(scenario==='deadline'){
@@ -95,7 +95,6 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
   if(scenario==='army-pressure'){
     const pressure=createStatePressure(session.match!.battle.id);
     session.profile!.activeMatch!.battle=pressure.battle;
-    session.profile!.activeInventory={...pressure.battle.factions.find(f=>f.id==='P')!.inventory};
     await session.pause();await session.resume();
   }
   if(scenario==='dispatch-growth'){
@@ -135,12 +134,10 @@ document.querySelector('#formal')!.addEventListener('click',()=>void run(async()
     await session.pause();await session.resume();
   }
   if(scenario==='crossing'){
-    // Historical crossing trajectories deliberately exercise a restored v1.5 battle.
-    const current=session.match!.battle;session.match!.battle=createBattle('A01',{id:current.id,ruleRevision:'1.5',firstDragCompleted:true,inventory:p.activeInventory,passives:p.passiveLevels});
     const b=session.match!.battle,tower=b.camps.find(c=>c.id==='A01-N5')!;
     tower.owner='E2';tower.nextShotAtMs=2000;
     for(const f of b.factions)f.nextAiAtMs=10000;
-    const sent=applyBattleAction(b,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-E1',targetId:'A01-E2'});
+    const sent=applyBattleAction(b,{kind:'dispatch',faction:'E1',sequence:1,sourceId:'A01-E1',targetId:'A01-N3'});
     if(!sent.ok)throw new Error(sent.reason);events.push(...sent.events);view.events(sent.events);
     await session.pause();await session.resume();
   }
@@ -152,9 +149,8 @@ if(scenario==='week'){
 const resultPreset=document.createElement('button');resultPreset.textContent='载入结算响应测试';document.querySelector('#formal')!.after(resultPreset);
 resultPreset.addEventListener('click',()=>void run(async()=>{
   data.clear();fault=null;unreadable=false;events=[];notices=[];connect();await session.load();const p=session.profile!,losing=scenario==='result-loss';
-  p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['mobilize','supply','farming'];p.rankPoints=losing?210:209;p.highestRankPoints=p.rankPoints;
-  if(scenario==='card-result')p.activeInventory.supply=3;
-  await session.start('A01');const b=session.match!.battle;b.hasPlayerDispatch=true;b.gameMs=239999;
+  p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['farming','logistics','fortification'];p.rankPoints=losing?210:209;p.highestRankPoints=p.rankPoints;
+  session.selectDuration(240000);await (session.selectDuration(240000),session.start('A01'));const b=session.match!.battle;b.hasPlayerDispatch=true;b.gameMs=239999;
   for(const f of b.factions)f.nextAiAtMs=240001;
   for(const c of b.camps){c.credit=fraction(0);if(c.owner)c.garrison=c.owner==='P'?(losing?1:40):(losing?40:10);if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}
   await session.pause();await session.resume();
@@ -163,12 +159,12 @@ const choicePreset=document.createElement('button');choicePreset.textContent='�
 document.querySelector('#formal')!.after(choicePreset);
 choicePreset.addEventListener('click',()=>void run(async()=>{
   data.clear();fault=null;unreadable=false;events=[];notices=[];connect();await session.load();const p=session.profile!;
-  p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['mobilize','supply','farming'];
+  p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.unlockedCardIds=['farming','logistics','fortification'];
   if(scenario==='passive-reward'){
     p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels[rewardKind]=3;
     p.settings.reducedMotion=new URLSearchParams(location.search).get('motion')==='reduced';
   }
-  await session.start('A01');const b=session.match!.battle;
+  await (session.selectDuration(240000),session.start('A01'));const b=session.match!.battle;
   // Controlled deadline fixture; production settlement/choice/storage still run, without persistent player rewards.
   b.hasPlayerDispatch=true;b.gameMs=239999;
   for(const f of b.factions)f.nextAiAtMs=240001;
@@ -241,7 +237,7 @@ let signature='';
 function render(){
   drawnLabels=[];
   view.draw(performance.now());const b=session.match?.battle;
-  status.textContent=[scenario==='tactical'?`仅内存测试数据；正常时钟 ${realtime?'运行':'停止'}，规则 ${b?.ruleRevision??'待开局'}。`:scenario==='dispatch-growth'?'仅内存测试数据；拖拽内按预设推进时钟。':'仅内存测试数据；时钟只由按钮推进。',scenario==='attack-restoration'?'预设：左己弓营与中心敌塔，检查暂停前后攻击节拍。':scenario==='query'?`预设：A03 四类己营，各被动 ${highFeedback?100:2} 层，兵数满足本级升级门槛。`:scenario==='crossing'?'预设：v1.5 历史对角直达、中心敌塔；电脑下一次决策为 10 秒。':scenario==='card-result'?'预设：用结算测试按钮载入截止前 1ms、有 3 张驰援的战场。':scenario==='eliminate'?'预设：敌方仅余中心塔，已沿道路派出 10 铁卫兵至南营；左弓营为己方。':scenario==='reinforce'?'预设：20 兵己方弓营援助中心己塔，容量见下方。':scenario==='capacity'?'预设：己方步营临近满仓，起始兵数见下方。':scenario==='mobilize'?'预设：己方步营三级，检查增募预算耗尽。':scenario==='coexist'?'预设：敌塔 4 兵带征兵效果，用于共存／易主检查。':scenario==='volley-clash'?`预设：两侧弓营同距 5 兵${new URLSearchParams(location.search).get('target')==='friend'?'己':'敌'}塔，金方已派 10 弓兵。`:scenario==='feint'?'预设：N5 敌塔、N2 己方弓营，射程覆盖。':'预设：标准。',`页面 ${session.page} · 保存中 ${session.busy} · 故障 ${fault??'无'}`,`游戏时钟 ${b?.gameMs??'无'} ms`,`规则 ${b?.ruleRevision??'待开局'}${b?.ruleRevision==='1.5'?' · 历史直达模式（无道路限制）':' · 相邻道路模式'}`,
+  status.textContent=[scenario==='tactical'?`仅内存测试数据；正常时钟 ${realtime?'运行':'停止'}，规则 ${b?.ruleRevision??'待开局'}。`:scenario==='dispatch-growth'?'仅内存测试数据；拖拽内按预设推进时钟。':'仅内存测试数据；时钟只由按钮推进。',scenario==='attack-restoration'?'预设：左己弓营与中心敌塔，检查暂停前后攻击节拍。':scenario==='query'?`预设：A03 四类己营，各被动 ${highFeedback?100:2} 层，兵数满足本级升级门槛。`:scenario==='crossing'?'预设：相邻出征、中心敌塔；电脑下一次决策为 10 秒。':scenario==='card-result'?'预设：用结算测试按钮载入截止前 1ms、有 3 张驰援的战场。':scenario==='eliminate'?'预设：敌方仅余中心塔，已沿道路派出 10 铁卫兵至南营；左弓营为己方。':scenario==='reinforce'?'预设：20 兵己方弓营援助中心己塔，容量见下方。':scenario==='capacity'?'预设：己方步营临近满仓，起始兵数见下方。':scenario==='mobilize'?'预设：己方步营三级，检查增募预算耗尽。':scenario==='coexist'?'预设：敌塔 4 兵带征兵效果，用于共存／易主检查。':scenario==='volley-clash'?`预设：两侧弓营同距 5 兵${new URLSearchParams(location.search).get('target')==='friend'?'己':'敌'}塔，金方已派 10 弓兵。`:scenario==='feint'?'预设：N5 敌塔、N2 己方弓营，射程覆盖。':'预设：标准。',`页面 ${session.page} · 保存中 ${session.busy} · 故障 ${fault??'无'}`,`游戏时钟 ${b?.gameMs??'无'} ms`,`规则 ${b?.ruleRevision??'待开局'} · 相邻道路模式`,
     ...(b?.camps.map(c=>`${c.id} ${c.owner??'中立'} ${c.garrison} 兵 · ${c.tier} 级`)??[]),
     `在途 ${b?.armies.length??0} 队`,...b?.armies.map(a=>`${a.id}: ${a.remainingCount} ${a.troopType} → ${a.targetId} · 到达 ${a.arrivalAtMs} ms`)??[],
     ...(scenario==='attack-restoration'&&b?[
@@ -249,7 +245,7 @@ function render(){
       ...b.camps.filter(c=>c.type==='fort').map(c=>`${c.id} 下次塔射 ${c.nextShotAtMs} ms`),
       ...b.armies.map(a=>{const p=armyPosition(a,b.gameMs);return `${a.id} 位置 ${p.x.toFixed(2)},${p.y.toFixed(2)} · 齐射 ${a.volleyState} · 检查 ${a.volleyCheckAtMs} ms`;}),
     ]:[]),
-    `存储读取 ${unreadable?'不可用':'正常'}`,`库存 ${JSON.stringify(session.profile?.activeInventory)}`,`事件 ${events.slice(-12).map(e=>e.type+(e.amount===undefined?'':`:${e.amount}`)).join(', ')}`,
+    `存储读取 ${unreadable?'不可用':'正常'}`,`冷却 ${JSON.stringify(b?.factions[0]?.orders?.readyAt)}`,`事件 ${events.slice(-12).map(e=>e.type+(e.amount===undefined?'':`:${e.amount}`)).join(', ')}`,
     `选策 ${JSON.stringify(session.profile?.choice)}`,`军功 ${session.profile?.rankPoints} · 周胜 ${session.profile?.qualifiedArenaWins}`,
     `结算计时 ${JSON.stringify(settlementTiming)}`,
     ...(scenario==='dispatch-growth'?[`拖拽时钟预设：按下 21 兵；首次移动推进 1 秒；松手前推进 2 秒。`, `拖拽绘制记录 ${JSON.stringify(growthTrace)}`]:[]),
@@ -263,7 +259,7 @@ function render(){
     ...notices.slice(-2),session.error].join('\n');
   const next=view.regions.map(r=>r.id+':'+r.label).join('|');if(next!==signature){signature=next;controls.replaceChildren(...view.regions.map(r=>{const button=document.createElement('button');button.textContent=r.label;button.onclick=()=>view.regions.find(current=>current.id===r.id)?.run();return button;}));}
   if(settlementTiming&&settlementTiming.actionsReadyMs===null&&session.page==='result'&&!session.busy){
-    const timing=settlementTiming;timing.actionIds=view.regions.filter(r=>['again','choose-reward','result-home'].includes(r.id)).map(r=>r.id);
+    const timing=settlementTiming;timing.actionIds=view.regions.filter(r=>['again','result-rewards','result-home'].includes(r.id)).map(r=>r.id);
     if(timing.actionIds.length){timing.actionsReadyMs=performance.now()-timing.committedAt;requestAnimationFrame(()=>{if(settlementTiming===timing)timing.nextFrameMs=performance.now()-timing.committedAt;});}
   }
 }

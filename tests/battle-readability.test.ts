@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import { neighbors } from '../src/core/maps.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`targe
   const d=canvasRecorder(),now=Date.now(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
   s.profile=freshProfile(now,'readability');s.profile.firstDragCompleted=true;
   const b=createBattle('A01',{id:'readability',firstDragCompleted:true,ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101}});
-  s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:s.profile.weekId};s.page='battle';
+  s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:now,startWeekId:s.profile.weekId};s.page='battle';
   const v=new GameView(d.ctx,s);v.viewport={width:width!,height:height!,top:60,bottom:34};v.draw(0);
   const point=(c:typeof b.camps[number])=>(v as unknown as {point(c:typeof b.camps[number]):{x:number;y:number}}).point(c);
   const source=b.camps.find(c=>c.id==='A01-P1')!,target=b.camps.find(c=>c.id==='A01-N4')!;
@@ -48,7 +49,7 @@ test('strategy selection highlights exactly the legal targets, including suppres
   const d=canvasRecorder(),now=Date.now(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
   s.profile=freshProfile(now,'target-warmth');s.profile.firstDragCompleted=true;
   const b=createBattle('A01',{id:'targets',firstDragCompleted:true,ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101}});
-  s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:s.profile.weekId};s.page='battle';
+  s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:now,startWeekId:s.profile.weekId};s.page='battle';
   const v=new GameView(d.ctx,s);v.viewport={width:280,height:508,top:60,bottom:34};v.draw(0);
   const city=b.camps.find(c=>c.owner==='P')!,neighbor=b.camps.find(c=>neighbors(b,city.id).includes(c.id))!;neighbor.owner='E1';neighbor.garrison=12;
   const point=(c:typeof city)=>(v as unknown as {point(c:typeof city):{x:number;y:number}}).point(c);

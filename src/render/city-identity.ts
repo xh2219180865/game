@@ -35,7 +35,7 @@ export function drawCitySelection(c:CanvasRenderingContext2D,p:Point):void{
 }
 const cityShadows=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
 /** The guard uses the painted tower at its natural aspect ratio. In 1.8 ability cues are separate. */
-export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,v18:boolean,aim?:number):void{
+export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,withAbilities:boolean,aim?:number):void{
   if(![x,y,size].every(Number.isFinite)||size<=0)return;
   let shadow=cityShadows.get(c);
   if(!shadow){
@@ -46,8 +46,11 @@ export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,
   const radius=CAMP_ART_BOX[camp.tier].width*size/56;
   c.save();c.translate(x,y+size*.68);c.scale(radius,radius*.36);
   c.fillStyle=shadow;c.fillRect(-1,-1,2,2);c.restore();
-  c.save();c.shadowColor=UI.field.shadow;c.shadowOffsetX=size*.06;c.shadowOffsetY=size*.1;c.shadowBlur=size*.11;
-  drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,v18?undefined:aim,v18?'field':'legacy');
+  // Use the transparent roofline as the mask, with no extra sprite pass.
+  c.save();
+  c.shadowColor=camp.tier===3?'#FFDA75':camp.tier===2?'#E6EDF2':UI.field.shadow;
+  c.shadowOffsetX=0;c.shadowOffsetY=camp.tier===1?size*.08:-size*.06;c.shadowBlur=size*.1;
+  drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson');
   c.restore();
 }
 export function visibleWeaponRange(b:Battle,camp:Camp,selected:boolean):number|null{
@@ -80,20 +83,20 @@ export function cityBadgeLayout(c:CanvasRenderingContext2D,camp:Camp,p:Point,k:n
 
 /** Seat the base of the arrow on the existing rim, above the numeral box. */
 export function upgradeArrowRect({x,y,scale=1}:Point&{scale?:number}):Rect{
-  const side=12*scale;
-  return {x:x+(CAMP_RADIUS-3)*scale-side/2,y:y-(CAMP_RADIUS-1)*scale-side/2,w:side,h:side};
+  const side=16*scale;
+  return {x:x+(CAMP_RADIUS-1)*scale-side/2,y:y-(CAMP_RADIUS+1)*scale-side/2,w:side,h:side};
 }
 
 /** Keep the previous outer reach for fingers even as the sprite moves inward. */
 export function upgradeTapRect({x,y,scale=1}:Point&{scale?:number}):Rect{
-  const side=18*scale;
-  return {x:x+(CAMP_RADIUS+3)*scale-side/2,y:y-(CAMP_RADIUS-2)*scale-side/2,w:side,h:side};
+  const side=22*scale;
+  return {x:x+(CAMP_RADIUS+2)*scale-side/2,y:y-(CAMP_RADIUS-2)*scale-side/2,w:side,h:side};
 }
 
 export function drawUpgradeArrow(c:CanvasRenderingContext2D,{x,y,w,h}:Rect,clock:number,reduced:boolean,pressed=false):void{
   c.save();
-  c.shadowColor=pressed?PLAQUE.upgrade:PLAQUE.shadow;
-  c.shadowBlur=pressed?3:reduced?1:1+.3*Math.sin(clock/230);
+  c.shadowColor=pressed?'#FFF6CC':PLAQUE.upgrade;
+  c.shadowBlur=pressed?6:reduced?4:3.5+1.5*Math.sin(clock/320);
   c.shadowOffsetX=0;c.shadowOffsetY=0;
   if(!drawArt(c,'upgrade-arrow',x,y,w,h)){
     c.font=`bold ${h}px sans-serif`;c.textAlign='center';c.textBaseline='middle';

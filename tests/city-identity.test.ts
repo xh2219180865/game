@@ -55,7 +55,7 @@ test('city shadow is a cached soft black gradient under every faction and neutra
   for(const owner of [null,'P','E1','E2','E3'] as const)drawBattleBuilding(d.ctx,50,80,28,{owner,tier:1,type:'barracks'},true);
   assert.equal(paints,5);assert.deepEqual(stops,['#000000A6','#00000068','#00000000']);assert.equal(d.depth(),0);
 });
-test('v1.8 fort art ignores legacy aiming cues, legacy tower retains them',()=>{
+test('ability fittings replace the directional cue used by lesson towers',()=>{
   const b=createBattle('A01',{id:'identity',ruleRevision:'1.8'}),camp={...b.camps[0]!,type:'fort' as const};
   function draw(v18:boolean,aim:number){const d=canvasRecorder(),lines:unknown[]=[];d.ctx.lineTo=(...a)=>{lines.push(a);};drawBattleBuilding(d.ctx,100,100,28,camp,v18,aim);assert.equal(d.depth(),0);return lines;}
   assert.deepEqual(draw(true,0),draw(true,Math.PI));assert.notDeepEqual(draw(false,0),draw(false,Math.PI));
@@ -95,7 +95,7 @@ test('the count has no side frames or troop labels even when textures are loaded
   }
 });
 for(const map of ['A01','A02','A03','L01','L02','L03'] as const)for(const width of [280,375,390,430])for(const version of (map.startsWith('A')?[1,3]:[1]) as (1|3)[])test(`${map}/${width}/v${version}: renders compact plaques without changing rules or overlapping counts`,()=>{
-  const b=createBattle(map,{id:'identity',ruleRevision:map.startsWith('A')?'1.8':'1.6',firstDragCompleted:true,...(map.startsWith('A')?{topology:{version,template:map==='A01'?'radial' as const:map==='A02'?'pass' as const:'poisson' as const,seed:101}}:{})});
+  const b=createBattle(map,{id:'identity',ruleRevision:'1.8',firstDragCompleted:true,...(map.startsWith('A')?{topology:{version,template:map==='A01'?'radial' as const:map==='A02'?'pass' as const:'poisson' as const,seed:101}}:{})});
   if(version===3)for(const c of b.camps)c.garrison=140;
   const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});s.profile=freshProfile(0,'identity');s.profile.activeMatch={battle:b,modeId:map.startsWith('A')?'arena-four':'tutorial',rankedCommitment:map.startsWith('A'),realStartedAt:0,startWeekId:s.profile.weekId} as NonNullable<typeof s.profile.activeMatch>;s.page='battle';
   const v=new GameView(d.ctx,s);v.viewport={width,height:width===280?508:width===375?812:width===390?844:932,top:44,bottom:24};const before=JSON.stringify(b);v.draw(0);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);

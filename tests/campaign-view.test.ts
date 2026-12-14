@@ -13,7 +13,7 @@ async function harness(width:number,height:number){
   await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];
   const v=new GameView(d.ctx,s);v.viewport={width,height,top:44,bottom:34};v.sharing={async copy(){return 'copied';},async share(p){shares.push(p);return 'opened';},async requestCode(){return 'broken';}};
   const draw=()=>{d.texts.length=0;v.draw(1000);};
-  const code=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:180000,aiVersion:2,difficulty:'beginner',passives:{farming:0,logistics:0,fortification:0},score:{atMs:150000,camps:5,troops:70,rank:1,won:true}});
+  const code=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'radial',seed:101},durationMs:180000,aiVersion:2,difficulty:'beginner',passives:{farming:0,logistics:0,fortification:0},score:{atMs:150000,camps:5,troops:70,rank:1,won:true}});
   s.importCampaign(code);await s.startFormal();const b=s.match!.battle;b.hasPlayerDispatch=true;b.gameMs=179999;
   b.camps.forEach((c,i)=>{c.owner=i<4?'P':(['E1','E2','E3'] as const)[(i-4)%3]!;c.garrison=i<4?5:30;const w=weaponOf(b,c);c.nextShotAtMs=w?180000+weaponInterval(w,c.tier):null;});b.factions.forEach(f=>f.nextAiAtMs=180001);s.tick(1);await idle(s);draw();
   return {s,v,d,shares,notices,draw};
@@ -32,8 +32,8 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]])t
   assert.ok(!h.v.regions.some(r=>['result-share','result-challenge'].includes(r.id)));
   const ids=['result-rewards','result-details','result-home'],regions=ids.map(id=>seek(h,id));
   for(const r of regions){assert.ok(r.w>=44&&r.h>=44&&r.x>=0&&r.x+r.w<=width!&&r.y+r.h<=height!-34);for(const q of regions)if(q!==r)assert.ok(r.x+r.w<=q.x||q.x+q.w<=r.x||r.y+r.h<=q.y||q.y+q.h<=r.y,`${r.id} overlaps ${q.id}`);}
-  const collapsed=scan(h);assert.match(collapsed,/以弱胜强/);assert.equal(collapsed.split('夺冠原因').length-1,1);assert.ok(!collapsed.includes('排名规则'));assert.ok(!collapsed.includes('当前穿戴'));
-  const before=JSON.stringify(h.s.profile);seek(h,'result-details').run();seek(h,'result-challenge').run();await new Promise(r=>setImmediate(r));
+  const collapsed=scan(h);assert.match(collapsed,/以弱胜强/);assert.doesNotMatch(collapsed,/夺冠原因|各方战绩|本局施策贡献/);assert.ok(!collapsed.includes('排名规则'));assert.ok(!collapsed.includes('当前穿戴'));
+  const before=JSON.stringify(h.s.profile);seek(h,'result-details').run();assert.equal(scan(h).split('夺冠原因').length-1,1);h.v.wheel(-10000);seek(h,'result-challenge').run();await new Promise(r=>setImmediate(r));
   assert.equal(h.shares.length,1);assert.equal(h.shares[0]!.code,h.s.profile!.latestResult!.campaignCode);assert.equal(JSON.stringify(h.s.profile),before);h.draw();assert.ok(h.d.texts.some(t=>t.text==='已打开分享，请自行选择好友'));
   seek(h,'result-rewards').run();assert.equal(h.s.page,'choice');h.draw();assert.equal(h.s.profile!.choice!.state,'pending','sharing does not claim or discard rewards');
 });
@@ -43,22 +43,21 @@ test('expanded comparison retains exact metrics and does not label a quicker def
 });
 for(const reversal of [false,true])for(const reduced of [false,true])test(`390×844 comparison keeps earned merit above footer: reversal=${reversal}, reduced=${reduced}`,async()=>{
   const h=await harness(390,844),p=h.s.profile!,record=p.latestResult!,r=record.result!;
-  p.settings.reducedMotion=reduced;r.stats[1]!.camps=r.stats[0]!.camps;r.stats[1]!.troops=r.stats[0]!.troops-1;
-  // Presentation evidence is session-only; the simulation's observation contract is covered in ui-hierarchy.test.
-  h.s.finale.matchId=record.matchId;h.s.finale.reversed=reversal;
+  p.settings.reducedMotion=reduced;record.highlight={id:'tiebreak'};r.stats[1]!.camps=r.stats[0]!.camps;r.stats[1]!.troops=r.stats[0]!.troops-1;
+  record.review!.trailing=record.review!.reversed=reversal;record.highlight={id:reversal?'reversal':'tiebreak'};
   const before=JSON.stringify(p);h.draw();h.d.texts.length=0;h.v.draw(2000);
   const footer=844-34-128;
   for(const match of [reversal?'最后十秒 · 逆势夺冠':'同城争锋 · 兵力险胜',`军功 +${record.rankDeltaApplied}`]){
     const t=h.d.texts.find(t=>t.text===match);assert.ok(t?.visible,`${match} fully visible`);assert.ok(t.y+t.size/2<footer);
   }
-  assert.ok(h.d.texts.some(t=>t.text.startsWith('总兵力')&&t.visible));
+  assert.ok(!h.d.texts.some(t=>t.text.startsWith('总兵力')));
   assert.ok(!h.d.texts.some(t=>t.text.includes('排名规则')||t.text.includes('夺冠原因')));
-  seek(h,'result-details').run();const text=scan(h);assert.match(text,/结算当周 \d+ 胜/);assert.match(text,/邀约：02:30/);
+  seek(h,'result-details').run();const text=scan(h);assert.match(text,/总兵力/);assert.match(text,/结算当周 \d+ 胜/);assert.match(text,/邀约：02:30/);
   seek(h,'result-details').run();h.draw();assert.ok(h.d.texts.some(t=>t.text.startsWith('军功 +')&&t.visible));assert.equal(JSON.stringify(p),before);
 });
 test('narrow report can scroll every comparison, merit and standing above a fixed primary action',async()=>{
   const h=await harness(280,508),record=h.s.profile!.latestResult!,r=record.result!;h.s.profile!.settings.reducedMotion=true;
-  r.stats[1]!.camps=r.stats[0]!.camps;r.stats[1]!.troops=r.stats[0]!.troops-1;h.draw();
+  record.highlight={id:'tiebreak'};r.stats[1]!.camps=r.stats[0]!.camps;r.stats[1]!.troops=r.stats[0]!.troops-1;h.draw();
   const primary={...seek(h,'result-rewards')},collapsed=scan(h);assert.match(collapsed,/同城争锋/);assert.match(collapsed,new RegExp(`军功 [＋+]${record.rankDeltaApplied}`));
   seek(h,'result-details').run();const expanded=scan(h);assert.match(expanded,/邀约：02:30/);for(const st of r.stats)assert.ok(expanded.includes(`${st.camps} 城 / ${st.troops} 兵`));
   assert.equal(seek(h,'result-rewards').y,primary.y);

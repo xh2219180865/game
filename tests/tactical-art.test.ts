@@ -59,8 +59,8 @@ test('roads expose only the selected real exits, stay under cities and leave leg
     const b=createBattle(id,{id:'roads',firstDragCompleted:true}),before=JSON.stringify(b),source=b.camps.find(c=>c.owner==='P')!;
     const d=drawing();drawRoads(d.ctx,b,p=>({x:p.x*scale,y:p.y*scale}),source.id,scale);d.balanced();
     assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===2.4&&c.style.strokeStyle==='#604021').length,neighbors(b,source.id).length);
-    assert.equal(d.calls.filter(c=>c.op==='fill'&&c.style.fillStyle==='#FFDB91EF').length,neighbors(b,source.id).length);
-    assert.equal(d.calls.filter(c=>c.op==='fill'&&['#35221170','#373C3B65','#51301670'].includes(String(c.style.fillStyle))).length,MAPS[id].roads.length,'one dark soil envelope for each real route');
+    assert.equal(d.calls.filter(c=>c.op==='fill'&&c.style.fillStyle==='#F4CB88CF').length,neighbors(b,source.id).length);
+    assert.equal(d.calls.filter(c=>c.op==='fill'&&['#35221138','#373C3B38','#51301638'].includes(String(c.style.fillStyle))).length,MAPS[id].roads.length,'one dark soil envelope for each real route');
     assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===1.1*scale).length,MAPS[id].roads.length,'broken wheel tracks stay on each route');
     for(const [a,z]of MAPS[id].roads){
       const from=b.camps.find(c=>c.id===a)!,to=b.camps.find(c=>c.id===z)!;
@@ -69,7 +69,6 @@ test('roads expose only the selected real exits, stay under cities and leave leg
       assert.ok(Math.abs(Math.hypot(segment.to.x-to.x,segment.to.y-to.y)-28)<1e-8);
     }
     assert.equal(JSON.stringify(b),before,'rendering cannot mutate roads, ownership, armies or game clock');
-    const legacy=drawing();drawRoads(legacy.ctx,{...b,ruleRevision:'1.5'},p=>p,source.id);assert.equal(legacy.calls.length,0);
   }
   assert.equal(roadSegment({x:0,y:0},{x:0,y:0},28),null);
   assert.equal(roadSegment({x:0,y:0},{x:40,y:0},28),null);

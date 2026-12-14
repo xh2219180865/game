@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBattle,applyBattleAction,advanceBattle,factionOf} from '../src/core/battle.ts';
@@ -37,7 +38,7 @@ for(const [n,cd,basis,volley] of [[1,23040,9600,32],[2,22720,9467,33],[3,22560,9
     assert.equal(defenseMultiplier(b,home,false),basis);
     assert.equal(defendedDamage(b,home,1),0);assert.equal(home.defenseCredit,basis);
     assert.equal(volleyDamage(100,p),volley);assert.equal(volleyDamage(100,enemy),30);
-    assert.equal(rewardCapture(b,p,true),n>=3?7000:4000);
+    assert.equal(rewardCapture(b,p,true),n>=3?7000:n===2?5500:n===1?5000:4000);
     validateBattle(b);
   });
 }
@@ -54,7 +55,7 @@ test('capture refunds use the equipped order to break ties, skip ready cards and
     assert.equal(orderReady(b,p,'march'),!!owner);
     assert.deepEqual(capture.orderRefunds,{supply:2000,march:owner?6500:5000,feint:5000,barrage:5000});
     assert.equal(capture.cooldownRefundMs,owner?6500:5000);
-    assert.equal(combatCaption(capture,b,[capture]),owner?'破城赏赐 · 最多减 6.5 秒':'破城赏赐 · 最多减 5.0 秒');
+    assert.equal(combatCaption(capture,b,[capture]),owner?'破城 · 4 张最多减 6.5 秒':'破城 · 4 张最多减 5 秒');
     const fx=new StrategyFeedback(),d=canvasRecorder();
     fx.observe(b);fx.consume(b,capture,true);fx.draw(d.ctx,b,8,100,1,390,730,true,100);
     assert.deepEqual(d.texts.filter(item=>item.text.endsWith('s')).map(item=>item.text).sort(),['-2s','-5s','-5s',owner?'-6.5s':'-5s']);
@@ -85,7 +86,7 @@ function rewarded(points:number,tie=false,roll=0){
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.tutorialLessons=['L01'];syncUnlocks(p);
   const b=battle(0);b.status='finished';b.hasPlayerDispatch=true;
   b.result={reason:'deadline',atMs:240000,playerRank:1,independentWinner:tie?null:'P',ranks:{P:1},stats:[{faction:'P',rank:1,camps:4,troops:60}]};
-  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId,meritPolicy:'tiered-v2'};
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId};
   settleMatch(p,b.id,NOW,'natural',()=>roll);
   return p;
 }
@@ -122,7 +123,7 @@ test('Beijing Monday settles six passives once, caps total merit and retains the
   const p=rewarded(330);p.passiveLevels={farming:1,logistics:1,fortification:1};
   p.extraPassiveLevels={stratagem:1,bulwark:2,spoils:3};
   const b=battle(0),levels=weeklyPassives(p);factionOf(b,'P')!.passives=levels;
-  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId};
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:NOW,startWeekId:p.weekId};
   assert.equal(observeTime(p,NOW),'same');assert.equal(observeTime(p,MONDAY),'changed');
   assert.equal(p.weeklyHonors!.appliedMerit,32);assert.equal(p.rankPoints,362);
   assert.deepEqual(p.weeklyHonors!.passiveLevels,levels);assert.match(weeklyHonorsBody(p.weeklyHonors!),/奇谋 1／金汤 2／养战 3 · 共 9 层/);

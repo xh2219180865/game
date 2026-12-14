@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acknowledgeHonors,weeklyMerit,recordWeekBest} from '../src/core/weekly-honors.ts';
@@ -13,7 +14,7 @@ import {weeklyHonorsBody} from '../src/render/weekly-honors-view.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 import type {BattleResult} from '../src/core/types.ts';
 const SUNDAY=Date.parse('2026-12-06T23:59:59+08:00'),MONDAY=SUNDAY+1000;
-function profile(){const p=freshProfile(SUNDAY,'weekly');p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:3,logistics:2,fortification:1};p.qualifiedArenaWins=4;p.rankPoints=90;p.highestRankPoints=120;p.formalCompleted=8;p.weekBest={rank:1,won:true,camps:5,troops:137,atMs:180000};syncCosmetics(p);return p;}
+function profile(){const p=freshProfile(SUNDAY,'weekly');p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:3,logistics:2,fortification:1};p.cosmetics!.lifetimePassives={...p.passiveLevels};p.qualifiedArenaWins=4;p.rankPoints=90;p.highestRankPoints=120;p.formalCompleted=8;p.weekBest={rank:1,won:true,camps:5,troops:137,atMs:180000};syncCosmetics(p);return p;}
 function result(rank=1,camps=5,troops=137,won=true):BattleResult{return {reason:'deadline',playerRank:rank,independentWinner:won?'P':null,ranks:{P:rank},atMs:180000,stats:[{faction:'P',camps,troops,rank}]};}
 async function harness(){
  const data=new Map<string,string>();let now=SUNDAY,fail:'none'|'before'|'after'='none';
@@ -29,7 +30,7 @@ test('Monday exactly once archives the best, all cleared layers and champions; g
  const once=JSON.stringify(p);assert.equal(observeTime(p,MONDAY),'same');assert.equal(JSON.stringify(p),once);assert.equal(observeTime(p,SUNDAY),'backward');assert.equal(JSON.stringify(p),once);
 });
 test('empty old profiles and skipped calendar weeks never invent wins or best scores',()=>{
- const p=freshProfile(SUNDAY,'old');observeTime(p,MONDAY+28*86400000);assert.equal(p.rankPoints,0);assert.equal(p.weeklyHonors!.best,null);assert.equal(p.weeklyHonors!.champions,0);assert.equal(p.weeklyRecord!.archivedWeeks,1);assert.match(weeklyHonorsBody(p.weeklyHonors!),/旧档未记录/);validateProfile(p);
+ const p=freshProfile(SUNDAY,'old');observeTime(p,MONDAY+28*86400000);assert.equal(p.rankPoints,0);assert.equal(p.weeklyHonors!.best,null);assert.equal(p.weeklyHonors!.champions,0);assert.equal(p.weeklyRecord!.archivedWeeks,1);assert.match(weeklyHonorsBody(p.weeklyHonors!),/本周暂无有效战绩/);validateProfile(p);
  const active=profile();observeTime(active,MONDAY+28*86400000);assert.equal(active.weeklyHonors!.appliedMerit,38);observeTime(active,MONDAY+35*86400000);assert.equal(active.rankPoints,128);assert.equal(active.weeklyHonors!.appliedMerit,0);
 });
 test('reward cap and safe-integer limit do not overflow; malformed inputs and receipts are rejected',()=>{
@@ -40,7 +41,7 @@ test('reward cap and safe-integer limit do not overflow; malformed inputs and re
 test('best record is ranked by placing, independent win, cities then troops; only eligible formal settlement records it',()=>{
  const p=profile();delete p.weekBest;recordWeekBest(p,result(3,8,200,false));recordWeekBest(p,result(2,2,20,false));assert.equal(p.weekBest!.rank,2);recordWeekBest(p,result(1,3,50,false));recordWeekBest(p,result(1,2,40,true));assert.equal(p.weekBest!.won,true);recordWeekBest(p,result(1,1,300,true));assert.equal(p.weekBest!.camps,2);recordWeekBest(p,result(1,2,60,true));assert.equal(p.weekBest!.troops,60);
  for(const mode of ['tutorial','abandoned','idle','formal'] as const){const q=profile();delete q.weekBest;const b=createBattle(mode==='tutorial'?'L01':'A01',{id:mode,firstDragCompleted:true});b.hasPlayerDispatch=mode!=='idle';if(mode!=='abandoned'){b.status='finished';b.result=result();}
- q.activeMatch={battle:b,modeId:mode==='tutorial'?'tutorial':'arena-four',rankedCommitment:mode!=='tutorial',realStartedAt:SUNDAY,startWeekId:q.weekId,meritPolicy:'tiered-v1'};
+ q.activeMatch={battle:b,modeId:mode==='tutorial'?'tutorial':'arena-four',rankedCommitment:mode!=='tutorial',realStartedAt:SUNDAY,startWeekId:q.weekId,review:mode==='tutorial'?undefined:newBattleReview(b)};
  settleMatch(q,b.id,SUNDAY,mode==='abandoned'?'forfeit':'natural',()=>.2);assert.equal(!!q.weekBest,mode==='formal');
  }
 });
@@ -58,7 +59,7 @@ test('acknowledgement never grants again, save failure keeps the receipt pending
 test('ongoing battle keeps inherited passives, cooldown deadlines and guard remainder over a week',()=>{
  const p=profile(),b=createBattle('A01',{id:'old-match',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,passives:p.passiveLevels});b.factions[0]!.orders!.readyAt.march=20000;
  const guard=b.camps.find(c=>c.type==='fort')!;guard.owner='P';guard.garrison=20;const weapon=weaponOf(b,guard);guard.nextShotAtMs=weapon?weaponInterval(weapon,guard.tier):null;defendedDamage(b,guard,1);const remainder=guard.defenseCredit;assert.ok(remainder!>0);
- p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:SUNDAY,startWeekId:p.weekId};const inherited=structuredClone(b.factions[0]!.passives),orders=structuredClone(b.factions.map(f=>f.orders));observeTime(p,MONDAY);
+ p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:SUNDAY,startWeekId:p.weekId};const inherited=structuredClone(b.factions[0]!.passives),orders=structuredClone(b.factions.map(f=>f.orders));observeTime(p,MONDAY);
  assert.deepEqual(b.factions[0]!.passives,inherited);assert.deepEqual(b.factions.map(f=>f.orders),orders);assert.equal(guard.defenseCredit,remainder);validateProfile(p);
 });
 test('ceremony wrapping keeps a numeric award intact when punctuation overflows the line',async()=>{
@@ -81,7 +82,7 @@ for(const [wins,roll,expected] of [[2,0,null],[3,0,'farming'],[3,.4,'logistics']
  test(`weekly starter: ${wins} archived wins, roll ${roll}, grants only ${expected}`,()=>{
   const p=profile();p.qualifiedArenaWins=wins;
   const b=createBattle('A01',{id:'live',passives:p.passiveLevels});
-  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:SUNDAY,startWeekId:p.weekId};
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:SUNDAY,startWeekId:p.weekId};
   const inherited=structuredClone(b.factions[0]!.passives),week=p.weekId;
   observeTime(p,MONDAY);p.qualifiedArenaWins=7;
   assert.equal(p.weeklyStarterBonusClaimed,false);

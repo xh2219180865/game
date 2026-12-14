@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import {loadBrowserFont} from '../src/platform/fonts.ts';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
@@ -44,8 +45,8 @@ const stateButton=document.createElement('button');stateButton.textContent='载�
 const stateRun=document.createElement('button');stateRun.textContent='推进多城压力至到达';stateRun.disabled=true;stateButton.after(stateRun);
 stateButton.addEventListener('click',()=>{
   statePressure=createStatePressure(`state-pressure-${++pressureSequence}`);const {battle,events}=statePressure;validateBattle(battle);
-  profile.activeMatch={battle,modeId:'arena-four',rankedCommitment:false,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.events(events);view.draw(performance.now());stateRun.disabled=false;
-  status.textContent='已载入 v1.5 历史直达压力：四方各 64 队，9 城各有征兵和停产状态；只用测试数据。';
+  profile.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:false,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.events(events);view.draw(performance.now());stateRun.disabled=false;
+  status.textContent='已载入 v1.8 道路压力：四方各 64 队，9 城各有征兵和停产状态；只用测试数据。';
   report.textContent=JSON.stringify({ruleRevision:battle.ruleRevision,gameMs:battle.gameMs,armies:battle.armies.length,camps:battle.camps.map(c=>({id:c.id,owner:c.owner,garrison:c.garrison,feintUntil:c.feintUntil,mobilizeUntil:c.mobilizeUntil}))},null,2);
 });
 stateRun.addEventListener('click',()=>void crowd(true));
@@ -56,8 +57,8 @@ function lockControls(){const buttons=[...document.querySelectorAll('button')],p
 mixedButton.addEventListener('click',()=>{
   mixedPressure=createMixedPressure(`mixed-pressure-${++pressureSequence}`);const {battle,events}=mixedPressure;
   profile.settings.reducedMotion=new URLSearchParams(location.search).get('motion')==='reduced';
-  profile.activeMatch={battle,modeId:'arena-four',rankedCommitment:false,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.events(events);view.draw(performance.now());mixedRun.disabled=false;
-  status.textContent='已载入 v1.5 历史直达压力：9 城、256 队混合行军；全部出征、升级及施策经正式规则执行，仅内存测试数据。';
+  profile.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:false,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.events(events);view.draw(performance.now());mixedRun.disabled=false;
+  status.textContent='已载入 v1.8 道路压力：9 城、256 队混合行军；全部出征、升级及施策经正式规则执行，仅内存测试数据。';
   report.textContent=JSON.stringify({phase:'initial',canvas:view.viewport,reducedMotion:profile.settings.reducedMotion,battle,setupEvents:events},null,2);
 });
 mixedRun.addEventListener('click',()=>void mixed());
@@ -71,9 +72,9 @@ async function run(){
     }catch{/* Record audio absence separately; rendering remains measurable. */}
     const start=performance.now();
     for(let index=0;index<20;index++){
-      const mapId=(['A01','A02','A03'] as const)[index%3]!,battle=createBattle(mapId,{id:`render-${index}`,firstDragCompleted:true,inventory:profile.activeInventory,passives:profile.passiveLevels});
-      if(battle.ruleRevision!=='1.6')throw new Error('Standard benchmark must use current road rules');
-      profile.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.draw(performance.now());
+      const mapId=(['A01','A02','A03'] as const)[index%3]!,battle=createBattle(mapId,{id:`render-${index}`,firstDragCompleted:true,passives:profile.passiveLevels});
+      if(battle.ruleRevision!=='1.8')throw new Error('Standard benchmark must use current road rules');
+      profile.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:now,startWeekId:profile.weekId};session.page='battle';view.draw(performance.now());
       const gaps:number[]=[],work:number[]=[],draw:number[]=[];let previous=await frame(),wallStart=previous,maxArmies=0,maxEffects=0,maxVoices=0,nextPlayerAt=8000;
       while(battle.status==='running'){
         const tick=await frame();gaps.push(tick-previous);previous=tick;const before=performance.now();
@@ -85,7 +86,6 @@ async function run(){
         if(resources.effects.length>100||resources.seenEffects.size>400||voices>4)throw new Error('Transient resource bound exceeded');
         if(battle.gameMs%10000===0)status.textContent=`进行中 ${index+1}/20 · ${mapId} · ${battle.gameMs/1000} 游戏秒 · ${battle.armies.length} 队`;
       }
-      profile.activeInventory={...factionOf(battle,'P')!.inventory};
       const result=settleMatch(profile,battle.id,now,'natural',()=>.3);session.page='result';view.draw(performance.now());
       if(profile.choice?.state==='pending')claimChoice(profile,profile.choice.choiceId,profile.choice.candidateIds[0]!,now);
       if(profile.latestResult)profile.latestResult.resultAcknowledged=true;session.page='home';audio?.stop();view.draw(performance.now());
@@ -95,7 +95,7 @@ async function run(){
       runs.push({mapId,ruleRevision:battle.ruleRevision,gameMs:battle.gameMs,frames:gaps.length,rank:result.result!.playerRank,wallMs,fps:gaps.length*1000/wallMs,frameP95Ms:quantile(gaps,.95),workP95Ms:quantile(work,.95),drawP95Ms:quantile(draw,.95),workMaxMs:Math.max(...work),maxArmies,maxEffects,maxVoices,effectsAfter:resources.effects.length,seenAfter:resources.seenEffects.size,voicesAfter:voices,heapBytes:(performance as Performance&{memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize??null});
       status.textContent=`已完成 ${index+1}/20 局；每局结束特效、事件缓存、声部均已释放。`;
     }
-    report.textContent=JSON.stringify({scope:'Actual browser Canvas rendering with v1.6 road rules and automated player decisions from 8 s, every 3.5 s; 250 game ms per rAF (accelerated), not normal-speed mobile FPS or human playtesting. In-memory settlement; no user save.',userAgent:navigator.userAgent,canvas:{width:view.viewport.width,height:view.viewport.height},audioAvailable:!!context,wallMs:performance.now()-start,runs},null,2);
+    report.textContent=JSON.stringify({scope:'Actual browser Canvas rendering with v1.8 road rules and automated player decisions from 8 s, every 3.5 s; 250 game ms per rAF (accelerated), not normal-speed mobile FPS or human playtesting. In-memory settlement; no user save.',userAgent:navigator.userAgent,canvas:{width:view.viewport.width,height:view.viewport.height},audioAvailable:!!context,wallMs:performance.now()-start,runs},null,2);
     status.textContent='完成 20/20；详细记录见下方。';
   }catch(e){status.textContent=`失败：${String(e)}`;report.textContent=JSON.stringify({runs},null,2);}
   finally{audio?.stop();await context?.close();unlock();statePressure=null;mixedPressure=null;stateRun.disabled=true;mixedRun.disabled=true;}
@@ -120,7 +120,7 @@ async function crowd(multi=false){
     const events=advanceBattle(battle,arrival),arrivals=events.filter(e=>e.type==='arrival').length;view.events(events);view.draw(performance.now());
     if(arrivals!==256||battle.armies.length!==0)throw new Error('Arrival batch was truncated');
     report.textContent=JSON.stringify({scope:'Actual Canvas, 300 rendered frames across one real journey of 256 fixture armies. Source soldiers are replenished during test setup only; no player reward or save.',ruleRevision:battle.ruleRevision,multiCamp:multi,canvas:view.viewport,armies:256,serializedBytes:bytes,arrivals,remainingArmies:battle.armies.length,maxEffects,fps:300000/gaps.reduce((a,b)=>a+b,0),frameP95Ms:quantile(gaps,.95),drawP95Ms:quantile(draws,.95),drawMaxMs:Math.max(...draws),camps:multi?battle.camps.map(c=>({id:c.id,owner:c.owner,garrison:c.garrison,feintUntil:c.feintUntil,mobilizeUntil:c.mobilizeUntil})):undefined},null,2);
-    status.textContent=`v${battle.ruleRevision} ${battle.ruleRevision==='1.5'?'历史直达':'相邻道路'} 256 队检查完成：300 帧无丢队，到达批全部处理。`;
+    status.textContent=`v${battle.ruleRevision} 相邻道路 256 队检查完成：300 帧无丢队，到达批全部处理。`;
   }catch(e){status.textContent=`失败：${String(e)}`;}
   finally{unlock();statePressure=null;mixedPressure=null;stateRun.disabled=true;mixedRun.disabled=true;}
 }
@@ -150,7 +150,7 @@ async function mixed(){
     if(battle.armies.length)throw new Error('Mixed armies remain after all original arrival times');
     audio.stop();const voicesAfter=(audio as unknown as {voices:unknown[]}).voices.length;
     report.textContent=JSON.stringify({scope:'300 actual desktop Canvas frames; mixed test setup and production rules, muted native audio; no player save or mobile claim.',ruleRevision:battle.ruleRevision,canvas:view.viewport,reducedMotion:profile.settings.reducedMotion,initialArmies:initial.armies.length,end,eventCounts,maxEffects,maxSeen,maxVoices,voicesAfter,frameStateAndEventsEqual:true,fps:300000/gaps.reduce((a,b)=>a+b,0),frameP95Ms:quantile(gaps,.95),drawP95Ms:quantile(draws,.95),drawMaxMs:Math.max(...draws),initial,battle,events},null,2);
-    status.textContent='v1.5 历史直达混合压力完成：300 帧，完整终态与事件顺序一致，队伍到达／损失均按规则处理。';
+    status.textContent='v1.8 道路混合压力完成：300 帧，完整终态与事件顺序一致，队伍到达／损失均按规则处理。';
   }catch(e){status.textContent=`失败：${String(e)}`;}
   finally{audio?.stop();await context?.close();unlock();mixedPressure=null;statePressure=null;mixedRun.disabled=true;stateRun.disabled=true;}
 }

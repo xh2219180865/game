@@ -22,10 +22,10 @@ test('invalid values do not draw, round or leak state',()=>{
 test('three fixed slots light from left to right for all owners, unknown tiers have no marks',()=>{
   for(const owner of ['P','E','E1','E2','E3',null] as const)for(const tier of [1,2,3,0,1.5,4,NaN,undefined]){
     const d=canvasRecorder(),cells:string[]=[];
-    d.ctx.fillRect=(x,y,w,h)=>{if(w===4&&h===4){assert.equal(x,-11+cells.length*6);assert.equal(y,-22);cells.push(String(d.ctx.fillStyle));}};
+    d.ctx.fillRect=(x,y,w,h)=>{if(w===6&&h===5){assert.equal(x,-11+cells.length*8);assert.equal(y,-23);cells.push(String(d.ctx.fillStyle));}};
     campPennant(d.ctx,100,200,140,owner,false,tier);
-    const lit=tier===3?'#FFC342':'#F3D393';
-    assert.deepEqual(cells,tier===1||tier===2||tier===3?[1,2,3].map(i=>i<=tier?lit:'#574B3B'):[]);
+    const lit=tier===3?'#FFC342':tier===2?'#E0EDF5':'#EBA65E';
+    assert.deepEqual(cells,tier===1||tier===2||tier===3?[1,2,3].map(i=>i<=tier?lit:'#514537'):[]);
     assert.deepEqual(d.texts.map(t=>t.text),['140']);assert.equal(d.depth(),0);
   }
 });

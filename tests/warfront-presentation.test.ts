@@ -1,3 +1,4 @@
+import { CITY_FEET_Y } from '../src/render/field-city.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
@@ -38,12 +39,12 @@ for(const [width,height]of [[320,568],[375,812],[430,932]])test(`battle depth ${
   b.gameMs=b.armies[0]!.arrivalAtMs-remaining;
   const before=JSON.stringify(h.session.profile);h.view.draw(100);
   const point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(b.camps.find(c=>c.id==='A01-N2')!);
-  const k=Math.min((width!-16)/360,(height!-16-12-140)/540),roofY=point.y+16-22*Math.max(20,30*k)*1.12/28;
+  const k=Math.min((width!-16)/360,(height!-16-12-140)/540),roofY=point.y+CITY_FEET_Y-30*Math.max(20,30*k)*1.12/28;
   const roof=h.paints.findIndex(p=>p.src.endsWith('siege-camps.png')&&Math.abs(p.x-point.x)<.01&&Math.abs(p.y-roofY)<.01);
   const head=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(armyPosition(b.armies[0]!,b.gameMs));
   const leader=h.paints.findIndex(p=>Math.abs(p.x-head.x)<.01&&Math.abs(p.y-head.y)<.01);
   assert.ok(roof>=0&&leader>=0,'both authoritative camp and marching head are visible');
-  assert.equal(point.y+16<head.y+4,front,'fixtures cover both sides of the city');
+  assert.equal(point.y+CITY_FEET_Y<head.y+4,front,'fixtures cover both sides of the city');
   assert.equal(roof<leader,front,'soldiers behind a city are occluded; soldiers in front cover its artwork');
   assert.equal(JSON.stringify(h.session.profile),before);assert.equal(h.stack.length,0);
   }
@@ -58,7 +59,7 @@ test('strategy feedback remains readable at 400 game ms, freezes with pause, exp
   const before=JSON.stringify(s.profile);v.draw(100);v.draw(5000);assert.equal(JSON.stringify(s.profile),before);
   assert.ok(subject.activeAccents().has(1),'wall-clock redraws cannot advance effect age');
   v.events([event]);assert.equal(subject.effects.length,1,'duplicate delivery does not restart an order');
-  b.gameMs=800;assert.ok(!subject.activeAccents().has(1));
+  b.gameMs=1100;assert.ok(!subject.activeAccents().has(1));
 });
 
 test('forty ordinary armies and a real fire order respect the shared particle budget without hiding armies or changing the save',async()=>{
@@ -67,7 +68,6 @@ test('forty ordinary armies and a real fire order respect the shared particle bu
   for(let sequence=1;sequence<=40;sequence++){
     source.garrison=20;assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence,sourceId:source.id,targetId:'A01-N2'}).ok);
   }
-  b.factions.find(f=>f.id==='P')!.inventory.feint=1;
   v.draw(0);const fire=applyBattleAction(b,{kind:'card',faction:'P',sequence:41,cardId:'feint',targetId:target.id});assert.ok(fire.ok);v.events(fire.events);
   v.events(advanceBattle(b,300));
   let dust=0,smoke=0,embers=0;

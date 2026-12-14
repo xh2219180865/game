@@ -172,7 +172,8 @@ test('home help opens without changing the return route, daily preview explains 
   h.tap('home-guide');assert.equal(s.page,'about');assert.match(h.shown(),/取消续派/);
   h.tap('about-rules');h.tap('about-section-0');assert.match(h.shown(),/快战最后 45 秒.*标准局最后 60 秒/);
   h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');
-  assert.equal(s.mapMode,'daily');assert.match(h.shown(),/北京时间当日开局并结算/);
+  assert.equal(s.mapMode,'daily');assert.doesNotMatch(h.shown(),/北京时间当日开局并结算/);
+  h.tap('prepare-info');assert.match(h.v.modal!.body,/北京时间当日开局并结算/);h.tap('modal-confirm');
   h.tap('map-daily');const base=s.formalPreview.camps.find(c=>c.owner==='P')!;
   h.tap('preview-'+base.id);assert.match(h.v.modal!.title,/粮仓/);assert.match(h.v.modal!.body,/相邻/);
   assert.ok(!h.v.regions.some(r=>r.id==='start-arena'));h.tap('modal-confirm');

@@ -41,9 +41,9 @@ test('field cards use the painted strategy objects without painting inventory or
     const d=canvas();drawOrderCard(d.ctx,10,20,w,h,id,false,false,true);d.balanced();
     const images=d.calls.filter(c=>c.op==='drawImage');assert.equal(images.length,2);
     assert.deepEqual(images.map(c=>(c.args[0] as ArtImage).src),['assets/art/war-table.jpg','assets/art/strategy-props.png']);
-    assert.ok(d.calls.some(c=>c.op==='rect'&&JSON.stringify(c.args)===JSON.stringify([16,42,w-12,h-35])),'illustration stays between the live title and stock');
+    const size=Math.min(w*.36,h-12);assert.ok(d.calls.some(c=>c.op==='rect'&&JSON.stringify(c.args)===JSON.stringify([16,20+(h-size)/2,size,size])),'wide lesson card uses a centered square illustration');
     assert.ok(d.calls.some(c=>c.op==='clip'));
-    assert.ok(d.calls.some(c=>c.op==='fillRect'&&c.args[1]===25&&c.args[3]===16),'reserves the upper name slip');
+    assert.ok(!d.calls.some(c=>c.op==='fillRect'&&c.args[1]===25&&c.args[3]===16),'no stock strip');
     assert.ok(!d.calls.some(c=>c.op==='fillText'||c.op==='strokeText'));
   }
 });
@@ -192,7 +192,7 @@ test('compact ready edge fades once over 300 game milliseconds, never on startup
   for(const calls of [draw(23999),draw(24300),draw(24000,true),draw(0,false,0),draw(NaN),draw(0,false,1,-1),draw(0,false,1,1,0)])assert.deepEqual(calls,[]);
 });
 
-test('legacy wide dial tracks fractional milliseconds, then a single gold frame fades out in 200 ms',()=>{
+test('lesson wide dial tracks fractional milliseconds, then a single gold frame fades out in 200 ms',()=>{
   function frame(left:number,deadline:number,now:number,reduced=false){
     const d=canvas();drawOrderCooldown(d.ctx,10,20,62,66,left,24000,deadline,now,reduced,'wide');d.balanced();return d.calls;
   }

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
-import { advanceBattle } from '../src/core/battle.ts';
-import { cityAbilityLayout, weaponInterval } from '../src/core/city-abilities.ts';
+import { advanceSimulation } from '../src/core/ai.ts';
+import { CITY_ABILITIES, cityAbilityLayout, weaponInterval } from '../src/core/city-abilities.ts';
 import { armyPosition, distance } from '../src/core/geometry.ts';
 import { roadId } from '../src/core/maneuvers.ts';
 import { battleMap } from '../src/core/maps.ts';
@@ -10,6 +10,8 @@ import { CARD_IDS } from '../src/core/progress.ts';
 import { generateTopology, PRESET_SEEDS, riverDistance, sampleBezier, segmentDistance } from '../src/core/topology.ts';
 import type { Point, TopologyTemplate } from '../src/core/types.ts';
 import { planBattlefieldLandforms } from '../src/render/battlefield-landforms.ts';
+import { CAMP_LABELS } from '../src/render/scheme-a-buildings.ts';
+import { badgeRadius } from '../src/render/plaque-material.ts';
 import { GameView } from '../src/render/game.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 
@@ -38,22 +40,64 @@ for(const template of templates)test(template+' v4 fixed sites retain their open
   }
 });
 
-async function board(template:TopologyTemplate,random=false){
+async function board(template:TopologyTemplate,random=false,maxTier=true){
   const data=new Map<string,string>();
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>4/2**32,notify(){},events(){}});
   await s.load();
   Object.assign(s.profile!,{firstDragCompleted:true,tutorialFirstWins:['L01','L02','L03'],unlockedCardIds:[...CARD_IDS]});
   s.profile!.unlockedActiveManeuvers.push('ambush','recall');
-  s.selectMap(template,random?'random':'preset');
+  s.profile!.conquest!.inherited=3;assert.ok(s.selectMap(template,random?'random':'preset'));
   assert.ok(await s.selectStrategies(['recall','march','supply','feint','barrage','ambush']));
   assert.ok(await s.startFormal());
   const b=s.match!.battle;
-  for(const camp of b.camps)camp.tier=3;
+  if(maxTier)for(const camp of b.camps)camp.tier=3;
   const recorder=canvasRecorder(),v=new GameView(recorder.ctx,s);
   const probe=v as unknown as {board:{k:number};point(p:Point):Point;campAt(x:number,y:number,padding:number):unknown;
     campBadge(c:Point):Point&{scale:number};campVisual(c:Point):{top:number;width:number};gesture?:{relayVia?:string}};
   return {s,b,v,probe,recorder};
 }
+
+test('390px radial grid keeps both bridges, every tag and road progress after the opening cue',async()=>{
+  const {s,b,v,probe,recorder}=await board('radial',false,false);
+  v.viewport={width:390,height:844,top:47,bottom:34};
+  advanceSimulation(b,5000);
+  const before=JSON.stringify(b);
+  v.draw(0);
+  const map=battleMap(b),sites=b.camps.map(c=>probe.point(c));
+  const columns=[...new Set(sites.map(p=>Math.round(p.x)))].sort((a,z)=>a-z);
+  assert.deepEqual(columns,[37,195,353]);
+  assert.equal(new Set(sites.map(p=>Math.round(p.y))).size,3);
+  const city=(id:string)=>b.camps.find(c=>c.id===id)!;
+  const routes=map.roads.map(([a,z])=>({from:probe.point(city(a)),to:probe.point(city(z))}));
+  const plan=planBattlefieldLandforms(390,738,sites,routes,map.id,{river:map.river!.map(p=>probe.point(p)),scale:probe.board.k});
+  assert.deepEqual(plan.bridges.map(bridge=>bridge.routeIndex),[0,7]);
+  for(const [a,z] of map.roads){
+    const p=city(a),q=city(z),from=probe.point(p),to=probe.point(q);
+    for(const t of [.1,.25,.5,.75,.9]){
+      const at=probe.point({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
+      assert.ok(distance(at,{x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t})<1e-6);
+    }
+    const m=midpoint(from,to);
+    assert.equal(probe.campAt(m.x,m.y,8),null);
+  }
+  const tags=recorder.texts.filter(t=>t.visible&&/^[步弓骑卫]·/.test(t.text));
+  assert.deepEqual(tags.map(t=>t.text),b.camps.map(c=>(c.type==='fort'?'卫':CAMP_LABELS[c.type])+'·'+CITY_ABILITIES[c.ability!].label));
+  for(const [i,c] of b.camps.entries()){
+    const tag=tags[i]!,p=sites[i]!,badge=probe.campBadge(c);
+    assert.ok(tag.left>=0&&tag.right<=390&&tag.y>47+82);
+    assert.ok(routes.every(r=>segmentDistance(tag,r.from,r.to)>16));
+    assert.ok(badge.scale>=.8&&badge.scale<=.85);
+    for(const hit of [p,tag,badge]){
+      v.down(1,hit.x,hit.y);v.up(1,hit.x,hit.y);assert.equal(v.selected,c.id);v.cancel();
+    }
+  }
+  assert.equal(JSON.stringify(b),before);
+  const home=probe.point(city('A01-P1')),target=probe.point(city('A01-N4'));
+  v.down(2,home.x,home.y);v.move(2,target.x,target.y);v.draw(100);v.up(2,target.x,target.y);
+  while(s.busy)await new Promise(resolve=>setImmediate(resolve));
+  const army=s.match!.battle.armies.find(a=>a.faction==='P')!;
+  assert.deepEqual([army.sourceId,army.targetId],['A01-P1','A01-N4']);
+});
 
 for(const template of templates)test(template+' v4 keeps each ambush midpoint out of tier-three art and padded drag targets',async()=>{
   for(const random of [false,true]){
@@ -66,11 +110,11 @@ for(const template of templates)test(template+' v4 keeps each ambush midpoint ou
       const radius=19*Math.min(1,probe.board.k);
       for(const c of b.camps){
         const a=probe.point(c),badge=probe.campBadge(c),art=probe.campVisual(c);
-        assert.ok(art.top>=hint.y+hint.h&&badge.y+17*badge.scale<rack.y);
+        assert.ok(art.top>=hint.y+hint.h&&badge.y+badgeRadius(c.tier)*badge.scale<rack.y);
         assert.ok(a.x-art.width/2>0&&a.x+art.width/2<width);
         for(const mid of routes){
           const p=probe.point(mid);
-          assert.ok(distance(badge,p)>17*badge.scale+radius);
+          assert.ok(distance(badge,p)>badgeRadius(c.tier)*badge.scale+radius);
           assert.ok(Math.abs(a.x-p.x)>art.width/2+radius||p.y+radius<art.top||p.y-radius>a.y+4);
         }
       }
@@ -102,7 +146,7 @@ test('a road dwell does not arm relay, a city dwell does, and the army can be re
   v.up(1,z.x,z.y);while(s.busy)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(s.error,'');const live=s.match!.battle,army=live.armies[0]!;
   assert.equal(army.relayTargetId,end.id);
-  advanceBattle(live,Math.round(army.arrivalAtMs/2));
+  advanceSimulation(live,Math.round(army.arrivalAtMs/2));
   const p=probe.point(armyPosition(army,live.gameMs));
   v.draw(600);v.card='recall';v.draw(601);v.down(2,p.x,p.y);v.up(2,p.x,p.y);
   while(s.busy)await new Promise(resolve=>setImmediate(resolve));
@@ -113,7 +157,7 @@ test('short northbound road keeps a readable count and a tappable recall at comp
   const {s,v,probe,recorder}=await board('pass');
   assert.ok(await s.action({kind:'dispatch',sourceId:'A02-P1',targetId:'A02-N2'}));
   const b=s.match!.battle,a=b.armies[0]!;
-  advanceBattle(b,Math.round(a.arrivalAtMs/2));
+  advanceSimulation(b,Math.round(a.arrivalAtMs/2));
   v.viewport={width:320,height:568,top:16,bottom:12};v.draw(0);
   const p=probe.point(armyPosition(a,b.gameMs)),badge=probe.campBadge(b.camps.find(c=>c.id===a.targetId)!);
   recorder.texts.length=0;v.card='recall';v.draw(1);

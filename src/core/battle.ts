@@ -6,45 +6,44 @@ import { AI_CONFIG, policyConfig, type AiPolicy } from './ai-config.ts';
 import { bulwarkLayers, cityAbilityLayout, defendedDamage, defenseMultiplier, drumBonus, FIRE_OIL, garrisonProtection, weaponDamage, weaponOf, weaponInterval, weaponRange } from './city-abilities.ts';
 import { add, ceil, compare, divide, floor, fraction, minimum, multiply, ONE, subtract, ZERO } from './fraction.ts';
 import type { Fraction } from './fraction.ts';
-import { BARRAGE, RAMPART, RECALL, FEINT, SUPPLY_CAP, AMBUSH, MILESTONE, milestones, barrageLoss, barrageSplash, chargeDamage, feintDuration, mobilizeRule, recruitmentRate, CAMP_CONFIG, campCapacity, mobilizeCapacity, emptyInventory, emptyPassives, productionRate, movementSpeed, upgradeRule, passiveMilestone, volleyDamage } from './config.ts';
+import { BARRAGE, RAMPART, RECALL, FEINT, SUPPLY_CAP, AMBUSH, MILESTONE, barrageLoss, chargeDamage, MOBILIZE, RECRUITMENT_RATE, CAMP_CONFIG, campCapacity, mobilizeCapacity, emptyPassives, productionRate, movementSpeed, upgradeRule, passiveMilestone, volleyDamage } from './config.ts';
 import { armyPosition, distance, travelTime, volleyOffset } from './geometry.ts';
 import { battleMap, connected } from './maps.ts';
-import { copyTopology, hasMapOptions } from './topology.ts';
-import { consumeOrder, rewardCapture, DEFAULT_LOADOUT, orderReady, validLoadout, validStrategyLoadout, ALL_ACTIVE_IDS } from './tactics.ts';
-import type { ActionResult, ActiveCardId, ActiveInventory, Army, Battle, BattleAction, BattleEvent, Camp, Faction, FactionId, MapId, PassiveLevels } from './types.ts';
+import { copyTopology } from './topology.ts';
+import { consumeOrder, rewardCapture, orderReady, validStrategyLoadout, ALL_ACTIVE_IDS } from './tactics.ts';
+import type { ActionResult, ActiveCardId, Army, Battle, BattleAction, BattleEvent, Camp, Faction, FactionId, MapId, PassiveLevels } from './types.ts';
 
-export function createBattle(mapId: MapId, options: { id: string; tuningVersion?:1; strategyVersion?:1; dailyAffix?:Battle['dailyAffix']; strategyLoadout?:ActiveCardId[]; passiveMilestoneVersion?:Battle['passiveMilestoneVersion']; engagementVersion?:Battle['engagementVersion']; ai?: AiPolicy; pace?: Battle['pace']; firstDragCompleted?: boolean; passives?: PassiveLevels; inventory?: ActiveInventory; ruleRevision?: Battle['ruleRevision']; topology?: Battle['topology']; loadout?: [ActiveCardId,ActiveCardId] }): Battle {
+export function createBattle(mapId: MapId, options: { id: string; tuningVersion?:1; strategyVersion?:1; dailyAffix?:Battle['dailyAffix']; strategyLoadout?:ActiveCardId[]; passiveMilestoneVersion?:Battle['passiveMilestoneVersion']; engagementVersion?:Battle['engagementVersion']; ai?: AiPolicy; pace?: Battle['pace']; firstDragCompleted?: boolean; passives?: PassiveLevels; ruleRevision?: Battle['ruleRevision']; topology?: Battle['topology']; }): Battle {
   const map = battleMap({mapId,topology:options.topology});
-  if(map.id!==mapId||(options.topology&&(options.ruleRevision==='1.5'||hasMapOptions(options.topology)&&options.tuningVersion!==1)))throw new RangeError('Incompatible topology');
+  if(map.id!==mapId)throw new RangeError('Incompatible topology');
   const ids = [...new Set(map.camps.flatMap(c => c.owner ? [c.owner] : []))];
   const drill=mapId==='L04';
-  const ruleRevision=options.ruleRevision??(drill?'1.8':'1.6');
-  if(drill&&(ruleRevision!=='1.8'||options.loadout))throw new RangeError('Invalid drill rules');
-  if((ruleRevision==='1.7'||ruleRevision==='1.8')&&((map.tutorial&&!drill)||!validLoadout(options.loadout??DEFAULT_LOADOUT)))throw new RangeError('Invalid tactical loadout');
-  if(options.ai!==undefined&&(!options.ai||![1,2].includes(options.ai.version)||!Object.prototype.hasOwnProperty.call(AI_CONFIG,options.ai.difficulty)||map.tutorial||ruleRevision!=='1.8'))throw new RangeError('Invalid AI policy');
-  if(options.pace!==undefined&&(!validPace(options.pace)||map.tutorial||ruleRevision!=='1.8'))throw new RangeError('Invalid match pace');
-  if(options.engagementVersion!==undefined&&(options.engagementVersion!==1||ruleRevision!=='1.8'||map.tutorial))throw new RangeError('Invalid engagement rules');
-  if(options.passiveMilestoneVersion!==undefined&&(options.passiveMilestoneVersion!==1||ruleRevision!=='1.8'||map.tutorial))throw new RangeError('Invalid passive milestone rules');
-  if(options.tuningVersion!==undefined&&(options.tuningVersion!==1||ruleRevision!=='1.8'||map.tutorial&&!drill))throw new RangeError('Invalid tuning rules');
-  if(options.dailyAffix!==undefined&&(!isDailyAffix(options.dailyAffix)||options.tuningVersion!==1||map.tutorial))throw new RangeError('Invalid daily affix');
-  if(options.strategyVersion!==undefined&&(options.strategyVersion!==1||options.tuningVersion!==1||map.tutorial))throw new RangeError('Invalid strategy rules');
-  const tuning=drill||options.tuningVersion?{tuningVersion:1 as const}:{};
-  // MD3 includes both earlier combat rules, including for direct simulation callers.
-  const engagementVersion=options.engagementVersion??tuning.tuningVersion;
-  const passiveMilestoneVersion=options.passiveMilestoneVersion??tuning.tuningVersion;
-  if(options.strategyLoadout!==undefined&&(!validStrategyLoadout(options.strategyLoadout)||ruleRevision!=='1.8'||map.tutorial))throw new RangeError('Invalid strategy loadout');
+  const ruleRevision='1.8';
+  if(options.ruleRevision!==undefined&&options.ruleRevision!==ruleRevision)throw new RangeError('Invalid battle rules');
+  const tactical=!map.tutorial||drill;
+  if(options.ai!==undefined&&(!options.ai||![1,2].includes(options.ai.version)||!Object.prototype.hasOwnProperty.call(AI_CONFIG,options.ai.difficulty)||map.tutorial))throw new RangeError('Invalid AI policy');
+  if(options.pace!==undefined&&(!validPace(options.pace)||map.tutorial))throw new RangeError('Invalid match pace');
+  if(options.engagementVersion!==undefined&&(options.engagementVersion!==1||map.tutorial))throw new RangeError('Invalid engagement rules');
+  if(options.passiveMilestoneVersion!==undefined&&(options.passiveMilestoneVersion!==1||map.tutorial))throw new RangeError('Invalid passive milestone rules');
+  if(options.tuningVersion!==undefined&&(options.tuningVersion!==1||map.tutorial&&!drill))throw new RangeError('Invalid tuning rules');
+  if(options.dailyAffix!==undefined&&(!isDailyAffix(options.dailyAffix)||map.tutorial))throw new RangeError('Invalid daily affix');
+  if(options.strategyVersion!==undefined&&(options.strategyVersion!==1||map.tutorial))throw new RangeError('Invalid strategy rules');
+  const tuning=tactical?{tuningVersion:1 as const,engagementVersion:1 as const,passiveMilestoneVersion:1 as const}:{};
+  if(options.strategyLoadout!==undefined&&(!validStrategyLoadout(options.strategyLoadout)||map.tutorial))throw new RangeError('Invalid strategy loadout');
   const policy=options.ai?policyConfig(options.ai):null;
-  const abilities=ruleRevision==='1.8'?cityAbilityLayout(map,options.topology?.seed,options.topology?.version):null;
+  const abilities=cityAbilityLayout(map,options.topology?.seed,options.topology?.version);
   const aiIds: FactionId[]=ids.filter(id=>id!=='P');
-  const battle:Battle={ ...tuning, id: options.id, mapId, ...(options.strategyLoadout?{maneuverVersion:1 as const,ambushes:[]}:{}), ...(passiveMilestoneVersion?{passiveMilestoneVersion}:{}), ...(engagementVersion?{engagementVersion}:{}), ...(options.pace?{pace:{...options.pace}}:{}), ...(options.ai?{ai:{...options.ai}}:{}), ...(options.topology?{topology:copyTopology(options.topology)}:{}), rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : options.pace?.durationMs??240000,
+  const battle:Battle={ ...tuning, id: options.id, mapId, ...(!map.tutorial?{maneuverVersion:1 as const,ambushes:[]}:{}), ...(options.pace?{pace:{...options.pace}}:{}), ...(options.ai?{ai:{...options.ai}}:{}), ...(options.topology?{topology:copyTopology(options.topology)}:{}), rulesetId: 'tc-v1', ruleRevision, gameMs: 0, deadlineMs: map.tutorial ? null : options.pace?.durationMs??240000,
     status: 'running', awaitingFirstDispatch: mapId === 'L01' && !options.firstDragCompleted, hasPlayerDispatch: false,
-    camps: map.camps.map(c => ({ ...c, credit: ZERO, mobilizeUntil: 0, bonusBudget: ZERO, feintUntil: 0, ...(abilities?{ability:abilities.get(c.id)!,defenseCredit:0,rampartUntil:0}:{}), nextShotAtMs: (()=>{const kind=weaponOf({ruleRevision},{...c,...(abilities?{ability:abilities.get(c.id)!}:{})} as Camp);return c.owner&&kind?weaponInterval(kind,c.tier):null;})() })),
-    factions: ids.map(id => ({ ...tuning, id, eliminated: false, rank: null, passives: !map.tutorial && id === 'P' ? { ...options.passives ?? emptyPassives() } : emptyPassives(),
-      inventory: map.tutorial ? emptyInventory() : id === 'P' ? { ...options.inventory ?? emptyInventory() } : { ...emptyInventory(), supply: 1 },
-      ...((ruleRevision==='1.7'||ruleRevision==='1.8')?{orders:{...(options.strategyLoadout?{equipped:[...(id==='P'?options.strategyLoadout:ALL_ACTIVE_IDS)]}:{}),loadout: [...(id==='P'?(options.loadout??DEFAULT_LOADOUT):id==='E1'?['march','feint']:id==='E2'?['mobilize','supply']:['march','supply'])] as [ActiveCardId,ActiveCardId], readyAt:{mobilize:0,march:0,supply:0,feint:0,...(ruleRevision==='1.8'?{barrage:0,rampart:0,...(options.strategyLoadout?{recall:0,ambush:0}:{})}:{})}}}:{}),
-      nextAiAtMs: policy?policy.firstAt+Math.max(0,aiIds.indexOf(id))*policy.stagger:ruleRevision==='1.5'?map.aiFirstAt:8000+Math.max(0,aiIds.indexOf(id))*700, lastActionSequence: 0 })), armies: [], nextEntityId: 1, nextEventId: 1, result: null };
-  if(options.strategyVersion){
-    battle.strategyVersion=options.strategyVersion;
+    camps: map.camps.map(c => ({ ...c, credit: ZERO, mobilizeUntil: 0, bonusBudget: ZERO, feintUntil: 0, ...(abilities.has(c.id)?{ability:abilities.get(c.id)!}:{}),defenseCredit:0,rampartUntil:0, nextShotAtMs: (()=>{const kind=weaponOf({ruleRevision},{...c,ability:abilities.get(c.id)} as Camp);return c.owner&&kind?weaponInterval(kind,c.tier):null;})() })),
+    factions: ids.map(id => ({ ...(tactical?{tuningVersion:1 as const}:{}), id, eliminated: false, rank: null, passives: !map.tutorial && id === 'P' ? { ...options.passives ?? emptyPassives() } : emptyPassives(),
+      ...(tactical?{orders:{
+        equipped:[...(id==='P'&&options.strategyLoadout?options.strategyLoadout:ALL_ACTIVE_IDS)],
+        readyAt:{mobilize:0,march:0,supply:0,feint:0,barrage:0,rampart:0,recall:0,ambush:0},
+      }}:{}),
+      nextAiAtMs: policy?policy.firstAt+Math.max(0,aiIds.indexOf(id))*policy.stagger:8000+Math.max(0,aiIds.indexOf(id))*700, lastActionSequence: 0 })), armies: [], nextEntityId: 1, nextEventId: 1, result: null };
+  if(!map.tutorial){
+    battle.strategyVersion=1;
     battle.strategyStats=emptyStrategyStats();
   }
   if(options.dailyAffix)battle.dailyAffix=options.dailyAffix;
@@ -103,7 +102,7 @@ export function barrageVictims(b:Battle,target:Camp,faction:FactionId) {
   for(const army of b.armies){
     if(army.faction===faction||army.remainingCount<=0)continue;
     const range=distance(armyPosition(army,b.gameMs),target);
-    if(range<=BARRAGE.radius)victims.push({army,range,loss:Math.min(barrageSplash(b),army.remainingCount)});
+    if(range<=BARRAGE.radius)victims.push({army,range,loss:Math.min(BARRAGE.perArmy,army.remainingCount)});
   }
   return victims.sort((a,z)=>a.range-z.range||z.army.remainingCount-a.army.remainingCount||a.army.id.localeCompare(z.army.id)).slice(0,BARRAGE.armies);
 }
@@ -111,7 +110,7 @@ export function barrageVictims(b:Battle,target:Camp,faction:FactionId) {
 function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean):ActionResult {
   const fail = (reason: string): ActionResult => ({ ok: false, reason, events: [] });
   const actor = factionOf(b, action.faction);
-  if(!['dispatch','upgrade','card','cancel-relay'].includes(action.kind)||(action.kind==='card'&&!['mobilize','supply','feint',...(b.ruleRevision==='1.8'?['barrage','rampart',...(b.maneuverVersion===1?['recall','ambush']:[])]:[])].includes(action.cardId)))return fail('未知操作');
+  if(!['dispatch','upgrade','card','cancel-relay'].includes(action.kind)||(action.kind==='card'&&!['mobilize','supply','feint','barrage','rampart','recall','ambush'].includes(action.cardId)))return fail('未知操作');
   if (b.status !== 'running' || !actor || actor.eliminated) return fail('当前不能行动');
   if (!Number.isSafeInteger(action.sequence) || action.sequence <= actor.lastActionSequence) return fail('重复或无效操作');
   if(b.mapId==='L04'&&actor.id==='P'){
@@ -147,14 +146,14 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
     if (action.march && (!orderReady(b,actor,'march') || duration >= travelTime(source, target, movementSpeed(b,source, actor)))) return fail('本次无法急行，请换条路线');
     if(action.relayTargetId!==undefined){
       const end=b.camps.find(c=>c.id===action.relayTargetId);
-      if(b.ruleRevision!=='1.8'||actor.id!=='P'||target.owner!=='P'||!end||end===source||end===target||!connected(b,target.id,end.id))return fail('续派须经相邻己城，再到另一座相邻城');
+      if(actor.id!=='P'||target.owner!=='P'||!end||end===source||end===target||!connected(b,target.id,end.id))return fail('续派须经相邻己城，再到另一座相邻城');
       if(b.armies.some(a=>a.relayTargetId&&a.targetId===target.id))return fail('中转城已有续派，请先取消');
     }
     const archer = source.type === 'archery';
     const army: Army = { id: `${b.id}:army:${b.nextEntityId++}`, faction: actor.id, sourceId: source.id, targetId: target.id,
       troopType: CAMP_CONFIG[source.type].troop, initialCount: count, remainingCount: count, from: { x: source.x, y: source.y }, to: { x: target.x, y: target.y },
       departedAtMs: b.gameMs, arrivalAtMs: b.gameMs + duration, speed,
-      ...(b.ruleRevision==='1.8'?{inspired:source.ability==='drum'&&source.feintUntil<=b.gameMs}:{}),
+      inspired:source.ability==='drum'&&source.feintUntil<=b.gameMs,
       ...(b.tuningVersion===1&&action.march&&!automaticRelay?{charging:true as const}:{}),
       volleyCheckAtMs: archer ? b.gameMs + volleyOffset(source, target, duration) : null, volleyState: archer ? 'pending' : null, volleySkipReason: null };
     // A successful manual departure supersedes queued orders involving this city.
@@ -175,7 +174,7 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
     if(b.ai&&actor.id!=='P')actor.aiLastUpgradeAt=b.gameMs;
     emit(b, events, { type: 'upgrade', targetId: target.id, faction: actor.id, amount: cost.cost });
   } else {
-    if (!orderReady(b,actor,action.cardId)) return fail((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')?'该策略正在冷却或未携带':'库存不足');
+    if (!orderReady(b,actor,action.cardId)) return fail('该策略正在冷却或未携带');
     const before=target.garrison;
     if(action.cardId==='barrage'){
       if(!target.owner||target.owner===actor.id)return fail('请选择敌方营地');
@@ -201,7 +200,7 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
       target.rampartUntil=b.gameMs+RAMPART.durationMs;
     }else if (action.cardId === 'feint') {
       if (!target.owner || target.owner === actor.id) return fail('请选择敌方营地');
-      const from=Math.max(b.gameMs,target.feintUntil),duration=feintDuration(b);
+      const from=Math.max(b.gameMs,target.feintUntil),duration=FEINT.durationMs;
       target.feintUntil=from+duration;
       if(b.strategyVersion===1){
         // Each extension adds only its own suppressed interval to the recruitment deadline.
@@ -211,15 +210,15 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
     } else {
       if (target.owner !== actor.id) return fail('请选择己方营地');
       const capacity=campCapacity(target,actor);
-      const room = (b.ruleRevision==='1.8'&&action.cardId==='mobilize'?mobilizeCapacity(capacity):capacity) - target.garrison;
+      const room = (action.cardId==='mobilize'?mobilizeCapacity(capacity):capacity) - target.garrison;
       if (room <= 0) return fail('该营地已满');
       if (action.cardId === 'supply') {
-        target.garrison += Math.min(SUPPLY_CAP[b.ruleRevision], room); cap(b, target);
+        target.garrison += Math.min(SUPPLY_CAP, room); cap(b, target);
         if(b.strategyStats&&actor.id==='P')b.strategyStats.supplied+=target.garrison-before;
       }
       else {
         if (target.feintUntil > b.gameMs) return fail('停产期间不能征兵');
-        const rule=mobilizeRule(b);
+        const rule=MOBILIZE;
         target.mobilizeUntil = Math.max(b.gameMs, target.mobilizeUntil) + rule.durationMs;
         target.bonusBudget = add(target.bonusBudget, fraction(rule.budget));
       }
@@ -234,24 +233,17 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
 interface ProductionProperties {rate:Fraction;capacity:number}
 function nextProduction(b: Battle, c: Camp, properties:ProductionProperties): number {
   let {rate,capacity}=properties;
-  if(b.ruleRevision==='1.8'){
-    if(compare(rate,ZERO)===0)return Infinity;
-    if(c.garrison>=capacity)rate=ZERO;
-    const bonusRate=c.mobilizeUntil>b.gameMs&&compare(c.bonusBudget,ZERO)>0?recruitmentRate(b,rate):ZERO;
-    if(c.garrison>=mobilizeCapacity(capacity))return Infinity;
-    const total=add(rate,bonusRate);
-    if(compare(total,ZERO)===0)return Infinity;
-    const missing=subtract(ONE,c.credit);
-    const bonus=minimum(c.bonusBudget,multiply(divide(missing,total),bonusRate));
-    if(compare(rate,ZERO)===0&&compare(bonus,missing)<0)return Infinity;
-    const seconds=compare(rate,ZERO)===0?divide(missing,bonusRate):divide(subtract(missing,bonus),rate);
-    return b.gameMs+Math.max(1,ceil(multiply(seconds,fraction(1000))));
-  }
-  if (c.garrison >= capacity || compare(rate, ZERO) === 0) return Infinity;
-  const missing = subtract(ONE, c.credit);
-  const bonusRate=recruitmentRate(b,rate);
-  const bonus = c.mobilizeUntil > b.gameMs ? minimum(c.bonusBudget, multiply(divide(missing,add(rate,bonusRate)),bonusRate)) : ZERO;
-  return b.gameMs + Math.max(1, ceil(multiply(divide(subtract(missing, bonus), rate), fraction(1000))));
+  if(compare(rate,ZERO)===0)return Infinity;
+  if(c.garrison>=capacity)rate=ZERO;
+  const bonusRate=c.mobilizeUntil>b.gameMs&&compare(c.bonusBudget,ZERO)>0?RECRUITMENT_RATE:ZERO;
+  if(c.garrison>=mobilizeCapacity(capacity))return Infinity;
+  const total=add(rate,bonusRate);
+  if(compare(total,ZERO)===0)return Infinity;
+  const missing=subtract(ONE,c.credit);
+  const bonus=minimum(c.bonusBudget,multiply(divide(missing,total),bonusRate));
+  if(compare(rate,ZERO)===0&&compare(bonus,missing)<0)return Infinity;
+  const seconds=compare(rate,ZERO)===0?divide(missing,bonusRate):divide(subtract(missing,bonus),rate);
+  return b.gameMs+Math.max(1,ceil(multiply(seconds,fraction(1000))));
 }
 
 function produce(b: Battle, toMs: number, events: BattleEvent[],properties:(c:Camp)=>ProductionProperties): void {
@@ -262,38 +254,24 @@ function produce(b: Battle, toMs: number, events: BattleEvent[],properties:(c:Ca
     if(b.strategyStats&&fireStart!==undefined&&toMs>fireStart)
       b.strategyStats.fireMs+=toMs-Math.max(fireStart,b.gameMs);
     const {rate,capacity}=properties(c);
-    if(b.ruleRevision==='1.8'){
-      const limit=c.mobilizeUntil>b.gameMs?mobilizeCapacity(capacity):capacity;
-      if(c.garrison>=limit){c.credit=ZERO;continue;}
-      if(compare(rate,ZERO)===0)continue;
-      const natural=c.garrison<capacity?multiply(rate,dt):ZERO;
-      const bonus=c.mobilizeUntil>b.gameMs?minimum(multiply(recruitmentRate(b,rate),dt),c.bonusBudget):ZERO;
-      const budget=c.bonusBudget;
-      c.bonusBudget=subtract(budget,bonus);
-      // A fractional bonus can span many frames. Count completed units, not production ticks.
-      if(b.strategyStats&&c.owner==='P'&&bonus!==ZERO)b.strategyStats.recruits+=ceil(budget)-ceil(c.bonusBudget);
-      c.credit=add(c.credit,add(natural,bonus));
-      const count=Math.min(floor(c.credit),limit-c.garrison);
-      c.credit=subtract(c.credit,fraction(count));c.garrison+=count;
-      if(c.garrison>=limit)c.credit=ZERO;
-      if(count)events.push({id:b.nextEventId++,atMs:toMs,type:'production',targetId:c.id,amount:count,...(c.ability==='grain'&&compare(natural,ZERO)>0?{ability:'grain' as const}:{})});
-      continue;
-    }
-    if (c.garrison >= capacity) { c.credit = ZERO; continue; }
+    const limit=c.mobilizeUntil>b.gameMs?mobilizeCapacity(capacity):capacity;
+    if(c.garrison>=limit){c.credit=ZERO;continue;}
     if(compare(rate,ZERO)===0)continue;
-    const natural = multiply(rate, dt);
-    const bonus = c.mobilizeUntil > b.gameMs ? minimum(multiply(recruitmentRate(b,rate),dt), c.bonusBudget) : ZERO;
-    c.bonusBudget = subtract(c.bonusBudget, bonus);
-    c.credit = add(c.credit, add(natural, bonus));
-    const count = floor(c.credit);
-    c.credit = subtract(c.credit, fraction(count));
-    c.garrison += count;
-    c.garrison=Math.min(capacity,c.garrison);if(c.garrison===capacity)c.credit=ZERO;
-    if (count) events.push({ id: b.nextEventId++, atMs: toMs, type: 'production', targetId: c.id, amount: count });
+    const natural=c.garrison<capacity?multiply(rate,dt):ZERO;
+    const bonus=c.mobilizeUntil>b.gameMs?minimum(multiply(RECRUITMENT_RATE,dt),c.bonusBudget):ZERO;
+    const budget=c.bonusBudget;
+    c.bonusBudget=subtract(budget,bonus);
+    // A fractional bonus can span many frames. Count completed units, not production ticks.
+    if(b.strategyStats&&c.owner==='P'&&bonus!==ZERO)b.strategyStats.recruits+=ceil(budget)-ceil(c.bonusBudget);
+    c.credit=add(c.credit,add(natural,bonus));
+    const count=Math.min(floor(c.credit),limit-c.garrison);
+    c.credit=subtract(c.credit,fraction(count));c.garrison+=count;
+    if(c.garrison>=limit)c.credit=ZERO;
+    if(count)events.push({id:b.nextEventId++,atMs:toMs,type:'production',targetId:c.id,amount:count,...(c.ability==='grain'&&compare(natural,ZERO)>0?{ability:'grain' as const}:{})});
   }
   b.gameMs = toMs;
   for (const c of b.camps) {
-    if (c.mobilizeUntil && c.mobilizeUntil <= toMs) { c.mobilizeUntil = 0; c.bonusBudget = ZERO; if(b.ruleRevision==='1.8'&&c.garrison>=campCapacity(c,factionOf(b,c.owner)))c.credit=ZERO; }
+    if (c.mobilizeUntil && c.mobilizeUntil <= toMs) { c.mobilizeUntil = 0; c.bonusBudget = ZERO; if(c.garrison>=campCapacity(c,factionOf(b,c.owner)))c.credit=ZERO; }
     if(c.rampartUntil&&c.rampartUntil<=toMs||c.recallUntil&&c.recallUntil<=toMs){
       if(c.rampartUntil&&c.rampartUntil<=toMs)c.rampartUntil=0;
       if(c.recallUntil&&c.recallUntil<=toMs)delete c.recallUntil;
@@ -401,17 +379,17 @@ function arrivals(b: Battle, events: BattleEvent[]): Army[] {
       // the last soldier when the attack's effective damage exceeds the defence.
       c.owner = majority[0]; c.garrison = Math.max(1,strength - Math.ceil(defenders*strength/damage));
       if(passiveMilestone(b,factionOf(b,oldOwner),'bulwark'))c.garrison=Math.max(1,c.garrison-MILESTONE.backlash);
-      if(passiveMilestone(b,factionOf(b,c.owner),'farming'))c.garrison+=Math.min(milestones(b).captureTroops,Math.max(0,campCapacity(c,factionOf(b,c.owner))-c.garrison));
+      if(passiveMilestone(b,factionOf(b,c.owner),'farming'))c.garrison+=Math.min(MILESTONE.captureTroops,Math.max(0,campCapacity(c,factionOf(b,c.owner))-c.garrison));
       c.credit = ZERO; c.mobilizeUntil = 0; c.bonusBudget = ZERO; c.feintUntil = 0;
       delete c.playerFire;delete c.recallUntil;
       const weapon=weaponOf(b,c);c.nextShotAtMs=weapon?b.gameMs+weaponInterval(weapon,c.tier):null;
-      if(b.ruleRevision==='1.8'){c.defenseCredit=0;c.rampartUntil=0;}
+      c.defenseCredit=0;c.rampartUntil=0;
       for(const a of [...b.armies,...due])if(a.relayTargetId&&(a.sourceId===c.id||a.targetId===c.id))delete a.relayTargetId;
       const winner=factionOf(b,c.owner),orderRefunds:BattleEvent['orderRefunds']={};
       const refund=winner?rewardCapture(b,winner,oldOwner!==null,orderRefunds):0;
       emit(b, events, { type: 'capture', targetId: c.id, faction: c.owner, amount: c.garrison, ...(refund?{cooldownRefundMs:refund,orderRefunds}:{}) });
     } else c.garrison = defenders - damage;
-    const beforeCap=c.garrison;cap(b, c, b.ruleRevision==='1.8'&&c.owner===oldOwner?oldGarrison:0);
+    const beforeCap=c.garrison;cap(b, c, c.owner===oldOwner?oldGarrison:0);
     if(b.strategyStats&&returned)b.strategyStats.returned+=Math.max(0,returned-(beforeCap-c.garrison));
     if(beforeCap>c.garrison)emit(b,events,{type:'overflow',targetId:c.id,amount:beforeCap-c.garrison});
     if(c.owner===oldOwner&&c.garrison!==oldGarrison)emit(b,events,{type:'garrison-change',targetId:c.id,amount:c.garrison-oldGarrison,reason:'arrival'});
@@ -452,7 +430,7 @@ function towerShots(b: Battle, events: BattleEvent[]): void {
       const damages = targetArmy ? armyDamage : campDamage;
       damages.set(victim.id, (damages.get(victim.id) ?? 0) + power);
       emit(b, events, { type: 'tower-shot', sourceId: c.id, targetId: victim.id, faction: c.owner, amount: power,
-        ...(b.ruleRevision==='1.8'?{ability:kind}:{}),...(victim!==target?{splash:true as const}:{}),...(protection?{protection}:{}),
+        ability:kind,...(victim!==target?{splash:true as const}:{}),...(protection?{protection}:{}),
         position:targetArmy?armyPosition(victim as Army,b.gameMs):position });
     }
   }

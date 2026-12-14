@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CrossScreenFeedback,CROSS_SCREEN_LIMIT } from '../src/render/cross-screen-feedback.ts';
@@ -24,7 +25,7 @@ test('arrows and actual damage meet at the recorded position even if the last so
  assert.ok(move.ok);
  const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
  const profile=freshProfile(0,'barrage');s.profile=profile;s.page='battle';profile.settings.reducedMotion=false;
- profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
+ profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
  const view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};view.draw(0);
  const shot=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});
  assert.ok(shot.ok);assert.equal(b.armies.length,0);
@@ -57,7 +58,7 @@ test('heat starts at 250ms, lasts 250ms and real march leaves no trail after arr
  const source=b.camps.find(c=>c.owner==='P')!;source.garrison=40;const r=applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:'A01-N2',march:true});assert.ok(r.ok);for(const e of r.events)fx.consume(b,e,false);
  const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
  const profile=freshProfile(0,'march');s.profile=profile;s.page='battle';
- profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
+ profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:profile.weekId};
  const view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};view.events(r.events);
  let marks=0;const stroke=d.ctx.stroke;d.ctx.stroke=()=>{if(d.ctx.strokeStyle==='#FFE5A1')marks++;stroke.call(d.ctx);};
  b.gameMs=100;profile.settings.reducedMotion=false;view.draw(100);assert.equal(marks,3);

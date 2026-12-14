@@ -1,4 +1,4 @@
-import { PLAQUE, CAMP_RADIUS, badgeMetal, plaquePigment, plaqueGradient, capacityRim } from './plaque-material.ts';
+import { PLAQUE, CAMP_RADIUS, badgeRadius, giltRim, badgeMetal, plaquePigment, plaqueGradient, capacityRim } from './plaque-material.ts';
 import type { ActiveCardId, CampType, FactionId, CardId, TroopType, PassiveCardId, Point } from '../core/types.ts';
 import { drawCampArchitecture } from './camp-architecture.ts';
 import { drawArt } from './assets.ts';
@@ -131,18 +131,18 @@ export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number):numb
 }
 export function campBadgeMaterial(id:FactionId|null):{enamel:string;metal:string}{return {enamel:plaquePigment(id)[0],metal:badgeMetal(id)};}
 
-// In badge coordinates the arrow starts at x=8. Leave a gap even with all three slots lit.
-function drawTierStrip(ctx:CanvasRenderingContext2D,tier:number):void{
-  const max=tier===3;
-  ctx.fillStyle=PLAQUE.ink;ctx.fillRect(-13,-24,20,8);
-  ctx.lineWidth=1;ctx.strokeStyle=max?'#FFD477':'#97764B';
-  ctx.strokeRect(-12.5,-23.5,19,7);
-  ctx.lineWidth=.5;ctx.strokeStyle=max?'#FFF2B8':'#FFE9C1';
+// Shift the strip only when the arrow occupies the upper right corner.
+function drawTierStrip(ctx:CanvasRenderingContext2D,tier:number,ready:boolean):void{
+  const left=ready?-19:-13,lit=tier===3?'#FFC342':tier===2?'#E0EDF5':'#EBA65E';
+  ctx.fillStyle=PLAQUE.ink;ctx.fillRect(left,-25,26,9);
+  ctx.lineWidth=1;ctx.strokeStyle=tier===3?'#FFD477':tier===2?'#B6C8D2':'#AA8056';
+  ctx.strokeRect(left+.5,-24.5,25,8);
+  ctx.lineWidth=.5;ctx.strokeStyle='#FFF6D5';
   for(let i=0;i<3;i++){
-    const x=-11+i*6;
-    ctx.fillStyle=i>=tier?'#574B3B':max?'#FFC342':'#F3D393';
-    ctx.fillRect(x,-22,4,4);
-    if(i<tier)ctx.strokeRect(x+.25,-21.75,3.5,3.5);
+    const x=left+2+i*8;
+    ctx.fillStyle=i<tier?lit:'#514537';
+    ctx.fillRect(x,-23,6,5);
+    if(i<tier)ctx.strokeRect(x+.25,-22.75,5.5,4.5);
   }
 }
 
@@ -153,22 +153,35 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
   const r=CAMP_RADIUS,ring=r-1.25;
   ctx.save();ctx.translate(x,y);ctx.setLineDash([]);ctx.shadowBlur=0;
   ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fillStyle=plaqueGradient(ctx,id);ctx.fill();
-  // Neutral cities do not recruit. Keep a single iron rim at every count.
-  ctx.strokeStyle=selected&&id!==null?PLAQUE.paper:badgeMetal(id);ctx.lineWidth=id===null?1.4:1;ctx.stroke();
-  if(id!==null){
-    ctx.beginPath();ctx.arc(0,0,r-2.9,0,Math.PI*2);
-    ctx.strokeStyle=PLAQUE.iron;ctx.lineWidth=.8;ctx.stroke();
+  const outer=badgeRadius(tier),ready=upgradeReady&&id==='P'&&(tier===1||tier===2);
+  if(outer>r){
+    // Dark separators keep the metal distinct from the yellow army and a full gauge.
+    ctx.beginPath();ctx.arc(0,0,(r+outer)/2,0,Math.PI*2);
+    ctx.lineWidth=outer-r+2;ctx.strokeStyle=PLAQUE.ink;ctx.stroke();
+    if(tier===3){
+      ctx.lineWidth=outer-r-1;ctx.strokeStyle=giltRim(ctx);ctx.stroke();
+      ctx.beginPath();ctx.arc(0,0,outer,0,Math.PI*2);
+      ctx.lineWidth=1;ctx.strokeStyle='#FFF1A6';ctx.stroke();
+    }else{
+      for(let i=0;i<2;i++){
+        ctx.beginPath();ctx.arc(0,0,i===0?r+.5:outer,0,Math.PI*2);
+        ctx.lineWidth=1.25;ctx.strokeStyle='#D0E0EA';ctx.stroke();
+      }
+    }
+  }else{
+    ctx.strokeStyle=selected&&id!==null?PLAQUE.paper:badgeMetal(id);ctx.lineWidth=id===null?1.4:1;ctx.stroke();
   }
   if(id!==null&&ratio>0){
     // The gauge starts at noon and runs clockwise. Excess recruits keep a full rim.
     ctx.beginPath();ctx.arc(0,0,ring,-Math.PI/2,Math.PI*(2*ratio-.5));
     ctx.lineCap='butt';ctx.lineWidth=2.5;ctx.strokeStyle=ratio>=.9?PLAQUE.warmRim:capacityRim(id);ctx.stroke();
   }
-  if(upgradeReady&&id==='P'&&(tier===1||tier===2)){
-    ctx.save();ctx.globalAlpha*=reduced?.8:.6+.25*Math.sin(clock/230);
-    ctx.beginPath();ctx.arc(0,0,r+1,0,Math.PI*2);ctx.strokeStyle=PLAQUE.upgrade;ctx.lineWidth=1;ctx.stroke();ctx.restore();
+  if(ready){
+    ctx.save();ctx.globalAlpha*=reduced?1:.74+.24*Math.sin(clock/320);
+    ctx.beginPath();ctx.arc(0,0,outer+1,-Math.PI*.42,0);
+    ctx.strokeStyle=PLAQUE.upgrade;ctx.lineWidth=2;ctx.stroke();ctx.restore();
   }
-  if(tier===1||tier===2||tier===3)drawTierStrip(ctx,tier);
+  if(tier===1||tier===2||tier===3)drawTierStrip(ctx,tier,ready);
   ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
   const text=String(value),span=r*2-8;
   ctx.shadowColor=PLAQUE.ink;ctx.shadowBlur=1;ctx.shadowOffsetX=0;ctx.shadowOffsetY=1;

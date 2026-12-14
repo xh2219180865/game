@@ -163,7 +163,7 @@ test('daily bonus respects the remaining safe integer space',async()=>{
 
 test('an open Sunday preview rolls over to Monday without carrying expired weekly bonuses',async()=>{
   const monday=midnight+86400000,h=await setup(monday-1),s=h.s;
-  s.profile!.passiveLevels.logistics=2;s.profile!.activeInventory.supply=1;
+  s.profile!.passiveLevels.logistics=2;
   s.selectDaily();assert.equal(s.formalPreview.dailyAffix,'strategy');
   h.time(monday);
   const preview=s.formalPreview;assert.equal(preview.dailyAffix,'decisive');
@@ -183,9 +183,10 @@ function view(s:GameSession,width=390,height=844){
 
 test('a narrow screen keeps the entire daily switch and description reachable after changing mode',async()=>{
   const {s}=await setup();const h=view(s,280,508);
-  h.v.wheel(50);h.draw();h.find('map-daily').run();h.draw();
+  h.v.wheel(50);h.draw();h.v.wheel(-50);h.draw();h.find('map-daily').run();h.draw();
   assert.equal(h.find('map-daily').label,'切回常规');
-  assert.ok(h.text().includes(DAILY_AFFIXES.swift.description));
+  h.v.wheel(50);h.draw();assert.ok(h.text().includes(DAILY_AFFIXES.swift.description));
+  h.v.wheel(-50);h.draw();
   h.find('map-daily').run();h.draw();assert.equal(h.find('map-daily').label,'每日一图');
 });
 

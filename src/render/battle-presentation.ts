@@ -1,7 +1,7 @@
 import { defenseMultiplier, drumBonus, weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { orderReady } from '../core/tactics.ts';
 import { barrageVictims, battleStats, drillStep, factionOf } from '../core/battle.ts';
-import { barrageLoss, chargeDamage, feintDuration, mobilizeRule, RAMPART, FEINT, SUPPLY_CAP, CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
+import { barrageLoss, chargeDamage, MOBILIZE, RAMPART, FEINT, SUPPLY_CAP, CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
 import { distance, travelTime } from '../core/geometry.ts';
@@ -83,12 +83,11 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     volleyDamage:source.type==='archery'?volleyDamage(sent,actor):null};
 }
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
-  if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'请选择己方在途部队':'请选择道路中段'};
+  if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'请选择己方在途部队':'请选择道路'};
   const actor=factionOf(b,'P')!,room=campCapacity(target,actor)-target.garrison;
   if(b.status!=='running'||actor.eliminated)return {valid:false,message:'当前不能施策'};
   if(!orderReady(b,actor,id))return {valid:false,message:'策略不可用，不消耗'};
   if(id==='barrage'){
-    if(b.ruleRevision!=='1.8')return {valid:false,message:'本局不支持此策略'};
     const support=b.camps.some(c=>c.owner==='P'&&c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id));
     if(!target.owner||target.owner==='P')return {valid:false,message:'请选择敌方营地'};
     if(!support)return {valid:false,message:'相邻己城须有驻军且未受压制'};
@@ -99,13 +98,13 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
   }
   if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:`铁壁 ${RAMPART.durationMs/1000} 秒 · 有驻军时合计减伤 ${(10000-defenseMultiplier(b,target,true,Math.max(1,target.garrison)))/100}%`}:{valid:false,message:target.owner!=='P'?'请选择己方城池':target.feintUntil>b.gameMs?'受到火攻时，无法施放铁壁':'铁壁仍在生效'};
   if(id==='feint')return target.owner&&target.owner!=='P'
-    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+feintDuration(b)/1000).toFixed(1)} 秒${b.tuningVersion===1?`，每秒损失 ${FEINT.burnPerSecond} 兵并压制城防`:b.ruleRevision==='1.8'?'，同时压制城池能力':target.type==='fort'?'，同时停射':''}`}
+    ?{valid:true,message:`停产 ${Math.max(0,(target.feintUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.feintUntil-b.gameMs)/1000+FEINT.durationMs/1000).toFixed(1)} 秒，每秒损失 ${FEINT.burnPerSecond} 兵并压制城防`}
     :{valid:false,message:'请选择敌方营地，不消耗'};
   if(target.owner!=='P')return {valid:false,message:'请选择己方营地，不消耗'};
-  if((id==='mobilize'&&b.ruleRevision==='1.8'?mobilizeCapacity(campCapacity(target,actor))-target.garrison:room)<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
-  if(id==='supply'){const added=Math.min(SUPPLY_CAP[b.ruleRevision],room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
+  if((id==='mobilize'?mobilizeCapacity(campCapacity(target,actor))-target.garrison:room)<=0)return {valid:false,message:'此营已满，不消耗；移出取消'};
+  if(id==='supply'){const added=Math.min(SUPPLY_CAP,room);return {valid:true,message:`松手补 ${added} 兵：${target.garrison} → ${target.garrison+added}/${campCapacity(target,actor)}`};}
   if(target.feintUntil>b.gameMs)return {valid:false,message:'停产中不能征兵，不消耗'};
-  const rule=mobilizeRule(b);
+  const rule=MOBILIZE;
   return {valid:true,message:`征兵 ${Math.max(0,(target.mobilizeUntil-b.gameMs)/1000).toFixed(1)} → ${(Math.max(0,target.mobilizeUntil-b.gameMs)/1000+rule.durationMs/1000).toFixed(1)} 秒，额度 ${asNumber(target.bonusBudget).toFixed(1)} → ${(asNumber(target.bonusBudget)+rule.budget).toFixed(1)}`};
 }
 export function isMarching(b:Battle,a:Army):boolean {
@@ -263,7 +262,7 @@ export function placeArmyLabels(items:{id:string;point:Point;width:number}[],bou
     if(item.width>bounds.w)continue;
     // Camp receipts can share the roof line without competing with the approaching army's badge.
     const candidates=searchBoard?[[-item.width/2,-69],[14,-69],[-item.width-14,-69]]:[];
-    candidates.push(...[[14,-12],[-item.width-14,-12],[42,-12],[-item.width-42,-12],[8,-50],[8,26],[-item.width-8,26],[-item.width-8,-50],[8,54],[-item.width-8,54]]);
+    candidates.push(...[[14,-12],[-item.width-14,-12],[42,-12],[-item.width-42,-12],[8,-50],[8,26],[-item.width-8,26],[-item.width-8,-50],[8,54],[-item.width-8,54],[8,-62],[-item.width-8,-62]]);
     for(const [dx,dy]of candidates){
       const r={x:Math.max(bounds.x,Math.min(bounds.x+bounds.w-item.width,item.point.x+dx!)),y:item.point.y+dy!,w:item.width,h:24};
       if(r.y<bounds.y||r.y+r.h>bounds.y+bounds.h||occupied.some(o=>overlaps(r,o)))continue;

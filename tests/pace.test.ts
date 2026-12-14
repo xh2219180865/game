@@ -14,31 +14,41 @@ function quiet(b:ReturnType<typeof fixture>,at:number){b.gameMs=at;for(const f o
 for(const [duration,start]of [[180000,135000],[240000,180000]] as const)test(`${duration}: decisive threshold exact, no legacy or tutorial acceleration`,()=>{
   const b=fixture(duration);assert.equal(b.deadlineMs,duration);assert.equal(decisiveStart(b),start);
   assert.equal(isDecisive(b,start-1),false);assert.equal(isDecisive(b,start),true);assert.equal(isDecisive(b,duration),false);
-  const source=b.camps[0]!,owner=factionOf(b,'P')!;assert.equal(asNumber(productionRate(b,source,owner,start-1)),1.17);assert.equal(asNumber(productionRate(b,source,owner,start)),1.755);
+  const source=b.camps[0]!,owner=factionOf(b,'P')!;assert.equal(asNumber(productionRate(b,source,owner,start-1)),1.17);assert.equal(asNumber(productionRate(b,source,owner,start)),1.404);
   const old=createBattle('A01',{id:'old',ruleRevision:'1.8'});assert.equal(old.deadlineMs,240000);assert.equal(decisiveStart(old),null);assert.equal(old.pace,undefined);
   for(const id of ['L01','L02','L03'] as const){const lesson=createBattle(id,{id,firstDragCompleted:true});assert.equal(lesson.deadlineMs,null);assert.equal(decisiveStart(lesson),null);assert.throws(()=>createBattle(id,{id,pace:{version:1,durationMs:duration}}));}
 });
 test('event integration splits exactly at the phase boundary, invalidates cached rates and retains fractional credit',()=>{
   const b=quiet(fixture(),134000);for(const c of b.camps)if(c.owner){c.garrison=0;c.credit=ZERO;}
   const split=cloneBattle(b),events=advanceBattle(b,136000),splitEvents=[...advanceBattle(split,134999),...advanceBattle(split,135000),...advanceBattle(split,136000)];
-  assert.deepEqual(split,b);assert.deepEqual(splitEvents,events);assert.equal(b.camps[0]!.garrison,2);assert.deepEqual(b.camps[0]!.credit,fraction(37,40));validateBattle(b);
+  assert.deepEqual(split,b);assert.deepEqual(splitEvents,events);assert.equal(b.camps[0]!.garrison,2);assert.deepEqual(b.camps[0]!.credit,fraction(287,500));validateBattle(b);
   assert.equal(b.camps.find(c=>c.owner===null)!.garrison,8);
 });
 test('only natural production accelerates: mobilize budget, capacity and fire suppression remain authoritative',()=>{
   const b=quiet(fixture(),135000),c=b.camps[0]!,p=factionOf(b,'P')!;c.garrison=0;
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'mobilize',targetId:c.id,faction:'P',sequence:1}).ok);advanceBattle(b,141000);
-  assert.equal(c.garrison,34);assert.deepEqual(c.credit,fraction(53,100));assert.deepEqual(c.bonusBudget,ZERO);
+  assert.equal(c.garrison,26);assert.deepEqual(c.credit,fraction(53,125));assert.deepEqual(c.bonusBudget,ZERO);
   c.garrison=49;c.credit=ZERO;advanceBattle(b,142000);assert.equal(c.garrison,50);assert.deepEqual(c.credit,ZERO);
   c.garrison=0;c.feintUntil=144000;assert.equal(asNumber(productionRate(b,c,p,143000)),0);advanceBattle(b,144000);assert.equal(c.garrison,0);advanceBattle(b,145000);assert.equal(c.garrison,1);
   const neutral=b.camps.find(c=>c.owner===null)!;assert.equal(asNumber(productionRate(b,neutral,undefined,b.gameMs)),0);
 });
-test('departure snapshots new speed; phase entry never reschedules existing troops, normal cap stays 48 and march cap becomes 64',()=>{
+test('departure snapshots new speed; phase entry never reschedules existing troops, march respects the new speed cap',()=>{
   const b=quiet(fixture(),134999),source=b.camps[0]!,target=b.camps.find(c=>c.id==='A01-N4')!,p=factionOf(b,'P')!;source.garrison=40;
-  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id}).ok);const first=structuredClone(b.armies[0]!);assert.equal(first.speed,24);
+  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id}).ok);const first=structuredClone(b.armies[0]!);assert.equal(first.speed,20);
   advanceBattle(b,135000);assert.deepEqual(b.armies[0],first);
-  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:source.id,targetId:target.id}).ok);assert.equal(b.armies[1]!.speed,30);
-  assert.ok(applyBattleAction(b,{kind:'dispatch',march:true,faction:'P',sequence:3,sourceId:source.id,targetId:target.id}).ok);assert.ok(Math.abs(b.armies[2]!.speed-48)<1e-10);
-  assert.ok(Math.abs(movementSpeed(b,{...source,type:'relay'},p)-42)<1e-10);p.passives.logistics=100000;assert.equal(movementSpeed(b,{...source,type:'relay'},p,true),64);validateBattle(b);
+  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:source.id,targetId:target.id}).ok);assert.equal(b.armies[1]!.speed,27);
+  assert.ok(applyBattleAction(b,{kind:'dispatch',march:true,faction:'P',sequence:3,sourceId:source.id,targetId:target.id}).ok);assert.ok(Math.abs(b.armies[2]!.speed-43.2)<1e-10);
+  assert.ok(Math.abs(movementSpeed(b,{...source,type:'relay'},p)-36)<1e-10);const veteran={...p,passives:{...p.passives,logistics:100000}};assert.equal(movementSpeed(b,{...source,type:'relay'},veteran,true),48);validateBattle(b);
+});
+test('a decisive assault across 100 units arrives before a tier-two grain camp can replace its defenders',()=>{
+  const b=quiet(fixture(),135000),source=b.camps[0]!,target=b.camps.find(c=>c.id==='A01-N4')!;
+  for(const c of b.camps){delete c.ability;c.type='barracks';c.nextShotAtMs=null;}
+  Object.assign(source,{tier:2,garrison:60});
+  Object.assign(target,{owner:'E1',tier:2,ability:'grain',garrison:20,x:source.x+136,y:source.y});
+  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id}).ok);
+  assert.equal(b.armies[0]!.arrivalAtMs,138704);
+  advanceBattle(b,138703);assert.equal(target.owner,'E1');assert.equal(target.garrison,26);
+  advanceBattle(b,138704);assert.equal(target.owner,'P');assert.equal(target.garrison,4);
 });
 test('eight strategy cooldowns are not multiplied, and repeated terminal ticks neither produce nor dispatch',()=>{
   const b=quiet(fixture(),135000),p=factionOf(b,'P')!,c=b.camps[0]!;c.garrison=1;
@@ -69,11 +79,11 @@ for(const [map,template,seed]of [['A01','radial',101],['A02','pass',202],['A03',
 
 test('a queued relay departing exactly at decisive start uses new speed, with one new dispatch only',()=>{
   const b=fixture(),source=b.camps[0]!,via=b.camps.find(c=>c.id==='A01-N4')!,target=b.camps.find(c=>c.id==='A01-N5')!;
-  const distance=Math.hypot(source.x-via.x,source.y-via.y),duration=Math.max(1000,Math.ceil(1000*(distance-36)/24));
+  const distance=Math.hypot(source.x-via.x,source.y-via.y),duration=Math.max(1000,Math.ceil(1000*(distance-36)/20));
   quiet(b,135000-duration);via.owner='P';via.garrison=5;via.nextShotAtMs=b.gameMs+4800;
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:via.id,relayTargetId:target.id}).ok);
-  assert.equal(b.armies[0]!.speed,24);assert.equal(b.armies[0]!.arrivalAtMs,135000);
-  const events=advanceBattle(b,135000),relays=events.filter(e=>e.type==='dispatch');assert.equal(relays.length,1);assert.equal(relays[0]!.atMs,135000);assert.equal(b.armies[0]!.speed,30);assert.equal(b.armies[0]!.sourceId,via.id);assert.equal(b.armies[0]!.relayTargetId,undefined);validateBattle(b);
+  assert.equal(b.armies[0]!.speed,20);assert.equal(b.armies[0]!.arrivalAtMs,135000);
+  const events=advanceBattle(b,135000),relays=events.filter(e=>e.type==='dispatch');assert.equal(relays.length,1);assert.equal(relays[0]!.atMs,135000);assert.equal(b.armies[0]!.speed,27);assert.equal(b.armies[0]!.sourceId,via.id);assert.equal(b.armies[0]!.relayTargetId,undefined);validateBattle(b);
 });
 
 test('versioned AI plus decisive production produces identical whole-run and 250ms snapshots',()=>{

@@ -25,7 +25,7 @@ async function harness(width=375,height=812){
   let view:GameView;
   const session=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('write blocked');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>Date.parse('2026-09-19T20:00:00+08:00'),random:()=>.3,notify:m=>view.notify(m),events:e=>{committed.push(...e);view.events(e);}});
   view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};await session.load();
-  session.profile!.firstDragCompleted=true;session.profile!.tutorialFirstWins=['L01','L02','L03'];session.profile!.unlockedCardIds=[...CARD_IDS];session.profile!.activeInventory={mobilize:3,march:3,supply:3,feint:3};await session.start('A01');
+  session.profile!.firstDragCompleted=true;session.profile!.tutorialFirstWins=['L01','L02','L03'];session.profile!.unlockedCardIds=[...CARD_IDS];await session.start('A01');
   const draw=()=>{texts.length=0;view.draw(0);};
   const shortcuts=()=>view.regions.filter(r=>r.id.startsWith('upgrade-camp-'));
   const camp=()=>session.match!.battle.camps.find(c=>c.owner==='P')!;
@@ -113,7 +113,7 @@ test('upgrade shortcut: camp drag, card targeting and first-dispatch gate hide s
   h.view.down(1,p.x,p.y);h.view.move(1,p.x,p.y-12);h.draw();assert.equal(h.shortcuts().length,0);h.view.cancel();
   const other=h.session.match!.battle.camps.find(camp=>camp.id==='A01-N2')!;other.owner='P';other.garrison=30;
   h.view.selected=c.id;h.draw();assert.equal(h.shortcuts().length,2);
-  const surface=h.view.regions.find(r=>r.id==='camp-surface')!,arrow=h.shortcuts()[0]!;
+  const surface=h.view.regions.find(r=>r.id==='open-camp-details')!,arrow=h.shortcuts()[0]!;
   assert.ok(surface.x+surface.w<=arrow.x||arrow.x+arrow.w<=surface.x||surface.y+surface.h<=arrow.y||arrow.y+arrow.h<=surface.y);
   h.view.selected=null;h.draw();assert.equal(h.shortcuts().length,2);
   h.view.regions.find(r=>r.id==='card-supply')!.run();h.draw();assert.equal(h.shortcuts().length,0);h.view.cancel();
@@ -147,16 +147,16 @@ test('ready cities keep one upper-right arrow clear of digits and roads across l
           const r=arrows.get(c.id)!,badge=board.campBadge(c),s=badge.scale;
           const tap=targets.get(c.id)!;
           assert.ok(tap.x>=0&&tap.x+tap.w<=width&&tap.y>top&&tap.y+tap.h<height-bottom-72);
-          assert.equal(tap.w,18*s);assert.equal(tap.h,tap.w);
-          assert.ok(Math.abs((tap.x+tap.w/2-badge.x)/s-(CAMP_RADIUS+3))<1e-8);
+          assert.equal(tap.w,22*s);assert.equal(tap.h,tap.w);
+          assert.ok(Math.abs((tap.x+tap.w/2-badge.x)/s-(CAMP_RADIUS+2))<1e-8);
           assert.ok(Math.abs((tap.y+tap.h/2-badge.y)/s+(CAMP_RADIUS-2))<1e-8);
-          assert.ok(tap.x-3<=r.x+1e-8&&tap.y<=r.y&&tap.x+tap.w>=r.x+r.w&&tap.y+tap.h>=r.y+r.h);
+          assert.ok(tap.x<=r.x+1e-8&&tap.y<=r.y+1e-8&&tap.x+tap.w>=r.x+r.w&&tap.y+tap.h>=r.y+r.h);
           assert.ok(r&&r.x>=0&&r.x+r.w<=width&&r.y>top&&r.y+r.h<height-bottom-72);
           const center={x:r.x+r.w/2,y:r.y+r.h/2};
           const dx=(center.x-badge.x)/s,dy=(center.y-badge.y)/s;
-          assert.ok(Math.abs(dx-(CAMP_RADIUS-3))<1e-8&&Math.abs(dy+(CAMP_RADIUS-1))<1e-8);
-          assert.equal(r.w,r.h);assert.equal(r.w,12*s);
-          assert.ok(Math.hypot(dx,dy+r.h/(2*s))<=CAMP_RADIUS+1,'the stem meets the existing upgrade rim');
+          assert.ok(Math.abs(dx-(CAMP_RADIUS-1))<1e-8&&Math.abs(dy+(CAMP_RADIUS+1))<1e-8);
+          assert.equal(r.w,r.h);assert.equal(r.w,16*s);
+          assert.ok(Math.hypot(dx,dy+r.h/(2*s))<=CAMP_RADIUS+2,'the stem meets the upgrade accent');
           assert.ok(r.y+r.h<badge.y-9*s,'the whole sprite sits above three digits');
           assert.ok(Math.hypot(dx-(CAMP_RADIUS-4),-dy-9)*s>=r.w/2,'arrow clears the full numeral box');
           for(const road of roads){
@@ -189,14 +189,14 @@ test('both bottom shortcuts clear the painted opening cue, including raised card
       b.gameMs=4499;cueTop=cueHeight=NaN;h.draw();
       const hints=h.shortcuts().map(r=>r.hint);
       assert.equal(hints.length,2);assert.ok(cueHeight>=15);
-      assert.ok(h.texts.includes('拖动己城派兵 · 轻点金箭头升级'));
+      assert.ok(h.texts.includes('点「征兵」再点红城 · 拖动己城派兵'));
       for(const hint of hints){
         assert.ok(hint,`${map} ${width}×${height} keeps the nearby upgrade action`);
         assert.ok(hint.x>=4&&hint.x+hint.w<=width-4);
         assert.ok(hint.y+hint.h<=cueTop-8+1e-8,`${map} ${width}×${height} leaves an 8px gap`);
       }
       b.gameMs=4500;h.draw();
-      assert.ok(!h.texts.includes('拖动己城派兵 · 轻点金箭头升级'));
+      assert.ok(!h.texts.includes('点「征兵」再点红城 · 拖动己城派兵'));
       assert.deepEqual(h.shortcuts().map(r=>r.hint),hints,'the target does not jump when the cue expires');
     }
   }
@@ -232,7 +232,7 @@ test('390×844 gold arrow shares the badge action, allows dispatch and never spe
   }
 });
 
-test('the arrow keeps its position, freezes its shadow in reduced motion and lights up only on press',async()=>{
+test('the arrow keeps its position, freezes its shadow in reduced motion and brightens on press',async()=>{
   await loadArt(()=>{
     const image:ArtImage={width:96,height:96,onload:null,onerror:null,src:''};
     queueMicrotask(()=>image.onload?.(new Event('load')));
@@ -251,8 +251,8 @@ test('the arrow keeps its position, freezes its shadow in reduced motion and lig
   drawUpgradeArrow(d.ctx,arrow,450,true,true);
   assert.equal(d.depth(),0);
   assert.equal(frames.length,5);
-  for(const frame of frames)assert.deepEqual(frame.rect,[108,78,12,12]);
+  for(const frame of frames)assert.deepEqual(frame.rect,[108,74,16,16]);
   assert.notEqual(frames[0]!.blur,frames[1]!.blur);assert.deepEqual(frames[2],frames[3]);
-  assert.ok(frames.slice(0,4).every(frame=>frame.color===PLAQUE.shadow));
-  assert.equal(frames[4]!.color,PLAQUE.upgrade);
+  assert.ok(frames.slice(0,4).every(frame=>frame.color===PLAQUE.upgrade));
+  assert.equal(frames[4]!.color,'#FFF6CC');assert.ok(frames[4]!.blur>frames[2]!.blur);
 });

@@ -1,3 +1,4 @@
+import type { FieldProjection } from './field-projection.ts';
 import type { ActiveCardId, Battle, BattleEvent } from '../core/types.ts';
 import { ALL_ACTIVE_IDS, equippedOrders, tacticCooldown } from '../core/tactics.ts';
 
@@ -51,7 +52,7 @@ export class StrategyFeedback {
     if(e.faction==='P'&&(e.type==='card'||e.type==='dispatch'&&e.reason==='march')){
       const i=this.ids.indexOf(e.reason as ActiveCardId);if(i>=0)this.ready[i]=e.atMs+tacticCooldown(b,this.ids[i]!);
     }
-    if(e.type==='capture'&&e.faction==='P'&&b.ruleRevision==='1.8'&&b.engagementVersion===1&&(e.cooldownRefundMs??0)>0&&city){
+    if(e.type==='capture'&&e.faction==='P'&&b.engagementVersion===1&&(e.cooldownRefundMs??0)>0&&city){
       const orders=b.factions.find(f=>f.id==='P')?.orders;
       for(let i=0;i<6;i++){
         const deadline=this.initialized?this.ready[i]!:(orders?.readyAt[this.ids[i]!]??0);
@@ -81,7 +82,7 @@ export class StrategyFeedback {
     if((city.rampartUntil??0)>e.atMs&&e.reason!=='barrage'&&e.reason!=='feint'&&
       ((e.type==='arrival'&&e.reason==='enemy')||e.type==='garrison-loss'))this.spawn('hit',city.id,city.owner,e.atMs,300);
   }
-  draw(c:CanvasRenderingContext2D,b:Battle,bx:number,by:number,k:number,width:number,slotY:number,reduced:boolean,clipTop:number):void{
+  draw(c:CanvasRenderingContext2D,b:Battle,bx:number,by:number,k:number,width:number,slotY:number,reduced:boolean,clipTop:number,project?:FieldProjection):void{
     const now=b.gameMs,tick=Math.floor(now/240);
     if(tick!==this.smokeTick){
       this.smokeTick=tick;
@@ -98,7 +99,8 @@ export class StrategyFeedback {
       const ember=p.kind==='smoke'||p.kind==='spark'&&p.slot===1;
       const recruiting=p.kind==='spark'&&p.slot===2||(p.kind==='ring'||p.kind==='chevron')&&p.slot===1;
       if(ember&&city.feintUntil<=now||recruiting&&city.feintUntil>now){p.active=false;continue;}
-      const x=bx+city.x*k,y=by+city.y*k,t=age/p.life;
+      const center=project?.(city.x,city.y);
+      const x=center?.x??bx+city.x*k,y=center?.y??by+city.y*k,t=age/p.life;
       c.save();c.globalAlpha*=1-t;c.strokeStyle='#E8BF69';c.fillStyle='#FFE2A0';c.lineWidth=1.8;
       if(p.kind==='refund'){
         if(!reduced&&p.seed===0&&age<600){const u=age/600,ex=8+(p.slot+.5)*(width-16)/6,ey=slotY,cx=x+(ex-x)*.25+(p.slot-2.5)*12,cy=Math.min(y,ey)-65;

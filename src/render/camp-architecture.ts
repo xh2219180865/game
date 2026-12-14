@@ -36,14 +36,14 @@ export const CITY_FITTINGS={
   },
 } as const satisfies Record<Tier,Record<CityAbility,{x:number;y:number;size:number}>>;
 
-export function drawCampArchitecture(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,type:CampType,tier:number,owner:FactionId|null,aim?:number,mode:'card'|'legacy'|'field'='card'):void{
+export function drawCampArchitecture(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,type:CampType,tier:number,owner:FactionId|null,aim?:number,mode:'card'|'lesson'|'field'='card'):void{
   if(![x,y,size].every(Number.isFinite)||size<=0||!['barracks','archery','relay','fort'].includes(type))return;
   const level=(Number.isFinite(tier)?Math.max(1,Math.min(3,Math.floor(tier))):1) as Tier;
   const k=size/28,{width,height}=CAMP_ART_BOX[level];
   ctx.save();ctx.translate(x,y);ctx.scale(k,k);
   const painted=drawArt(ctx,`camp-${type}-${level}`,-width/2,22-height,width,height,'bottom');
   if(!painted&&mode==='card')drawCampCaption(ctx,type,level);
-  // A real legacy shot still indicates its direction. Never invent a shaft for an idle tower.
+  // A real lesson shot still indicates its direction. Never invent a shaft for an idle tower.
   if(type==='fort'&&mode!=='field'&&aim!==undefined&&Number.isFinite(aim)){
     const length=Math.hypot(24,5);
     ctx.lineCap='round';ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(0,0);

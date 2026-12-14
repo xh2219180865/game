@@ -23,7 +23,7 @@ async function harness(width:number,height:number){
   const data=new Map<string,string>(),d=drawing();let v:GameView;
   const s=new GameSession({storage:{async read(key){return data.get(key)??null;},async write(key,value){data.set(key,value);},async remove(key){data.delete(key);}},now:()=>NOW,random:()=>.4,notify:text=>v.notify(text),present:event=>v.present(event),events:events=>v.events(events)});
   v=new GameView(d.ctx,s);v.viewport={width,height,top:16,bottom:12};await s.load();
-  const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.activeInventory={mobilize:7,march:8,supply:9,feint:10};p.passiveLevels={farming:4,logistics:5,fortification:6};
+  const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:4,logistics:5,fortification:6};
   let time=0;
   const draw=()=>{d.texts.length=0;v.draw(time+=200);assert.equal(d.depth(),0);};
   draw();return {s,v,d,data,draw};
@@ -84,14 +84,14 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   if(state==='week'||state==='week-and-reward')h.s.weekNotice=true;
   if(!['ordinary','week'].includes(state)){
     const id=state==='week-and-reward'?'fortification':state as 'farming'|'logistics'|'fortification';p.passiveLevels[id]=4;
-    p.choice={choiceId:'painted-reward',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:[id],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'claimed',selected:id};
+    p.choice={choiceId:'painted-reward',matchId:'shown',kind:'passive',grantQuantity:1,candidateIds:[id],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'claimed',selected:id};
     h.v.present({kind:'passive-claim',choiceId:'painted-reward',cardId:id,before:3,after:4});
   }
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
   for(const id of ['settings','primary','lessons','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
   assert.doesNotMatch(seen.text,/周一清零|外观永存/);
-  if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('上周兵法、库存和奖励已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
+  if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('上周兵法和奖励已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
   if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 61'));}
   unchanged(h,before);
   find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
@@ -120,7 +120,7 @@ for(const [width,height]of SIZES)test(`painted settings ${width}×${height}: fai
 for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum rank, weekly wins and passive reward remain readable and reachable`,async()=>{
   const h=await harness(width,height),p=h.s.profile!,maximum=Number.MAX_SAFE_INTEGER;
   p.rankPoints=maximum;p.highestRankPoints=maximum;p.qualifiedArenaWins=maximum;p.passiveLevels.fortification=maximum;
-  p.choice={choiceId:'max-painted-reward',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'claimed',selected:'fortification'};
+  p.choice={choiceId:'max-painted-reward',matchId:'shown',kind:'passive',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'claimed',selected:'fortification'};
   h.v.present({kind:'passive-claim',choiceId:'max-painted-reward',cardId:'fortification',before:maximum-1,after:maximum});h.s.weekNotice=true;
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(seen.text.includes(`当前生效 ${maximum} 层`));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
@@ -134,8 +134,8 @@ for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum
 });
 
 for(const [width,height]of SIZES)test(`painted library ${width}×${height}: locked cards disclose lesson and pending choice remains accessible from home`,async()=>{
-  const h=await harness(width,height),p=h.s.profile!;p.unlockedCardIds=['mobilize'];
-  p.choice={choiceId:'pending-painted',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  const h=await harness(width,height),p=h.s.profile!;p.unlockedCardIds=['farming'];
+  p.choice={choiceId:'pending-painted',matchId:'shown',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'pending',selected:null};
   h.s.page='library';h.s.returnPage='home';h.draw();const before=baseline(h),seen=scan(h);assert.ok(!seen.ids.has('library-claim'));
   open(h,'fortification');h.draw();const detail=scan(h);
   assert.ok(detail.text.includes('解锁条件：通关'));assert.ok(detail.text.includes('第一次夺城'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes('首张容量 +10%'));assert.ok(detail.text.includes('升级所需驻军减少 6 兵'));assert.doesNotMatch(detail.text,/不补兵|不减伤|不免费补兵/);
@@ -147,12 +147,12 @@ function choice(h:Harness,candidates:CardId[]){
   // This is a display/input fixture. Successful reward transactions are exercised
   // by session tests; spy on the boundary so invalid fixture records cannot hide
   // an unintended attempt to claim from an old UI callback.
-  p.choice={choiceId:'painted-choice',matchId:'shown',kind:'mixed',grantQuantity:1,candidateIds:[...candidates],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
+  p.choice={choiceId:'painted-choice',matchId:'shown',kind:'passive',grantQuantity:1,candidateIds:[...candidates],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   const claims:CardId[]=[];h.s.claim=async id=>{claims.push(id);};h.s.page='choice';h.draw();return claims;
 }
 
 for(const [width,height]of SIZES)for(const count of [0,1,2,3])test(`painted choice ${width}×${height}: ${count} real candidates occupy a usable carousel and both bottom actions remain reachable`,async()=>{
-  const h=await harness(width,height),candidates=(['mobilize','farming','logistics'] as CardId[]).slice(0,count),claims=choice(h,candidates),before=baseline(h);
+  const h=await harness(width,height),candidates=(['fortification','farming','logistics'] as CardId[]).slice(0,count),claims=choice(h,candidates),before=baseline(h);
   assert.equal(getArtStatus().ready,ART_COUNT);
   const regions=h.v.regions.filter(r=>r.id.startsWith('choice-'));
   assert.deepEqual(regions.map(r=>r.id),candidates.map(id=>`choice-${id}`),'never invent candidates');
@@ -166,14 +166,14 @@ for(const [width,height]of SIZES)for(const count of [0,1,2,3])test(`painted choi
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: select and reselect all seven cards with complete before/after and active/passive effects`,async()=>{
   const h=await harness(width,height);
-  for(const candidates of [CARD_IDS.slice(0,3),CARD_IDS.slice(3,6),CARD_IDS.slice(6)]){
+  for(const candidates of [CARD_IDS]){
     h.s.page='home';h.draw();const claims=choice(h,candidates),before=baseline(h);
     for(const id of candidates){
       select(h,id);assert.equal(h.v.selectedChoice,id);
       assert.equal((h.v as any).maxScroll,0,`${id}: core reward information fits on the first screen`);
-      assert.ok(h.d.texts.filter(t=>/库存|层数|% →/.test(t.text)).every(t=>t.visible&&t.y+t.size/2<=height-h.v.viewport.bottom-114));
-      const seen=scan(h),card=CARDS[id],p=h.s.profile!,value=card.kind==='active'?p.activeInventory[id as keyof typeof p.activeInventory]:p.passiveLevels[id as keyof typeof p.passiveLevels];
-      assert.ok(seen.text.includes(`${card.kind==='active'?'库存':'层数'} ${value} → ${value+1}`),`${id}: exact quantity`);
+      assert.ok(h.d.texts.filter(t=>/层数|% →/.test(t.text)).every(t=>t.visible&&t.y+t.size/2<=height-h.v.viewport.bottom-114));
+      const seen=scan(h),card=CARDS[id],p=h.s.profile!,value=p.passiveLevels[id as keyof typeof p.passiveLevels];
+      assert.ok(seen.text.includes(`层数 ${value} → ${value+1}`),`${id}: exact quantity`);
       if(card.kind==='passive'){
         const expected=id==='farming'?'产速 +8.00% → +8.33%':id==='logistics'?'普通移速 +17.50% → +17.86%':'一级城容量 63 → 64';
         assert.ok(seen.text.includes(expected),`${id}: before/after passive bonus`);
@@ -192,36 +192,36 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: selec
 });
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: maximum inventory and passive count cannot be selected or claimed`,async()=>{
-  const h=await harness(width,height),p=h.s.profile!,maximum=Number.MAX_SAFE_INTEGER;p.activeInventory.mobilize=maximum;p.passiveLevels.farming=maximum;
-  const claims=choice(h,['mobilize','farming','supply']),before=baseline(h);
-  for(const id of ['mobilize','farming']){select(h,id);assert.equal(h.v.selectedChoice,null);assert.ok(!h.v.regions.some(r=>r.id==='claim'));await idle();assert.deepEqual(claims,[]);}
-  select(h,'supply');assert.equal(h.v.selectedChoice,'supply');
-  select(h,'mobilize');assert.equal(h.v.selectedChoice,'supply','rejecting an overflowing card preserves the eligible selection');unchanged(h,before);
-  p.activeInventory.mobilize=maximum-1;h.draw();select(h,'mobilize');const seen=scan(h);
-  assert.ok(seen.text.includes(`库存 ${maximum-1} → ${maximum}`),'safe upper boundary remains exact');assert.deepEqual(claims,[]);
+  const h=await harness(width,height),p=h.s.profile!,maximum=Number.MAX_SAFE_INTEGER;p.passiveLevels.logistics=maximum;p.passiveLevels.farming=maximum;
+  const claims=choice(h,['logistics','farming','fortification']),before=baseline(h);
+  for(const id of ['logistics','farming']){select(h,id);assert.equal(h.v.selectedChoice,null);assert.ok(!h.v.regions.some(r=>r.id==='claim'));await idle();assert.deepEqual(claims,[]);}
+  select(h,'fortification');assert.equal(h.v.selectedChoice,'fortification');
+  select(h,'logistics');assert.equal(h.v.selectedChoice,'fortification','rejecting an overflowing card preserves the eligible selection');unchanged(h,before);
+  p.passiveLevels.logistics=maximum-1;h.draw();select(h,'logistics');const seen=scan(h);
+  assert.ok(seen.text.includes(`层数 ${maximum-1} → ${maximum}`),'safe upper boundary remains exact');assert.deepEqual(claims,[]);
 });
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: delayed retry changes no candidate, selection, inventory, passive levels or storage`,async()=>{
-  const h=await harness(width,height),claims=choice(h,['mobilize','farming','logistics']);select(h,'farming');const before=baseline(h);
+  const h=await harness(width,height),claims=choice(h,['fortification','farming','logistics']);select(h,'farming');const before=baseline(h);
   drawArt({drawImage(){throw new Error('image lost');}} as unknown as CanvasRenderingContext2D,'cards',0,0,10,10);let fails=true;await loadArt(factory(()=>fails));
   assert.equal(getArtStatus().failed,1);h.draw();unchanged(h,before);assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);
   const retryImages:ArtImage[]=[];const ready=loadArt(()=>{const image:ArtImage={width:1448,height:1086,src:'',onload:null,onerror:null};retryImages.push(image);return image;});
   await Promise.resolve();h.draw();unchanged(h,before);assert.equal(getArtStatus().loading,1);assert.deepEqual(claims,[]);
   retryImages.forEach(image=>image.onload?.call(image as HTMLImageElement,new Event('load')));await ready;fails=false;h.draw();
   assert.equal(getArtStatus().ready,ART_COUNT);unchanged(h,before);assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);
-  assert.deepEqual(h.v.regions.filter(r=>r.id.startsWith('choice-')).map(r=>r.id),['choice-mobilize','choice-farming','choice-logistics'],'recovered resources retain every candidate');
+  assert.deepEqual(h.v.regions.filter(r=>r.id.startsWith('choice-')).map(r=>r.id),['choice-fortification','choice-farming','choice-logistics'],'recovered resources retain every candidate');
 });
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: previous confirmation callback expires after reselection`,async()=>{
-  const h=await harness(width,height),claims=choice(h,['mobilize','farming']);tap(h,'choice-mobilize');h.draw();
-  const oldConfirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(oldConfirm.label,'领赏 · 征兵 ×1');
+  const h=await harness(width,height),claims=choice(h,['fortification','farming']);tap(h,'choice-fortification');h.draw();
+  const oldConfirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(oldConfirm.label,'领赏 · 扩军 ×1');
   find(h,'choice-farming');select(h,'farming');const before=baseline(h);
   oldConfirm.run();await idle();assert.deepEqual(claims,[],'old confirmation must not claim a card selected later');unchanged(h,before);
   tap(h,'claim');await idle();assert.deepEqual(claims,['farming']);
 });
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: an image retry cancels a held press even when carousel geometry stays stable`,async()=>{
-  const h=await harness(width,height),claims=choice(h,['mobilize','farming','logistics']);
+  const h=await harness(width,height),claims=choice(h,['fortification','farming','logistics']);
   const paintedSecond=h.v.regions.find(r=>r.id==='choice-farming')!,x=paintedSecond.x+paintedSecond.w/2,y=paintedSecond.y+paintedSecond.h/2;
   drawArt({drawImage(){throw new Error('image unavailable');}} as unknown as CanvasRenderingContext2D,'cards',0,0,10,10);await loadArt(factory(()=>true));h.draw();
   const fallbackUnderFinger=h.v.regions.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);assert.equal(fallbackUnderFinger?.id,'choice-farming');
@@ -233,14 +233,14 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: an im
 });
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: callbacks expire across loss and recovery while explicit selection and saved candidates survive`,async()=>{
-  const h=await harness(width,height),claims=choice(h,['mobilize','farming','logistics']);select(h,'farming');
-  const paintedSelect=h.v.regions.find(r=>r.id==='choice-mobilize')!,paintedConfirm=h.v.regions.find(r=>r.id==='claim')!,before=baseline(h);
+  const h=await harness(width,height),claims=choice(h,['fortification','farming','logistics']);select(h,'farming');
+  const paintedSelect=h.v.regions.find(r=>r.id==='choice-fortification')!,paintedConfirm=h.v.regions.find(r=>r.id==='claim')!,before=baseline(h);
   drawArt({drawImage(){throw new Error('native artwork lost');}} as unknown as CanvasRenderingContext2D,'cards',0,0,10,10);
   // Art can complete or fail between animation frames. No redraw is necessary
   // for already exported callbacks to stop referring to obsolete hit regions.
   paintedSelect.run();paintedConfirm.run();await idle();assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);unchanged(h,before);
   h.draw();paintedSelect.run();paintedConfirm.run();await idle();assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);unchanged(h,before);
-  find(h,'choice-mobilize');const fallbackSelect=h.v.regions.find(r=>r.id==='choice-mobilize')!,fallbackConfirm=h.v.regions.find(r=>r.id==='claim')!;
+  find(h,'choice-fortification');const fallbackSelect=h.v.regions.find(r=>r.id==='choice-fortification')!,fallbackConfirm=h.v.regions.find(r=>r.id==='claim')!;
   const x=fallbackSelect.x+fallbackSelect.w/2,y=fallbackSelect.y+fallbackSelect.h/2;
   await loadArt(factory());
   fallbackSelect.run();fallbackConfirm.run();h.v.down(29,x,y);h.v.up(29,x,y);await idle();
@@ -251,7 +251,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: callb
 });
 
 for(const count of [1,2,3])test(`choice ${count}: default centered candidate can be claimed without selecting a card`,async()=>{
-  const h=await harness(375,812),ids=(['mobilize','supply','farming'] as CardId[]).slice(0,count),claims=choice(h,ids);
+  const h=await harness(375,812),ids=(['fortification','logistics','farming'] as CardId[]).slice(0,count),claims=choice(h,ids);
   assert.ok(scan(h).text.includes(['','领取兵法','兵法二选一','兵法三选一'][count]!));
   assert.equal(find(h,'abandon-choice').label,'放弃奖励');
   tap(h,'abandon-choice');h.draw();

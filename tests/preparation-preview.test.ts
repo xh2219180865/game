@@ -19,7 +19,7 @@ async function setup(random=()=>.3){
   });
   await s.load();
   const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];
-  p.passiveLevels.fortification=2;
+  p.conquest!.inherited=3;p.passiveLevels.fortification=2;
   s.page='prepare';
   return s;
 }
@@ -68,7 +68,7 @@ for(const template of ['radial','pass','poisson'] as const){
 }
 
 function invitation(topology:TopologySpec){
-  return encodeCampaign({topology,aiVersion:1,difficulty:'normal',durationMs:240000,passives:{farming:10,fortification:0,logistics:0},
+  return encodeCampaign({engagementVersion:1,tuningVersion:1,topology,aiVersion:1,difficulty:'normal',durationMs:240000,passives:{farming:10,fortification:0,logistics:0},
     score:{atMs:200000,camps:4,troops:94,rank:1,won:true}});
 }
 test('legacy generator, zero and maximum seeds survive challenge import, comparison exit and sharing',async()=>{
@@ -78,7 +78,7 @@ test('legacy generator, zero and maximum seeds survive challenge import, compari
     assert.deepEqual(preview.topology,topology);
     const shared=parseCampaign(s.preparationCode())!;
     assert.equal(shared.score,undefined);assert.deepEqual(shared.passives,s.profile!.passiveLevels);
-    assert.equal(shared.aiVersion,1);assert.equal(shared.tuningVersion,undefined);
+    assert.equal(shared.aiVersion,1);assert.equal(shared.tuningVersion,1);
     s.selectDifficulty('beginner');
     assert.deepEqual(s.formalPreview.camps,preview.camps);assert.deepEqual(s.nextTopology,topology);
     await checkStart(s);
@@ -117,7 +117,7 @@ test('the miniature draws all roads, river, counts and paired labels even on the
     const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width,height,top,bottom};
     let roads=0,water=0;
     d.ctx.fill=()=>{
-      if(['#35221170','#373C3B65','#51301670'].includes(String(d.ctx.fillStyle)))roads++;
+      if(['#35221138','#373C3B38','#51301638'].includes(String(d.ctx.fillStyle)))roads++;
       if(['#367D80DB','#538093E0','#468A83D9'].includes(String(d.ctx.fillStyle)))water++;
     };
     for(const template of ['radial','pass','poisson'] as const){
@@ -127,8 +127,8 @@ test('the miniature draws all roads, river, counts and paired labels even on the
       d.texts.length=0;roads=0;water=0;v.draw(0);
       const labels=d.texts.filter(t=>t.visible&&/^\d+$/.test(t.text));
       assert.deepEqual(labels.map(t=>t.text),preview.camps.map(c=>String(c.garrison)));
-      const marks=d.texts.filter(t=>t.visible&&/^(步|弓|骑|铁卫)\s*·/.test(t.text));
-      assert.deepEqual(marks.map(t=>t.text.replaceAll(' ','')),preview.camps.map(c=>CAMP_LABELS[c.type]+'·'+CITY_ABILITIES[c.ability!].label));
+      const marks=d.texts.filter(t=>t.visible&&/^(步|弓|骑|卫)\s*·/.test(t.text));
+      assert.deepEqual(marks.map(t=>t.text.replaceAll(' ','')),preview.camps.map(c=>(c.type==='fort'?'卫':CAMP_LABELS[c.type])+'·'+CITY_ABILITIES[c.ability!].label));
       assert.equal(roads,battleMap(preview).roads.length);assert.equal(water,1);
       assert.deepEqual(s.formalPreview,preview);assert.deepEqual(s.profile,profile);assert.equal(d.depth(),0);
     }

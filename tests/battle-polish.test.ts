@@ -48,7 +48,7 @@ test('city grounding is static earth rather than a rotating ownership ring',()=>
   for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3]){
     d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},tier,owner,500,true);d.balanced();
     const rings=d.calls.filter(c=>c.op==='ellipse'),inks=d.calls.filter(c=>c.op==='stroke').map(c=>c.state.strokeStyle);
-    assert.equal(rings.length,tier===3?2:0);
+    assert.deepEqual(rings.map(c=>c.args[2]),[25+3*tier,22.5+3*tier]);
     if(tier===3){assert.deepEqual(rings.map(c=>c.args[2]),[34,31.5]);assert.equal(inks[1],'#DBB66A');inner.add(inks[2]);}
   }
   assert.equal(inner.size,5);
@@ -113,7 +113,7 @@ test('upgrade rim pulses only when eligible; capacity remains a static full circ
   const draw=(clock:number,reduced=false,ready=true,tier=1,owner:'P'|'E2'='P')=>{const d=canvas();campPennant(d.ctx,80,120,140,owner,false,tier,true,clock,reduced,ready,140);d.balanced();return d.calls;};
   assert.deepEqual(draw(0,false,false),draw(300,false,false));assert.deepEqual(draw(0),draw(0));assert.notDeepEqual(draw(0),draw(300));assert.deepEqual(draw(0,true),draw(300,true));
   for(const ops of [draw(0,false,false),draw(0,false,true,3),draw(0,false,true,1,'E2')])assert.ok(!ops.some(c=>c.state.strokeStyle===PLAQUE.upgrade||c.state.fillStyle===PLAQUE.upgrade));
-  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.equal(ops.filter(c=>c.op==='arc').length,4);assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['140']);}
+  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.equal(ops.filter(c=>c.op==='arc').length,3);assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['140']);}
 });
 
 test('threat rings animate only on a fresh alert, reduce to a static ring and preserve Canvas state',async()=>{
@@ -131,7 +131,7 @@ test('ground pigments fade to transparent, cache per context and never colour ne
   assert.equal(stops.length,4,'one gradient per pigment, independent of city position, tier and time');
   assert.equal(new Set(stops.map(s=>s[0]!.color)).size,4);
   for(const s of stops){assert.ok(parseInt(s[0]!.color.slice(-2),16)/255>=.25&&parseInt(s[0]!.color.slice(-2),16)/255<=.35);assert.equal(s.at(-1)!.offset,1);assert.equal(s.at(-1)!.color.slice(-2),'00');}
-  d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},1,null,0,false);assert.equal(stops.length,4);assert.ok(!d.calls.some(c=>c.op==='stroke'));
+  d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},1,null,0,false);assert.equal(stops.length,4);assert.equal(d.calls.filter(c=>c.op==='stroke').at(-1)?.state.strokeStyle,'#C0AE92');
   d.calls.length=0;for(const scale of [0,-1,NaN,Infinity])drawCampGlow(d.ctx,{x:50,y:70},1,'P',0,false,scale);assert.equal(d.calls.length,0);d.ctx.restore();d.balanced();
 });
 
@@ -154,12 +154,16 @@ test('simultaneous losses and gains never merge with or displace the committed u
   assert.deepEqual(gains.frames('camp','P',800),[]);
 });
 
-test('single high contrast count with an inner bronze ring and a separate gold frame at max tier',()=>{
-  for(const tier of [1,2,3])for(const value of [0,8,99,140]){
-    const d=canvas();campPennant(d.ctx,80,120,value,'P',false,tier);d.balanced();
+test('single high contrast count inside progressively larger frames for every faction',()=>{
+  for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3])for(const value of [0,8,99,140]){
+    const d=canvas();campPennant(d.ctx,80,120,value,owner,false,tier);d.balanced();
     assert.equal(d.calls.filter(c=>c.op==='strokeRect'&&c.state.strokeStyle==='#FFD477').length,tier===3?1:0);
     const text=d.calls.find(c=>c.op==='fillText')!;assert.equal(text.args[0],String(value));assert.match(String(text.state.font),/^800 18px/);assert.equal(text.state.fillStyle,'#FFFFFF');
     assert.ok(d.calls.some(c=>c.op==='strokeText'&&c.state.strokeStyle===PLAQUE.ink));
-    assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.iron&&c.state.lineWidth===.8));
+    const arcs=d.calls.filter(c=>c.op==='arc').map(c=>c.args[2]);
+    assert.deepEqual(arcs,tier===1?[17]:tier===2?[17,18.5,17.5,20]:[17,19.5,22]);
+    const strokes=d.calls.filter(c=>c.op==='stroke');
+    assert.equal(strokes.filter(c=>c.state.strokeStyle==='#D0E0EA').length,tier===2?2:0);
+    assert.equal(strokes.some(c=>c.state.lineWidth===4&&typeof c.state.strokeStyle==='object'),tier===3);
   }
 });

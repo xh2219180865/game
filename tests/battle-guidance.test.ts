@@ -100,7 +100,7 @@ for(const duration of [180000,240000] as const)test(`${duration}ms countdown rou
 for(const [width,height] of [[280,466],[320,568],[390,844]] as const)test(`${width}px: opening landmarks and card error never block orders or survive a page change`,async()=>{
   const {s,v,draw,tap,tapCity,find}=await harness();v.viewport={width,height,top:44,bottom:28};
   s.page='prepare';v.notify('同图挑战已载入');assert.ok(await s.startFormal());
-  const opened=draw();assert.match(opened,/点「征兵」再点红城/);assert.match(opened,/步·粮仓/);assert.doesNotMatch(opened,/挑战已载入/);
+  const opened=draw();assert.match(opened,/点「征兵」再点红城/);assert.match(opened,/步·粮(?!仓)/);assert.doesNotMatch(opened,/挑战已载入/);
   const neutral=s.match!.battle.camps.find(c=>!c.owner)!;
   tap('card-supply');assert.equal(v.card,'supply');tapCity(neutral);
   assert.match(draw(),/请选择己方营地，不消耗/);const notice=find('battle-notice');

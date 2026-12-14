@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameView } from '../src/render/game.ts';
@@ -46,7 +47,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
 });
 
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map controls expand independently of the selected strategy`,()=>{
-  const {session,view,find,writes}=harness(width,height);session.profile!.unlockedActiveManeuvers.push('recall');session.page='prepare';view.draw(0);
+  const {session,view,find,writes}=harness(width,height);session.profile!.tutorialFirstWins=['L01'];session.profile!.unlockedActiveManeuvers.push('recall');session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
   view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
   assert.match(find('reserve-recall').label,/已选/);
@@ -67,7 +68,8 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
       assert.ok(r.y>=view.viewport.top&&r.y+r.h<=height-12);
       if(['map-radial','map-pass','map-poisson','map-mode','map-reroll','prepare-duration','prepare-difficulty','campaign-import','campaign-copy'].includes(r.id))reached.add(r.id);assert.ok(!r.id.startsWith('prepare-card-')&&r.id!=='prepare-rules');
     }
-    const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
+    assert.ok(!view.regions.some(r=>r.id==='start-arena'||r.id.startsWith('equipped-')));
+    const close=find('prepare-options');assert.equal(close.label,'返回布阵');assert.ok(close.y+close.h<=height-12);
     view.wheel(10);view.draw(i+86);
   }
   assert.equal(reached.size,9,'all nine map and match controls remain reachable');
@@ -77,6 +79,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   view.wheel(-10000);view.draw(170);find('prepare-options').run();view.draw(171);
   view.wheel(10000);view.draw(172);
   assert.match(find('reserve-recall').label,/已选/);
+  const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
   assert.ok(!view.regions.some(r=>r.id==='map-mode'));
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
@@ -112,7 +115,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
   for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const page of ['pause','settings','ranks','library'] as const){
     const {session,view,find,writes}=harness(width,height);
     const battle=createBattle('A01',{id:`scroll-${page}-${width}`,firstDragCompleted:true});
-    session.profile!.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:session.profile!.weekId};
+    session.profile!.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:NOW,startWeekId:session.profile!.weekId};
     session.page=page;view.draw(0);if(page==='ranks'){view.wheel(10000);view.draw(1);find('rank-rules').run();view.draw(1);}
     const before=JSON.stringify(session.profile),seen=new Set<string>();let opened=false;
     for(let frame=0;frame<155;frame++){
@@ -131,7 +134,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
 
 for(const expired of [false,true])test(`pause ${expired}: one primary action and an explicit close affordance`,()=>{
   const {session,view,labels,find}=harness();const battle=createBattle('A01',{id:'pause-close',firstDragCompleted:true});battle.status='paused';
-  session.profile!.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW-(expired?86400001:0),startWeekId:session.profile!.weekId};session.page='pause';view.draw(0);
+  session.profile!.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:NOW-(expired?86400001:0),startWeekId:session.profile!.weekId};session.page='pause';view.draw(0);
   assert.ok(labels.some(l=>l.text==='×'));assert.ok(!labels.some(l=>l.text==='继续'||l.text==='返回'));
   assert.equal(view.regions.filter(r=>r.id==='resume').length,expired?0:1);assert.ok(find('back').label.startsWith('关闭暂停面板'));
 });

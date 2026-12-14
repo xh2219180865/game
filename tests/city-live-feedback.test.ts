@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle, advanceBattle, applyBattleAction } from '../src/core/battle.ts';
@@ -33,7 +34,7 @@ function field(){
 test('current troops use the dispatched type and volley once at range with actual survivors',()=>{
   const infantry=field(),cavalry=field(),bow=field();
   cavalry.source.type='relay';bow.source.type='archery';
-  assert.equal(cavalry.send().speed,infantry.send().speed*1.4);
+  assert.equal(cavalry.send().speed,infantry.send().speed*1.35);
   assert.equal(dispatchPreview(bow.b,bow.source,bow.target,false).volleyDamage,6);
   const a=bow.send(),at=a.volleyCheckAtMs!;
   assert.ok(at>=VOLLEY_PREPARATION_MS&&distance(armyPosition(a,at),bow.target)<=VOLLEY_RANGE);
@@ -89,10 +90,10 @@ test('empty captures and mutually cancelled attacks do not announce a block',()=
 test('all weapons skip suppressed ticks, and can fire on the exact expiry boundary',()=>{
   for(const kind of ['tower','stone','fire'] as const)for(const active of [false,true]){
     const {b,target,send}=field();send();
-    target.ability=kind;target.feintUntil=2000;target.nextShotAtMs=active?2000:1999;
-    const shots=advanceBattle(b,2000).filter(e=>e.type==='tower-shot');
+    target.ability=kind;target.feintUntil=3000;target.nextShotAtMs=active?3000:2999;
+    const shots=advanceBattle(b,3000).filter(e=>e.type==='tower-shot');
     assert.deepEqual(shots.map(e=>e.ability),active?[kind]:[]);
-    assert.equal(target.nextShotAtMs,(active?2000:1999)+weaponInterval(kind,target.tier));
+    assert.equal(target.nextShotAtMs,(active?3000:2999)+weaponInterval(kind,target.tier));
   }
 });
 
@@ -169,7 +170,7 @@ for(const [width,height] of [[390,844],[280,508]] as const)test(`live cities at 
   const {ctx,texts,depth}=canvasRecorder();
   const s=new GameSession({storage:{async read(){return null},async write(){},async remove(){}},now:()=>0,random:()=>.23,events:()=>{},notify:()=>{}});
   s.profile=freshProfile(0,'live');s.profile.settings.reducedMotion=true;
-  s.profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
+  s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
   const view=new GameView(ctx,s);view.viewport={width,height,top:44,bottom:28};
   view.draw(0);
   const renderer=view as unknown as {point(c:typeof source):{x:number};campVisual(c:typeof source):{scale:number;fit:number;feet:number};campBadge(c:typeof source):ReturnType<typeof cityBadgeLayout>};

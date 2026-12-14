@@ -8,13 +8,12 @@ import type { Battle, BattleAction, BattleEvent } from '../src/core/types.ts';
 function act(b:Battle,action:Omit<Extract<BattleAction,{kind:'dispatch'}>,'sequence'>|Omit<Extract<BattleAction,{kind:'card'}>,'sequence'>){
   const result=applyBattleAction(b,{...action,sequence:factionOf(b,action.faction)!.lastActionSequence+1});assert.equal(result.ok,true);return result.events;
 }
-// Historical arbitrary-crossing snapshots keep the legacy rules while exercising retreat lifecycle.
 function setup(sameArrival=false,shot=false,departingCount=1){
-  const b=createBattle('A01',{id:'retreat',ruleRevision:'1.5'});for(const f of b.factions)f.nextAiAtMs=10000;
-  const p=b.camps.find(c=>c.id==='A01-P1')!,e=b.camps.find(c=>c.id==='A01-E1')!;p.garrison=40;e.garrison=sameArrival?4:departingCount*2;
-  if(shot){const tower=b.camps.find(c=>c.id==='A01-N4')!;tower.type='fort';tower.owner='P';tower.garrison=10;tower.nextShotAtMs=100;}
+  const b=createBattle('A01',{id:'retreat',ruleRevision:'1.8'});for(const f of b.factions)f.nextAiAtMs=10000;
+  const p=b.camps.find(c=>c.id==='A01-P1')!,e=b.camps.find(c=>c.id==='A01-N4')!;b.camps.find(c=>c.owner==='E1')!.owner=null;e.owner='E1';delete e.ability;e.x=p.x+67;e.y=p.y;p.garrison=40;e.garrison=sameArrival?4:departingCount*2;
+  if(shot){const tower=b.camps.find(c=>c.id==='A01-N2')!;tower.ability='tower';tower.x=e.x;tower.y=e.y-50;tower.type='fort';tower.owner='P';tower.garrison=10;tower.nextShotAtMs=100;}
   if(sameArrival)act(b,{kind:'dispatch',faction:'E1',sourceId:e.id,targetId:p.id});
-  act(b,{kind:'dispatch',faction:'E1',sourceId:e.id,targetId:'A01-E2'});
+  act(b,{kind:'dispatch',faction:'E1',sourceId:e.id,targetId:'A01-N5'});
   const departing=structuredClone(b.armies.at(-1)!);
   act(b,{kind:'dispatch',faction:'P',sourceId:p.id,targetId:e.id});
   return {b,departing,at:b.armies.at(-1)!.arrivalAtMs};
@@ -50,7 +49,7 @@ test('F07: same-tick arrivals and actual prior tower kills never become retreat 
 });
 
 test('F07: nonlethal tower losses and duplicate damage batches preserve the surviving displayed head',()=>{
-  const {b,departing,at}=setup(false,true,4),view=new RetreatPresentation(),secondTower=b.camps.find(c=>c.id==='A01-N5')!;secondTower.owner='P';secondTower.nextShotAtMs=2000;view.observe(b,true);
+  const {b,departing,at}=setup(false,true,4),view=new RetreatPresentation(),secondTower=b.camps.find(c=>c.id==='A01-N5')!;secondTower.owner='P';secondTower.x=departing.from.x;secondTower.y=departing.from.y+50;secondTower.nextShotAtMs=1500;view.observe(b,true);
   const first=advanceBattle(b,100);assert.equal(b.armies.find(a=>a.id===departing.id)!.remainingCount,3);view.consume(b,first,true);view.consume(b,first,true);assert.deepEqual(view.frames(100),[]);
   const second=eliminate(b,at);assert.ok(second.some(e=>e.type==='army-loss'&&e.targetId===departing.id&&e.amount===1));view.consume(b,[...first,...second],true);assert.deepEqual(view.frames(at).map(f=>f.id),[departing.id]);
 });
@@ -70,12 +69,16 @@ test('F07: unobserved dispatches and unconfirmed eliminated events cannot fabric
 });
 
 test('F07: successive actual eliminations retain at most forty ghosts and replay batches cannot restart expired frames',()=>{
-  const b=createBattle('A01',{id:'successive',ruleRevision:'1.5'});for(const f of b.factions)f.nextAiAtMs=10000;
-  const p=b.camps.find(c=>c.id==='A01-P1')!,e2=b.camps.find(c=>c.id==='A01-E2')!;p.tier=3;p.garrison=140;factionOf(b,'E1')!.inventory.supply=30;
-  for(let i=0;i<20;i++){e2.garrison=2;act(b,{kind:'dispatch',faction:'E2',sourceId:e2.id,targetId:'A01-E1'});}
-  act(b,{kind:'dispatch',faction:'P',sourceId:p.id,targetId:e2.id});advanceBattle(b,1475);act(b,{kind:'dispatch',faction:'P',sourceId:p.id,targetId:'A01-E1'});
+  const b=createBattle('A01',{id:'successive',ruleRevision:'1.8'});for(const f of b.factions)f.nextAiAtMs=10000;
+  const p=b.camps[0]!,e2=b.camps.find(c=>c.id==='A01-N2')!,e1=b.camps.find(c=>c.id==='A01-N4')!;
+  for(const c of b.camps){if(c.owner==='E2'||c.owner==='E1')c.owner=null;delete c.ability;}
+  Object.assign(e2,{type:'barracks',owner:'E2',x:p.x+107,y:p.y});
+  Object.assign(e1,{owner:'E1',x:p.x+79.5,y:p.y});
+  p.tier=3;p.garrison=140;
+  for(let i=0;i<20;i++){e2.garrison=2;act(b,{kind:'dispatch',faction:'E2',sourceId:e2.id,targetId:'A01-N5'});}
+  act(b,{kind:'dispatch',faction:'P',sourceId:p.id,targetId:e2.id});advanceBattle(b,1475);act(b,{kind:'dispatch',faction:'P',sourceId:p.id,targetId:e1.id});
   const view=new RetreatPresentation();view.observe(b,true);const first=advanceBattle(b,3550);assert.ok(first.some(e=>e.type==='eliminated'&&e.faction==='E2'));view.consume(b,first,true);assert.equal(view.frames(3550).length,20);
-  const commands:BattleEvent[]=[];for(let i=0;i<25;i++){commands.push(...act(b,{kind:'card',cardId:'supply',faction:'E1',targetId:'A01-E1'}));commands.push(...act(b,{kind:'dispatch',faction:'E1',sourceId:'A01-E1',targetId:'A01-E2'}));}
+  const commands:BattleEvent[]=[];for(let i=0;i<25;i++){e1.garrison=2;commands.push(...act(b,{kind:'dispatch',faction:'E1',sourceId:e1.id,targetId:'A01-N5'}));}
   view.consume(b,commands,true);view.observe(b,true);const second=advanceBattle(b,3650);assert.ok(second.some(e=>e.type==='eliminated'&&e.faction==='E1'));assert.equal(b.status,'running');const immutable=structuredClone({b,first,commands,second});view.consume(b,second,true);
   const frames=view.frames(3650);assert.equal(frames.length,40);assert.equal(new Set(frames.map(f=>f.id)).size,40);assert.equal(frames.filter(f=>f.faction==='E1').length,25);
   view.frames(3810);for(let i=0;i<300;i++)view.consume(b,[...first,...commands,...second],true);assert.deepEqual(view.frames(3810),[]);assert.deepEqual({b,first,commands,second},immutable);

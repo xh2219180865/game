@@ -16,10 +16,10 @@ function send(b:ReturnType<typeof setup>,sourceId='A01-P1',targetId='A01-N2'){
  const r=applyBattleAction(b,{kind:'dispatch',faction:f.id,sequence:f.lastActionSequence+1,sourceId,targetId});assert.ok(r.ok);return b.armies.at(-1)!;
 }
 function act(b:ReturnType<typeof setup>,cardId:'recall'|'ambush',targetId:string){return applyBattleAction(b,{kind:'card',faction:'P',sequence:factionOf(b,'P')!.lastActionSequence+1,cardId,targetId});}
-test('recall reverses at the exact position, retains troops and speed, cancels volley/relay and arrives home',()=>{
- const b=setup(),a=send(b);advanceBattle(b,900);const p=armyPosition(a,b.gameMs),count=a.remainingCount,speed=a.speed;const result=act(b,'recall',a.id);assert.ok(result.ok);assert.equal(a.targetId,'A01-P1');assert.equal(a.speed,speed);assert.equal(a.remainingCount,count);assert.ok(distance(p,armyPosition(a,b.gameMs))<1e-9);assert.equal(a.volleyCheckAtMs,null);assert.equal(a.relayTargetId,undefined);assert.ok(validManeuverState(b));
+test('recall reverses at the exact position, retains troops and accelerates, cancels volley/relay and arrives home',()=>{
+ const b=setup(),a=send(b);advanceBattle(b,900);const p=armyPosition(a,b.gameMs),count=a.remainingCount,speed=a.speed;const result=act(b,'recall',a.id);assert.ok(result.ok);assert.equal(a.targetId,'A01-P1');assert.equal(a.speed,speed*1.3);assert.equal(a.remainingCount,count);assert.ok(distance(p,armyPosition(a,b.gameMs))<1e-9);assert.equal(a.volleyCheckAtMs,null);assert.equal(a.relayTargetId,undefined);assert.ok(validManeuverState(b));
  const q=armyPosition(a,b.gameMs+100);assert.ok(distance(q,a.to)<distance(p,a.to));assert.equal(factionOf(b,'P')!.orders!.readyAt.recall,24900);
- advanceBattle(b,a.arrivalAtMs);assert.equal(b.armies.length,0);assert.equal(b.camps.find(c=>c.id==='A01-P1')!.garrison,40);
+ advanceBattle(b,a.arrivalAtMs);assert.equal(b.armies.length,0);assert.equal(b.camps.find(c=>c.id==='A01-P1')!.garrison,39);
 });
 test('invalid recall, lost home, repeated return and unavailable cards do not spend cooldown or alter snapshots',()=>{
  const b=setup(),a=send(b);advanceBattle(b,700);
@@ -32,7 +32,7 @@ test('ambush slows only hostile road middle, exact expiry restores speed and rep
  placeAmbush(b,id,'P');assert.equal(a.arrivalAtMs,old);placeAmbush(b,id,'E1');assert.ok(a.arrivalAtMs>old);assert.ok(validManeuverState(b));
  const legs=a.maneuver!.segments;assert.ok(legs.length>=3);const middle=legs[1]!,v=distance(middle.from,middle.to)*1000/(middle.untilMs-middle.atMs);assert.ok(Math.abs(v/a.speed-.55)<.002);
  const before=JSON.stringify(b);assert.equal(act(b,'ambush','bad-road').ok,false);assert.equal(JSON.stringify(b),before);
- placeAmbush(b,id,'E1');assert.equal(b.ambushes!.find(z=>z.faction==='E1')!.untilMs,16000);
+ placeAmbush(b,id,'E1');assert.equal(b.ambushes!.find(z=>z.faction==='E1')!.untilMs,20000);
  const c=setup(),army=send(c);c.gameMs=1000;const position=armyPosition(army,c.gameMs);placeAmbush(c,roadId(army.sourceId,army.targetId),'E1');assert.ok(distance(position,armyPosition(army,c.gameMs))<1e-9);
 });
 test('slowdown expiry inside the zone creates a speed boundary; stepping and one-shot advances agree',()=>{
@@ -40,9 +40,9 @@ test('slowdown expiry inside the zone creates a speed boundary; stepping and one
  const after=a.maneuver!.segments.find(s=>s.atMs===2000)!;assert.ok(Math.abs(distance(after.from,after.to)*1000/(after.untilMs-after.atMs)-a.speed)<.02);
  const one=structuredClone(b),many=structuredClone(b);advanceBattle(one,5000);for(let t=17;t<5000;t+=17)advanceBattle(many,t);advanceBattle(many,5000);assert.deepEqual(many,one);
 });
-test('old formal snapshots and tutorials reject new mechanics; absent configuration defaults without mutation',()=>{
+test('invalid targets and tutorials reject orders; absent configuration defaults without mutation',()=>{
  const old=createBattle('A01',{id:'old',ruleRevision:'1.8'}),tutorial=createBattle('L01',{id:'lesson'});
- for(const b of [old,tutorial]){const before=JSON.stringify(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'ambush',targetId:'x',faction:'P',sequence:1}).ok,false);assert.equal(JSON.stringify(b),before);assert.equal(b.maneuverVersion,undefined);}
+ for(const b of [old,tutorial]){const before=JSON.stringify(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'ambush',targetId:'x',faction:'P',sequence:1}).ok,false);assert.equal(JSON.stringify(b),before);assert.equal(b.maneuverVersion,b===tutorial?undefined:1);}
  const p={};assert.deepEqual(strategyLoadoutOf(p),ALL_ACTIVE_IDS);assert.deepEqual(p,{});assert.equal(validStrategyLoadout([...deck]),true);assert.equal(validStrategyLoadout([...deck,'recall']),false);assert.equal(validStrategyLoadout(['recall','recall',...ALL_ACTIVE_IDS.slice(0,4)]),false);
 });
 test('save validation accepts live recall/ambush and rejects corrupted routes and legacy injection',()=>{
@@ -51,7 +51,7 @@ test('save validation accepts live recall/ambush and rejects corrupted routes an
 async function sessionHarness(){const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.2,notify:()=>{},events:()=>{}});await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.unlockedActiveManeuvers.push('ambush','recall');return {s,data};}
 test('six-slot choice persists through reload, new battle uses it, prepare scroll keeps start button accessible',async()=>{
  const {s,data}=await sessionHarness();assert.ok(await s.selectStrategies([...deck]));const reload=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await reload.load();assert.deepEqual(reload.strategyLoadout,deck);
- const d=canvasRecorder(),v=new GameView(d.ctx,reload);v.viewport={width:390,height:844,top:47,bottom:34};reload.page='prepare';v.draw(0);v.regions.find(r=>r.id==='prepare-options')!.run();v.draw(1);v.wheel(10000);v.draw(2);assert.ok(v.regions.some(r=>r.id==='reserve-mobilize'));const start=v.regions.find(r=>r.id==='start-arena')!;assert.ok(start.y+start.h<=810);assert.ok(v.regions.filter(r=>r.id.startsWith('reserve-')).every(r=>r.y+r.h<start.y));
+ const d=canvasRecorder(),v=new GameView(d.ctx,reload);v.viewport={width:390,height:844,top:47,bottom:34};reload.page='prepare';v.draw(0);v.regions.find(r=>r.id==='prepare-options')!.run();v.draw(1);assert.ok(!v.regions.some(r=>r.id==='start-arena'));v.escape();v.draw(2);v.wheel(10000);v.draw(2);assert.ok(v.regions.some(r=>r.id==='reserve-mobilize'));const start=v.regions.find(r=>r.id==='start-arena')!;assert.ok(start.y+start.h<=810);assert.ok(v.regions.filter(r=>r.id.startsWith('reserve-')).every(r=>r.y+r.h<start.y));
  assert.ok(await reload.startFormal());v.draw(3);assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),deck.map(id=>'card-'+id));assert.equal(reload.match!.battle.maneuverVersion,1);assert.equal(await reload.selectStrategies(ALL_ACTIVE_IDS),false);
 });
 

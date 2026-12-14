@@ -1,3 +1,4 @@
+import {newBattleReview,emptyStrategyStats} from '../src/core/battle-review.ts';
 import {encodeCampaign} from '../src/core/campaign.ts';
 import { PRESET_SEEDS, TEMPLATE_MAPS } from '../src/core/topology.ts';
 import {loadBrowserFont} from '../src/platform/fonts.ts';
@@ -31,11 +32,11 @@ const session=new GameSession({storage:{
   async remove(key){previewStorage?.delete(key);},
 },now:()=>sessionNow,random:()=>.2,notify:()=>{},events:()=>{}});
 const p=freshProfile(now,'visual-only');p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.rankPoints=480;p.highestRankPoints=480;
-p.activeInventory={mobilize:3,march:2,supply:1,feint:4};p.passiveLevels={farming:3,logistics:1,fortification:10};p.qualifiedArenaWins=8;
+p.passiveLevels={farming:3,logistics:1,fortification:10};p.qualifiedArenaWins=8;
 p.settings.reducedMotion=params.get('motion')==='reduced';
-if(scene==='high-count'){p.activeInventory.mobilize=999999999999;p.passiveLevels.farming=999999999999;}
+if(scene==='high-count'){p.passiveLevels.farming=999999999999;}
 if(scene==='record-boundary'){
-  p.activeInventory.mobilize=Number.MAX_SAFE_INTEGER;p.passiveLevels.farming=Number.MAX_SAFE_INTEGER;p.passiveLevels.fortification=Number.MAX_SAFE_INTEGER;
+  p.passiveLevels.farming=Number.MAX_SAFE_INTEGER;p.passiveLevels.fortification=Number.MAX_SAFE_INTEGER;
   p.rankPoints=Number.MAX_SAFE_INTEGER-30;p.highestRankPoints=Number.MAX_SAFE_INTEGER;
 }
 let b=createBattle('L03',{id:'visual-battle',firstDragCompleted:true});const feedback:BattleEvent[]=[];let retreatAt=0;
@@ -51,7 +52,7 @@ if(scene==='formal-ground'){
 const topologyParam=params.get('topology');
 if(topologyParam==='radial'||topologyParam==='pass'||topologyParam==='poisson'){
   const seedParam=Number(params.get('seed')),seed=params.has('seed')&&Number.isSafeInteger(seedParam)&&seedParam>=0&&seedParam<=0xffffffff?seedParam:PRESET_SEEDS[topologyParam];
-  b=createBattle(TEMPLATE_MAPS[topologyParam],{id:'topology-preview',firstDragCompleted:true,topology:{version:1,template:topologyParam,seed},inventory:p.activeInventory});
+  b=createBattle(TEMPLATE_MAPS[topologyParam],{id:'topology-preview',firstDragCompleted:true,topology:{version:1,template:topologyParam,seed}});
   session.mapTemplate=topologyParam;
 }
 if(scene==='persistent-status'){b=createStatePressure().battle;advanceBattle(b,3000);}
@@ -90,7 +91,7 @@ if(scene==='tower-drag'||scene==='dual-status'){
   if(scene==='dual-status'){tower.feintUntil=b.gameMs+4000;tower.mobilizeUntil=b.gameMs+6000;tower.bonusBudget=fraction(8);}
 }
 if(['reinforce','capture','supply','mobilize','feint','dispatch','march'].includes(scene??'')){
-  b=createBattle('A01',{id:'visual-feedback',firstDragCompleted:true,inventory:p.activeInventory});
+  b=createBattle('A01',{id:'visual-feedback',firstDragCompleted:true});
   const source=b.camps.find(c=>c.id==='A01-P1')!,target=b.camps.find(c=>c.id==='A01-N2')!;
   if(scene==='dispatch'||scene==='march'){
     source.garrison=40;
@@ -104,7 +105,6 @@ if(['reinforce','capture','supply','mobilize','feint','dispatch','march'].includ
     const result=applyBattleAction(b,{kind:'card',faction:'P',sequence:1,cardId:scene as 'supply'|'mobilize'|'feint',targetId:scene==='feint'?'A01-E1':source.id});
     if(!result.ok)throw new Error(result.reason);feedback.push(...result.events);
   }
-  p.activeInventory={...factionOf(b,'P')!.inventory};
 }
 if(scene==='readability-live'){
   const map=params.get('map');
@@ -126,9 +126,9 @@ if(scene==='fx-showcase'||scene==='fx-weapons'){
  {id:104,atMs:135000,type:'tower-shot',sourceId:t!.id,targetId:u!.id,position:{x:u!.x,y:u!.y},faction:'P',ability:'fire',amount:2},
  {id:105,atMs:135000,type:'card',reason:'barrage',sourceId:t!.id,targetId:u!.id,faction:'P'});
 }
-p.activeMatch={battle:b,modeId:b.mapId.startsWith('A')?'arena-four':'tutorial',rankedCommitment:b.mapId.startsWith('A'),realStartedAt:now,startWeekId:p.weekId};
-p.choice={choiceId:'visual-choice',matchId:'visual-result',kind:'mixed',grantQuantity:1,candidateIds:['mobilize','supply','farming'],unlockSnapshot:[...CARD_IDS],poolVersion:'first-seven-v1',weekId:p.weekId,state:'pending',selected:null};
-p.latestResult={matchId:'visual-result',mapId:'A01',modeId:'arena-four',settledAt:now,settlementWeek:p.weekId,settlementKind:'natural',qualified:true,rankDeltaRequested:30,rankDeltaApplied:30,rankPointsBefore:450,rankPointsAfter:480,highestRankPointsAfter:480,winsBefore:7,winsAfter:8,formalCompletedBefore:7,formalCompletedAfter:8,fixedChoices:p.choice.candidateIds,resultAcknowledged:false,
+p.activeMatch={battle:b,review:newBattleReview(b),modeId:b.mapId.startsWith('A')?'arena-four':'tutorial',rankedCommitment:b.mapId.startsWith('A'),realStartedAt:now,startWeekId:p.weekId};
+p.choice={choiceId:'visual-choice',matchId:'visual-result',kind:'passive',grantQuantity:1,candidateIds:['logistics','fortification','farming'],unlockSnapshot:['logistics','fortification','farming'],weekId:p.weekId,state:'pending',selected:null};
+p.latestResult={playerDispatched:true,review:{...newBattleReview(b),strategyStats:emptyStrategyStats()},matchId:'visual-result',mapId:'A01',modeId:'arena-four',settledAt:now,settlementWeek:p.weekId,settlementKind:'natural',qualified:true,rankDeltaRequested:30,rankDeltaApplied:30,rankPointsBefore:450,rankPointsAfter:480,highestRankPointsAfter:480,winsBefore:7,winsAfter:8,formalCompletedBefore:7,formalCompletedAfter:8,fixedChoices:p.choice.candidateIds,resultAcknowledged:false,
   result:{reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1,E1:2,E2:3,E3:4},stats:[{faction:'P',camps:4,troops:163,rank:1},{faction:'E1',camps:2,troops:90,rank:2},{faction:'E2',camps:1,troops:54,rank:3},{faction:'E3',camps:0,troops:0,rank:4}],atMs:240000}};
 session.profile=p;
 if(scene==='lesson-upgrade')session.temporary=p.activeMatch;
@@ -144,7 +144,7 @@ if(session.page==='recovery')session.error='存档校验异常，请尝试重新
 if(session.page==='pause'){b.status='paused';p.activeMatch!.realStartedAt=now-86400001;}
 if(scene==='friend-invite'){
  p.activeMatch=null;p.choice=null;p.latestResult=null;session.page='home';
- session.receiveChallenge(encodeCampaign({topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}}));
+ session.receiveChallenge(encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:998},durationMs:180000,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},score:{atMs:180000,camps:7,troops:123,rank:1,won:true}}));
 }
 if(scene==='first-session'){p.rankPoints=0;p.highestRankPoints=0;p.activeMatch=null;p.choice=null;p.latestResult=null;p.firstDragCompleted=false;p.tutorialFirstWins=[];session.page='home';}
 if(scene?.startsWith('result-')){
@@ -153,15 +153,15 @@ if(scene?.startsWith('result-')){
    const result=r.result!,own=result.stats[0]!;
    result.independentWinner=null;result.ranks.E1=1;
    Object.assign(result.stats[1]!,{camps:own.camps,troops:own.troops,rank:1});
-   r.qualified=false;r.winsAfter=r.winsBefore;r.meritPolicy='tiered-v2';r.playerDispatched=true;
+   r.qualified=false;r.winsAfter=r.winsBefore;r.playerDispatched=true;
    r.rankDeltaApplied=r.rankDeltaRequested=TIERED_MERIT.tied;r.rankPointsBefore=r.rankPointsAfter-r.rankDeltaApplied;
    p.choice!.candidateIds=r.fixedChoices=['logistics','fortification'];
  }
  if(scene==='result-reversal'){r.result!.stats[1]!.camps=4;r.result!.stats[1]!.troops=158;}
- if(scene==='result-reversal'){session.finale.matchId=r.matchId;session.finale.reversed=true;}
- if(scene==='result-loss'){p.choice=null;r.result!.playerRank=2;r.result!.independentWinner='E1';r.result!.stats[0]!.camps=2;r.result!.stats[0]!.rank=2;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.rank=1;r.result!.ranks={P:2,E1:1,E2:3,E3:4};r.rankDeltaRequested=0;r.rankDeltaApplied=0;r.rankPointsBefore=r.rankPointsAfter;}
- r.campaignCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});
- r.challengeCode=encodeCampaign({topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels,score:{atMs:150000,camps:5,troops:70,rank:1,won:true}});
+ if(scene==='result-reversal'){r.highlight={id:'reversal'};p.highlightCounts.reversal=1;p.medals=['reversal'];r.review!.trailing=r.review!.reversed=true;}
+ if(scene==='result-loss'){p.choice=null;r.result!.playerRank=2;r.result!.independentWinner='E1';r.result!.stats[0]!.camps=2;r.result!.stats[0]!.rank=2;r.result!.stats[1]!.camps=4;r.result!.stats[1]!.rank=1;r.result!.ranks={P:2,E1:1,E2:3,E3:4};r.qualified=false;r.winsAfter=r.winsBefore;r.fixedChoices=[];r.rankDeltaApplied=r.rankDeltaRequested=TIERED_MERIT.second;r.rankPointsBefore=r.rankPointsAfter-r.rankDeltaApplied;}
+ r.campaignCode=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels});
+ r.challengeCode=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'radial',seed:101},durationMs:240000,difficulty:'beginner',aiVersion:2,passives:p.passiveLevels,score:{atMs:150000,camps:5,troops:70,rank:1,won:true}});
  session.page='result';
 }
 if(scene==='catalog'||scene==='catalog-decisive'){
@@ -170,7 +170,7 @@ if(scene==='catalog'||scene==='catalog-decisive'){
   const map=params.get('map');b=map==='L01'||map==='L02'||map==='L03'?createBattle(map,{id:'catalog-lesson',firstDragCompleted:true}):createBattle('A01',{id:'catalog-battle',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,pace:{version:1,durationMs:180000}});
   if(session.page==='pause')b.status='paused';
   if(scene==='catalog-decisive')b.gameMs=134999;
-  p.activeMatch={battle:b,modeId:b.mapId.startsWith('L')?'tutorial':'arena-four',rankedCommitment:!b.mapId.startsWith('L'),meritPolicy:'tiered-v1',realStartedAt:now,startWeekId:p.weekId};
+  p.activeMatch={battle:b,review:newBattleReview(b),modeId:b.mapId.startsWith('L')?'tutorial':'arena-four',rankedCommitment:!b.mapId.startsWith('L'),realStartedAt:now,startWeekId:p.weekId};
  }else p.activeMatch=null;
 }
 if(scene==='weekly-honors'){
@@ -179,7 +179,7 @@ if(scene==='weekly-honors'){
 if(scene==='guard-rule'){
  b=createBattle('A02',{id:'guard-preview',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,topology:{version:1,template:'pass',seed:101}});
  const c=b.camps.find(c=>c.type==='fort'&&c.ability==='wood')!;c.owner='P';c.garrison=35;
- p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};p.choice=null;p.latestResult=null;session.page='battle';
+ p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};p.choice=null;p.latestResult=null;session.page='battle';
 }
 const view=new GameView(ctx,session);
 if(scene==='claimed-home'){p.choice!.state='claimed';p.choice!.selected='farming';p.passiveLevels.farming=1;}

@@ -16,7 +16,9 @@ function assault(owner:FactionId|null=null,enabled=true,actor:FactionId='P'){
  const b=fresh(enabled),source=b.camps.find(c=>c.owner===actor)!,target=b.camps.find(c=>c.owner===null&&connected(b,source.id,c.id))!;
  source.garrison=50;target.owner=owner;target.garrison=0;const weapon=weaponOf(b,target);target.nextShotAtMs=owner&&weapon?weaponInterval(weapon,target.tier):null;
  const action=applyBattleAction(b,{kind:'dispatch',faction:actor,sequence:1,sourceId:source.id,targetId:target.id});assert.ok(action.ok);
- const at=b.armies[0]!.arrivalAtMs;return {b,source,target,at,f:factionOf(b,actor)!};
+ const at=b.armies[0]!.arrivalAtMs;
+ for(const f of b.factions)f.nextAiAtMs=at+1; // Isolate capture refunds from AI spending.
+ return {b,source,target,at,f:factionOf(b,actor)!};
 }
 for(const owner of [null,'E1'] as const)for(const actor of ['P','E2'] as const)test(`${actor} capture of ${owner??'neutral'} refunds all cooling tactics once`,()=>{
  const {b,target,at,f}=assault(owner,true,actor);
@@ -26,8 +28,7 @@ for(const owner of [null,'E1'] as const)for(const actor of ['P','E2'] as const)t
  for(const id of ALL_ACTIVE_IDS)assert.equal(f.orders!.readyAt[id],id==='march'?0:id==='supply'?at:at+2000);
  assert.deepEqual(factionOf(b,'E3')!.orders,other);const saved=structuredClone(b);assert.deepEqual(advanceBattle(b,at),[]);assert.deepEqual(b,saved);validateBattle(b);
 });
-test('friendly arrival, failed assault, old rules and a tied three-way attack never refund',()=>{
- const old=assault(null,false);old.f.orders!.readyAt.supply=old.at+10000;advanceBattle(old.b,old.at);assert.equal(old.f.orders!.readyAt.supply,old.at+10000);
+test('friendly arrival, failed assault, and a tied three-way attack never refund',()=>{
  for(const mode of ['friendly','failed','contested'] as const){const h=assault();h.f.orders!.readyAt.supply=h.at+10000;
   if(mode==='friendly')h.target.owner='P';if(mode==='failed'){h.target.owner='E1';h.target.garrison=50;}
   if(mode==='contested')h.b.armies.push({...structuredClone(h.b.armies[0]!),id:'rival',faction:'E1',sourceId:h.b.camps.find(c=>c.owner==='E1')!.id});
@@ -46,7 +47,7 @@ function guard():{b:Battle;c:Camp}{const b=fresh(),c=b.camps.find(c=>c.type==='f
 test('guard armour has exact split-hit accounting, multiplicative stacking, physical suppression and neutral/empty boundaries',()=>{
  const {b,c}=guard();assert.equal(ENGAGEMENT_V1.guardReductionPercent,10);assert.equal(defendedDamage(b,c,10),9);
  assert.equal(Array.from({length:10},()=>defendedDamage(b,c,1)).reduce((a,z)=>a+z,0),9);assert.equal(c.defenseCredit,0);
- c.ability='wood';assert.equal(defendedDamage(b,c,10),8);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),5);
+ c.ability='wood';assert.equal(defendedDamage(b,c,10),8);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),4);
  c.feintUntil=6000;assert.equal(defendedDamage(b,c,10),6,'suppression weakens rampart and keeps guard identity');
  c.owner=null;assert.equal(defendedDamage(b,c,10),10);c.owner='P';c.garrison=0;assert.equal(defendedDamage(b,c,1),1,'an empty fort cannot defeat the last attacker through rounding');assert.equal(defendedDamage(b,c,10,10),7,'same-timestamp reinforcements can defend an initially empty fort');
  c.garrison=20;c.feintUntil=0;c.ability='grain';c.rampartUntil=0;delete b.engagementVersion;assert.equal(defendedDamage(b,c,10),10);
@@ -64,13 +65,12 @@ test('new combat simulation is deterministic across frame partitions and a seria
  advanceSimulation(a,60000);for(let at=17;at<60000;at+=17)advanceSimulation(b,at);advanceSimulation(b,60000);
  advanceSimulation(c,30000);validateBattle(c);const resumed=JSON.parse(JSON.stringify(c)) as Battle;advanceSimulation(resumed,60000);assert.deepEqual(a,b);assert.deepEqual(a,resumed);validateBattle(a);
 });
-test('MD3 records tuning, MD1 and MD2 keep their own combat rules and fail closed on invalid versions',async()=>{
+test('MD3 records tuning, MD1 and MD2 are rejected',async()=>{
  const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await s.load();s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.firstDragCompleted=true;s.profile!.unlockedCardIds=[...CARD_IDS];
  const code=s.preparationCode()!;assert.ok(code.startsWith('MD3.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,1);assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle),parseCampaign(code));
  const campaign=parseCampaign(code)!;delete campaign.tuningVersion;
- const md2=encodeCampaign(campaign);assert.ok(md2.startsWith('MD2.'));assert.equal(sameCampaign(campaign,s.match!.battle),false);
- await s.forfeit();assert.ok(s.importCampaign(md2));assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,undefined);assert.equal(s.match!.battle.engagementVersion,1);
- delete campaign.engagementVersion;const legacy=encodeCampaign(campaign);assert.ok(legacy.startsWith('MD1.'));assert.equal(sameCampaign(campaign,s.match!.battle),false);
- await s.forfeit();assert.ok(s.importCampaign(legacy));assert.ok(await s.startFormal());assert.equal(s.match!.battle.engagementVersion,undefined);await s.pause();await s.load();assert.equal(s.match!.battle.engagementVersion,undefined);
- assert.throws(()=>encodeCampaign({...campaign,engagementVersion:2 as 1}));assert.equal(parseCampaign(md2.replace('MD2.1.','MD2.2.')),null);assert.equal(parseCampaign(code.replace('MD3.1.','MD3.2.')),null);
+ assert.throws(()=>encodeCampaign(campaign));assert.equal(sameCampaign(campaign,s.match!.battle),false);
+ delete campaign.engagementVersion;assert.throws(()=>encodeCampaign(campaign));
+ for(const prefix of ['MD1','MD2'])assert.equal(parseCampaign(code.replace('MD3',prefix)),null);
+ assert.equal(parseCampaign(code.replace('MD3.1.','MD3.2.')),null);
 });

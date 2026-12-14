@@ -106,7 +106,7 @@ wx.onShow(options=>{
 });
 if(typeof wx.onWindowResize==='function')wx.onWindowResize(resize);
 function frame():void{
-  const now=Date.now();if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!hidden)session.tick(Math.min(250,Math.max(0,now-last)));last=now;
+  const now=Date.now();if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!hidden)session.tick(Math.min(250,Math.max(0,now-last)),view.aiming);last=now;
   if(!session.profile?.settings.sound)audio.stop();
   if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
   view.draw(now);requestAnimationFrame(frame);

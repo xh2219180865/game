@@ -9,7 +9,7 @@ import {neighbors} from '../src/core/maps.ts';
 async function setup(width=375,height=812){
   const data=new Map<string,string>();let fail=false;
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('storage unavailable');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796356800000,random:()=>.3,notify(){},events(){}});
-  await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];assert.ok(await s.startFormal());
+  await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];assert.ok(await s.startFormal());
   const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width,height,top:44,bottom:28};
   const draw=()=>{d.texts.length=0;v.draw(100);};
   const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,`missing ${id}`);return r;};

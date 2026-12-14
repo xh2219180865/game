@@ -54,9 +54,12 @@ window.addEventListener('pagehide',()=>{view.cancel();audio.suspend();void sessi
 window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();session.recoveryKind='read';void session.pause('recovery');session.error='其他窗口修改了本地记录，请重新读取后继续。';}});
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
-  if(session.page==='settings'&&!view.modal&&view.viewportUsable&&(e.key==='PageDown'||e.key==='PageUp')){
+  if((e.key==='PageDown'||e.key==='PageUp')&&view.viewportUsable&&
+    (view.modal||['settings','atlas','prepare','result','ranks','wardrobe','leaderboard'].includes(session.page))){
     e.preventDefault();
-    view.wheel(e.key==='PageDown'?view.viewport.height:-view.viewport.height);
+    const fullPage=!view.modal&&(session.page==='settings'||session.page==='atlas');
+    const step=fullPage?view.viewport.height:Math.floor(view.viewport.height*.4);
+    view.wheel(e.key==='PageDown'?step:-step);
   }
 });
 const controls=document.querySelector<HTMLElement>('#controls')!;
@@ -87,7 +90,7 @@ function accessibleControls():void{
 let last=performance.now(),remainder=0,previousPage=session.page;
 function frame(now:number):void{
   const delta=Math.min(250,Math.max(0,now-last))+remainder;remainder=delta-Math.floor(delta);last=now;
-  if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!document.hidden)session.tick(Math.floor(delta));
+  if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!document.hidden)session.tick(Math.floor(delta),view.aiming);
   if(!session.profile?.settings.sound)audio.stop();
   if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
   view.draw(now);accessibleControls();requestAnimationFrame(frame);

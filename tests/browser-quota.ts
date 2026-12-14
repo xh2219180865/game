@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import { SaveStore, SLOT_KEYS, envelopeFor } from '../src/app/storage.ts';
 import { CARD_IDS, freshProfile } from '../src/core/progress.ts';
 import { createMixedPressure } from './mixed-pressure-fixture.ts';
@@ -20,8 +21,7 @@ async function run(){
     const original=SLOT_KEYS.map(key=>localStorage.getItem(prefix+key));
     const candidate=structuredClone(base);candidate.firstDragCompleted=true;candidate.tutorialFirstWins=['L01','L02','L03'];candidate.unlockedCardIds=[...CARD_IDS];
     const {battle}=createMixedPressure(`${candidate.generation}:${candidate.nextMatchSequence++}`);battle.status='paused';
-    candidate.activeInventory={...battle.factions.find(f=>f.id==='P')!.inventory};
-    candidate.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:candidate.weekId};
+    candidate.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:now,startWeekId:candidate.weekId};
     const candidateBefore=JSON.stringify(candidate),expected=JSON.stringify(envelopeFor(candidate,3,now));
     result.envelopeUtf8Bytes=new TextEncoder().encode(expected).length;result.armiesBefore=battle.armies.length;
     ensure(battle.armies.length===256,'Pressure fixture must have 256 armies');

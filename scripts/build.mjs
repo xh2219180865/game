@@ -51,7 +51,7 @@ const internalFields=[
   'endStrategyContent','expiry','fieldScale','formalOptions','gold','guideOrigin','header','homeHeader',
   'homeNavigation','homePreparation','iconButton','ink','lastPassiveClaimId','lastPassiveStartId',
   'lastResultFeedbackId','lines','mansionHeader','manualTab','miniature','modal','modalStarted',
-  'noticeBounds','notify','onThreat','openWeeklyHonors','openingCueTop','orderButton','orderY',
+  'noticeBounds','notify','onThreat','openWeeklyHonors','openingCueTop','orderY',
   'paintedChoice','paintedHome','paintedLibrary','panelText','paper','particles','point','preparationCard',
   'preparedWeek','pressTravel','preview','previousPage','recovery','region','relayCandidate','relayMarker',
   'relaySince','relayVia','replaceRandomMap','reporting','resultBadge','returnPlaque','rewardIdentity',

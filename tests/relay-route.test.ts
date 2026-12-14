@@ -55,7 +55,7 @@ test('first-army destruction, insufficient survivors and terminal deadlines neve
 async function sessionFixture(){
   const data=new Map<string,string>();let fail=false;const now=1796263200000;
   const make=()=>new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected write failure');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
-  const s=make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await s.start('A01',false,undefined,undefined,true);
+  const s=make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await s.start('A01',false,undefined);
   s.profile!.activeMatch!.battle=fixture();return {s,make,data,fail:(v:boolean)=>{fail=v;}};
 }
 async function idle(s:GameSession){while(s.busy)await new Promise(r=>setImmediate(r));}

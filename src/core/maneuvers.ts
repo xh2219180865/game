@@ -1,7 +1,7 @@
 import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
 import { armyPosition, distance } from './geometry.ts';
 import { battleMap } from './maps.ts';
-import { AMBUSH, RECALL, ambushDuration, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
+import { AMBUSH, RECALL, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
 
 export function roadId(a:string,b:string):string{return [a,b].sort().join('|');}
 export function roadEndpoints(b:Battle,id:string):readonly [string,string]|undefined{return battleMap(b).roads.find(([a,z])=>roadId(a,z)===id);}
@@ -43,15 +43,15 @@ export function recallArmy(b:Battle,a:Army):void{
  const p=armyPosition(a,b.gameMs),home=a.sourceId;a.sourceId=a.targetId;a.targetId=home;
  const from=a.from;a.from=a.to;a.to=from;
  // Save the accelerated speed once. Ambush replans and reloads reuse it.
- if(b.tuningVersion===1)a.speed=Math.min(RECALL.speedLimit,a.speed*RECALL.multiplier);
+ a.speed=Math.min(RECALL.speedLimit,a.speed*RECALL.multiplier);
  a.maneuver={homeId:home,returning:true,segments:[]};planMovement(b,a,p,true);
 }
 export function placeAmbush(b:Battle,id:string,faction:FactionId):void{
  const zones=b.ambushes??(b.ambushes=[]);const old=zones.find(z=>z.roadId===id&&z.faction===faction);
  if(old){
    if(old.untilMs<=b.gameMs)delete old.triggered;
-   old.untilMs=Math.max(b.gameMs,old.untilMs)+ambushDuration(b);
- }else zones.push({roadId:id,faction,untilMs:b.gameMs+ambushDuration(b)});
+   old.untilMs=Math.max(b.gameMs,old.untilMs)+AMBUSH.durationMs;
+ }else zones.push({roadId:id,faction,untilMs:b.gameMs+AMBUSH.durationMs});
  for(const a of b.armies)if(a.faction!==faction&&roadId(a.sourceId,a.targetId)===id)planMovement(b,a,armyPosition(a,b.gameMs),!!a.maneuver?.returning);
 }
 /** Segment boundaries already include the exact time a column enters the slowed stretch. */
@@ -67,7 +67,6 @@ export function ambushEntry(a:Army):number{
 }
 export function nextAmbush(b:Battle):number{
  let next=Infinity;
- if(b.tuningVersion!==1)return next;
  for(const z of b.ambushes??[]){
    if(z.triggered||z.untilMs<=b.gameMs)continue;
    for(const a of b.armies){
@@ -80,8 +79,8 @@ export function nextAmbush(b:Battle):number{
 }
 /** Save validation stays in core with the movement rules; old snapshots may not carry these fields. */
 export function validManeuverState(b:Battle):boolean{
- if(b.maneuverVersion===undefined)return b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined)&&b.factions.every(f=>f.orders?.equipped===undefined);
- if(b.maneuverVersion!==1||b.ruleRevision!=='1.8'||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
+ if(b.mapId.startsWith('L'))return b.maneuverVersion===undefined&&b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined);
+ if(b.maneuverVersion!==1||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
  if(b.ambushes.length>battleMap(b).roads.length*b.factions.length)return false;
  const keys=new Set<string>();for(const z of b.ambushes){if(!z||z.triggered!==undefined&&(z.triggered!==true||b.tuningVersion!==1)||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
  for(const a of b.armies){const m=a.maneuver;if(!m)continue;

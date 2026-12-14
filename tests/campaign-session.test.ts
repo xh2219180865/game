@@ -4,7 +4,7 @@ import {GameSession} from '../src/app/session.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
 import {encodeCampaign,parseCampaign,campaignFromBattle} from '../src/core/campaign.ts';
 import {validateProfile} from '../src/app/validation.ts';
-const code=()=>encodeCampaign({topology:{version:2,template:'pass',seed:321},durationMs:240000,difficulty:'normal',aiVersion:2,passives:{farming:9,logistics:8,fortification:7},score:{atMs:200000,camps:5,troops:75,rank:1,won:true}});
+const code=()=>encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:2,template:'pass',seed:321},durationMs:240000,difficulty:'normal',aiVersion:2,passives:{farming:9,logistics:8,fortification:7},score:{atMs:200000,camps:5,troops:75,rank:1,won:true}});
 async function harness(){
   const data=new Map<string,string>(),notices:string[]=[];let fail=false;
   const make=()=>new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:m=>notices.push(m),events:()=>{}});
@@ -68,7 +68,7 @@ test('imported campaign preserves old topology version, match conditions and sav
 });
 test('copy before departure matches the exact new map; invalid imports and active-game links do not replace play',async()=>{
   const h=await harness();h.s.selectMap('poisson','random');const copied=h.s.preparationCode()!;assert.equal(h.s.preparationCode(),copied);assert.equal(h.s.importCampaign('broken'),false);assert.equal(h.s.preparationCode(),copied);
-  const profile=structuredClone(h.s.profile);assert.equal(await h.s.start('A03',false,h.s.nextTopology,undefined,true,'broken'),false);assert.equal(await h.s.start('A03',false,h.s.nextTopology,undefined,true,code()),false);assert.deepEqual(h.s.profile,profile);assert.equal(h.s.error,'');
+  const profile=structuredClone(h.s.profile);assert.equal(await h.s.start('A03',false,h.s.nextTopology,'broken'),false);assert.equal(await h.s.start('A03',false,h.s.nextTopology,code()),false);assert.deepEqual(h.s.profile,profile);assert.equal(h.s.error,'');
   await h.s.startFormal();assert.deepEqual(campaignFromBattle(h.s.match!.battle),parseCampaign(copied));const before=structuredClone(h.s.match);
   assert.ok(h.s.importCampaign(code()));assert.deepEqual(h.s.match,before);assert.equal(h.s.deferredChallenge,code());
 });
@@ -78,7 +78,7 @@ test('changing imported settings exits comparison; failed action does not count 
   h.fail();assert.equal(await h.s.action({kind:'card',cardId:'rampart',targetId:p.id}),false);assert.equal(h.s.match!.review!.casts,0);
 });
 test('old snapshots without review remain valid, malformed new summaries are rejected, forfeiting challenge stays valid',async()=>{
-  const h=await harness();h.s.importCampaign(code());await h.s.startFormal();const p=structuredClone(h.s.profile!);delete p.activeMatch!.review;delete p.activeMatch!.challengeCode;validateProfile(p);
+  const h=await harness();h.s.importCampaign(code());await h.s.startFormal();const p=structuredClone(h.s.profile!);delete p.activeMatch!.review;delete p.activeMatch!.challengeCode;assert.throws(()=>validateProfile(p),/过程记录/);
   p.activeMatch!.review={version:1,lastEventId:999,peakCamps:1,casts:0,kinds:[],oneCampAfterExpansion:false};assert.throws(()=>validateProfile(p));
   await h.s.forfeit();assert.equal(h.s.match,null);assert.equal(h.s.profile!.latestResult!.settlementKind,'forfeit');validateProfile(h.s.profile);
 });

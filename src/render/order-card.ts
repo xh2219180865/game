@@ -166,8 +166,8 @@ export function drawOrderCooldown(c:CanvasRenderingContext2D,x:number,y:number,w
   }
 }
 
-/** Live title, stock and input stay with GameView. */
-export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,reduced=true,layout:'inventory'|'compact'|'wide'='inventory'):void{
+/** Live title, cooldown and input stay with GameView. */
+export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,reduced=true,layout:'compact'|'wide'='wide'):void{
   if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint','barrage','rampart','recall','ambush'].includes(id))return;
   const top=y+(pressed&&!reduced?2:0);
   ctx.save();
@@ -180,13 +180,8 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
     if(nativeGray)ctx.filter='grayscale(100%)';
     drawOrderMount(ctx,x,top,w,h,!available);
     drawCardGround(ctx,x,top,w,h,id,!available);
-    if(layout==='inventory'){
-      ctx.fillStyle=available?'#18100E55':'#333333';ctx.fillRect(x+5,top+5,w-10,16);
-      drawStrategyIllustration(ctx,x+6,top+22,w-12,h-35,id,!available&&!nativeGray);
-    }else{
-      const size=Math.min(w*.36,h-12);
-      drawStrategyIllustration(ctx,x+6,top+(h-size)/2,size,size,id);
-    }
+    const size=Math.min(w*.36,h-12);
+    drawStrategyIllustration(ctx,x+6,top+(h-size)/2,size,size,id,!available&&!nativeGray);
   }
   if(selected&&available)drawCardFocus(ctx,x,top,w,h);
   ctx.restore();

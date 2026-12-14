@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
@@ -14,7 +15,7 @@ function drawing(){
     if(key in object)return object[String(key)];
     if(key==='beginPath')return ()=>{path=[];};
     if(key==='moveTo'||key==='lineTo')return (x:number,y:number)=>{assert.ok(Number.isFinite(x)&&Number.isFinite(y));path.push({x,y});};
-    if(key==='stroke')return ()=>{if(state.lineWidth===1.6&&path.length===2)shafts.push(structuredClone(path));};
+    if(key==='stroke')return ()=>{if((state.lineWidth===1.6||state.lineWidth===1.8)&&path.length===2)shafts.push(structuredClone(path));};
     if(key==='fill')return ()=>{if(state.lineWidth===1.7&&path.length===3)heads.push(structuredClone(path));};
     if(key==='save')return ()=>stack.push({...state});
     if(key==='restore')return ()=>{assert.ok(stack.length);const saved=stack.pop()!;for(const key of Object.keys(state))delete state[key];Object.assign(state,saved);};
@@ -31,7 +32,7 @@ for(const kind of ['tower-shot','volley'] as const)for(const [width,height]of [[
   let writes=0;const s=new GameSession({storage:{async read(){return null;},async write(){writes++;},async remove(){writes++;}},now:()=>NOW,random:()=>.3,notify:()=>{},events:()=>{}});
   const profile=freshProfile(NOW,'projectile-test'),battle=createBattle('A01',{id:`flight-${kind}`,firstDragCompleted:true});
   profile.firstDragCompleted=true;profile.tutorialFirstWins=['L01','L02','L03'];profile.unlockedCardIds=[...CARD_IDS];profile.settings.reducedMotion=reduced;
-  profile.activeMatch={battle,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:profile.weekId};s.profile=profile;s.page='battle';
+  profile.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:NOW,startWeekId:profile.weekId};s.profile=profile;s.page='battle';
   const source=battle.camps.find(c=>c.id==='A01-N2')!,tower=battle.camps.find(c=>c.id==='A01-N5')!;source.owner='P';source.garrison=20;tower.owner='E1';tower.nextShotAtMs=2000;
   if(kind==='volley'){
     tower.feintUntil=10000;
@@ -49,18 +50,22 @@ for(const kind of ['tower-shot','volley'] as const)for(const [width,height]of [[
     advanceBattle(battle,firedAt+age);const before=JSON.stringify(profile);d.clear();
     renderer.drawCombatAccents(renderer.activeAccents());
     assert.equal(JSON.stringify(profile),before,'painting cannot change damage, ownership, armies, inventory or timers');assert.equal(writes,0);
-    const expectedCount=age===300?0:kind==='volley'?5:1;
+    const expectedCount=age===300?0:kind==='volley'?5:reduced?0:1;
     assert.equal(d.shafts.length,expectedCount);assert.equal(d.heads.length,0);
     const tips=d.shafts.map(path=>path[1]!);snapshots.push(tips);
     for(let i=0;i<expectedCount;i++){
       const shaft=d.shafts[i]!,tip=tips[i]!;assert.deepEqual(shaft[1],tip,'shaft meets the visible arrowhead');
-      const length=Math.hypot(tip.x-shaft[0]!.x,tip.y-shaft[0]!.y);assert.ok(length<=24+1e-8,'short arrow never becomes a full-route beam');
+      const length=Math.hypot(tip.x-shaft[0]!.x,tip.y-shaft[0]!.y);assert.ok(length<=Math.max(24,21*renderer.board.k)+1e-8,'short arrow never becomes a full-route beam');
       if(age>0)assert.ok(length>0,'in-flight arrows have a shaft');
       if(i>0){close(tip.x-tips[i-1]!.x,3*(reduced?.8:Math.min(1,age/240)));close(tip.y-tips[i-1]!.y,0);}
     }
     assert.equal(d.depth(),0);
   }
-  if(!reduced){
+  if(kind==='tower-shot'&&!reduced){
+    const start=snapshots[0]![0]!,mid=snapshots[1]![0]!,f=80/300;
+    close(mid.x,start.x+(q.x-start.x)*f);
+    close(mid.y,start.y+(q.y-start.y)*f-32*renderer.board.k*f*(1-f));
+  }else if(!reduced){
     for(let i=0;i<snapshots[0]!.length;i++){
       const offset=kind==='volley'?(i-2)*3:0,start=snapshots[0]![i]!,middle=snapshots[1]![i]!,end=snapshots[2]![i]!;
       close(start.x,p.x);close(start.y,p.y);close(end.x,q.x+offset);close(end.y,q.y);

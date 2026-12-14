@@ -1,6 +1,6 @@
 import type { CardId } from '../core/types.ts';
 
-/** Presentation only: selection and drag position never own inventory or grant rewards. */
+/** Presentation only: selection and drag position never grant rewards. */
 export class StrategyCarousel {
   ids:readonly CardId[]=[];
   focus:CardId|null=null;

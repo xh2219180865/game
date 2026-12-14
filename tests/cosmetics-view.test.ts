@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';import {GameView} from '../src/render/game.ts';import {canvasRecorder as drawing} from './canvas-recorder.ts';
 import {syncCosmetics,TITLES,SKINS} from '../src/core/cosmetics.ts';import {MockAdService} from '../src/platform/ads.ts';import {createBattle,applyBattleAction} from '../src/core/battle.ts';import {neighbors} from '../src/core/maps.ts';
@@ -18,6 +19,6 @@ test('preparation contains no ad entry even when the optional reward service is 
 test('all trail skins render moving armies without changing battle state, event IDs or hit regions',async()=>{
  const h=await harness(375,812);h.s.profile!.firstDragCompleted=true;const b=createBattle('A01',{id:'visual',ruleRevision:'1.8',firstDragCompleted:true,topology:{version:3,template:'radial',seed:101},ai:{version:2,difficulty:'beginner'},pace:{version:1,durationMs:180000}}),source=b.camps.find(c=>c.owner==='P')!;
  assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:source.id,targetId:neighbors(b,source.id)[0]!,faction:'P',sequence:1}).ok);b.gameMs=300;
- h.s.profile!.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:1796356800000,startWeekId:h.s.profile!.weekId};h.s.page='battle';const before=JSON.stringify(b),regions:string[]=[];
+ h.s.profile!.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:1796356800000,startWeekId:h.s.profile!.weekId};h.s.page='battle';const before=JSON.stringify(b),regions:string[]=[];
  for(const skin of SKINS){h.s.profile!.cosmetics!.skin=skin.id;h.draw();assert.equal(JSON.stringify(b),before);regions.push(JSON.stringify(h.v.regions.map(({id,x,y,w,h})=>({id,x,y,w,h}))));}assert.equal(regions[0],regions[1]);assert.equal(regions[1],regions[2]);
 });

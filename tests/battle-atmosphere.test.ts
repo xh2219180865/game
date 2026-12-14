@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import { ART_SOURCES } from '../src/render/assets.ts';
 import { loadPaintedFixture } from './painted-fixture.ts';
 import test from 'node:test';
@@ -106,7 +107,7 @@ test('barrage trails are finite, reduced motion is static, and invalid or expire
 test('stone city hit reuses one actual-loss receipt instead of duplicating damage or displaying raw power',()=>{
   const s=new GameSession({storage:{async read(){return null;},async write(){throw Error('render must not save');},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
   const p=freshProfile(0,'stone-receipt'),b=createBattle('A01',{id:'stone-receipt',ruleRevision:'1.8',firstDragCompleted:true});
-  p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
   const d=canvasRecorder(),view=new GameView(d.ctx,s),target=b.camps[0]!,source=b.camps[1]!;
   view.viewport={width:375,height:812,top:16,bottom:12};view.draw(0);
   view.events([{id:1,type:'tower-shot',atMs:0,sourceId:source.id,targetId:target.id,ability:'stone',amount:5,position:{x:target.x,y:target.y}},
@@ -139,7 +140,7 @@ test('hostile contact brightens only the building for 150 game ms; quiet and fri
   for(const reduced of [false,true])for(const reason of ['enemy','friendly']){
     const s=new GameSession({storage:{async read(){return null;},async write(){throw Error('no writes');},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
     const p=freshProfile(0,'flash'),b=createBattle('A01',{id:'flash',ruleRevision:'1.8'});p.settings.reducedMotion=reduced;
-    p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
+    p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
     const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);
     v.events([{id:1,type:'arrival',atMs:0,targetId:b.camps[0]!.id,reason,defenderLoss:0}]);
     let flashes=0;const draw=d.ctx.drawImage;

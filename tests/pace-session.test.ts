@@ -10,7 +10,7 @@ import { resultExplanation } from '../src/render/battle-presentation.ts';
 async function setup(){
   const data=new Map<string,string>(),messages:string[]=[];let fail=false;
   const options={storage:{async read(k:string){return data.get(k)??null;},async write(k:string,v:string){if(fail)throw Error('write blocked');data.set(k,v);},async remove(k:string){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:(s:string)=>messages.push(s),events:()=>{}};
-  const s=new GameSession(options);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['mobilize','supply','farming'];return{s,options,messages,fail:()=>{fail=true;}};
+  const s=new GameSession(options);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];return{s,options,messages,fail:()=>{fail=true;}};
 }
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
 for(const duration of [180000,240000] as const)test(`formal ${duration}: snapshots duration and AI, rejects changes during match and restores exact phase`,async()=>{

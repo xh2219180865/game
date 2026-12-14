@@ -1,10 +1,11 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyBattleAction, createBattle } from '../src/core/battle.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
 import { CAMP_RADIUS, TOWER_RANGE } from '../src/core/config.ts';
 import { armyPosition, distance, travelTime } from '../src/core/geometry.ts';
-import { LEGACY_A01_CAMPS, MAPS, neighbors } from '../src/core/maps.ts';
+import { MAPS, neighbors } from '../src/core/maps.ts';
 import { freshProfile } from '../src/core/progress.ts';
 import type { Army, Point } from '../src/core/types.ts';
 import { validateBattle } from '../src/app/validation.ts';
@@ -12,7 +13,8 @@ import { SaveStore } from '../src/app/storage.ts';
 
 const NOW=Date.parse('2026-09-13T09:00:00+08:00');
 const map=MAPS.A01;
-const oldCamp=(id:string)=>LEGACY_A01_CAMPS.find(c=>c.id===id)!;
+const coordinates:Record<string,[number,number]>={P1:[75,430],E1:[285,430],E2:[75,110],E3:[285,110],N1:[180,120],N2:[75,270],N3:[285,270],N4:[180,420],N5:[180,270]};
+const oldCamp=(id:string)=>{const [x,y]=coordinates[id.slice(4)]!;return {...newCamp(id),x,y};};
 const newCamp=(id:string)=>map.camps.find(c=>c.id===id)!;
 
 test('A01 layout: new battle opens diagonal fronts without changing node identities, camp rules or road travel',()=>{
@@ -67,19 +69,18 @@ test('A01 layout: central tower retains camp coverage and the complete march cor
   }
 });
 
-for(const revision of ['1.5','1.6'] as const)for(const layout of ['legacy','diagonal'] as const){
+{const revision='1.8',layout='diagonal';
   test(`A01 layout: ${revision} ${layout} active army restores exact coordinates, ETA and continuation`,async()=>{
     const data=new Map<string,string>();
     const port={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){data.set(k,v);},async remove(k:string){data.delete(k);}};
     const profile=freshProfile(NOW,`a01-${revision}-${layout}`);
     profile.firstDragCompleted=true;
     const b=createBattle('A01',{id:`a01-${revision}-${layout}`,ruleRevision:revision});
-    if(layout==='legacy')for(const camp of b.camps){const old=oldCamp(camp.id);camp.x=old.x;camp.y=old.y;}
     assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-N2'}).ok);
     advanceSimulation(b,500);
     assert.equal(b.armies.length,1);
     assert.doesNotThrow(()=>validateBattle(b));
-    profile.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:NOW,startWeekId:profile.weekId};
+    profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:NOW,startWeekId:profile.weekId};
     const store=new SaveStore(port);await store.load();await store.save(profile,NOW);
     const bytes=[...data];
     const loaded=await new SaveStore(port).load();assert.equal(loaded.kind,'ready');

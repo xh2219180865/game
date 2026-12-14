@@ -1,3 +1,4 @@
+import {newBattleReview} from '../src/core/battle-review.ts';
 import {SaveStore,type StoragePort} from '../src/app/storage.ts';
 import {CARD_IDS,freshProfile,settleMatch,type Profile} from '../src/core/progress.ts';
 import {applyBattleAction,advanceBattle,createBattle} from '../src/core/battle.ts';
@@ -14,10 +15,10 @@ export function createWechatAuditProfile(mode:WechatAuditMode,now:number):Profil
   if(!['cards','reward','reward-logistics','reward-fortification'].includes(mode))throw new Error('Unknown audit mode');
   const p=freshProfile(now,`wechat-audit-${mode}-${now}`);
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];
-  p.activeInventory={mobilize:3,march:3,supply:3,feint:3};p.passiveLevels={farming:3,logistics:3,fortification:3};
+  p.passiveLevels={farming:3,logistics:3,fortification:3};
   p.settings.sound=false;
-  const b=createBattle('A01',{id:`${p.generation}:match:1`,firstDragCompleted:true,inventory:p.activeInventory,passives:p.passiveLevels});
-  p.nextMatchSequence=2;p.activeMatch={battle:b,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
+  const b=createBattle('A01',{id:`${p.generation}:match:1`,firstDragCompleted:true,passives:p.passiveLevels});
+  p.nextMatchSequence=2;p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
   if(mode==='cards'){
     // Controlled test opposition gives native touch checks time; standard maps and AI remain untouched.
     for(const f of b.factions)f.nextAiAtMs=240001;
@@ -44,7 +45,7 @@ export async function initializeWechatAudit(session:GameSession,storage:StorageP
     const markerY=Math.max(0,view.viewport.top-19);
     c.save();c.fillStyle='#FFF5CC';c.fillRect(0,markerY,176,19);c.fillStyle='#593D1A';c.font='11px sans-serif';c.textAlign='left';c.textBaseline='middle';c.fillText('独立测试 · 不计玩家成绩',5,markerY+10);c.restore();
     const p=session.profile,b=session.match?.battle;
-    const state={page:session.page,error:session.error,inventory:p?.activeInventory,passives:p?.passiveLevels,battlePassives:b?.factions.find(f=>f.id==='P')?.passives,choice:p?.choice?.state,selected:p?.choice?.selected,rank:p?.rankPoints};
+    const state={page:session.page,error:session.error,orders:b?.factions[0]?.orders,passives:p?.passiveLevels,battlePassives:b?.factions.find(f=>f.id==='P')?.passives,choice:p?.choice?.state,selected:p?.choice?.selected,rank:p?.rankPoints};
     const signature=JSON.stringify(state);
     if(signature!==previous){previous=signature;console.log('[wechat-audit]',JSON.stringify({...state,gameMs:b?.gameMs,camps:b?.camps.map(c=>({id:c.id,owner:c.owner,count:c.garrison,mobilizeUntil:c.mobilizeUntil,feintUntil:c.feintUntil})),armies:b?.armies.map(a=>({id:a.id,count:a.remainingCount,arrival:a.arrivalAtMs}))}));}
   };

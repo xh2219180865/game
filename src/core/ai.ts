@@ -1,11 +1,11 @@
 import { BALANCE_WEIGHTS, aiConfig, aiInterval, strategicSituation, strategicTargetBonus } from './ai-config.ts';
 import { cooldownLeft, orderReady, tacticCooldown } from './tactics.ts';
 import { advanceBattle, applyBattleAction, factionOf } from './battle.ts';
-import { campCapacity, productionRate, movementSpeed, upgradeRule, RAMPART, mobilizeRule } from './config.ts';
+import { campCapacity, productionRate, movementSpeed, upgradeRule, RAMPART, MOBILIZE } from './config.ts';
 import { asNumber } from './fraction.ts';
-import { distance, travelTime } from './geometry.ts';
+import { travelTime } from './geometry.ts';
 import { roadId } from './maneuvers.ts';
-import { battleMap, connected, MAPS, neighbors } from './maps.ts';
+import { battleMap, connected, neighbors } from './maps.ts';
 import type { Battle, BattleAction, BattleEvent, Camp, Faction, FactionId } from './types.ts';
 
 export const cloneBattle = (b: Battle): Battle => JSON.parse(JSON.stringify(b)) as Battle;
@@ -65,7 +65,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     if (!predictions.has(at)) predictions.set(at, forecast(b, at).battle);
     return predictions.get(at)!;
   };
-  const horizon=b.ruleRevision==='1.5'?4000:8000;
+  const horizon=8000;
   const threats: Threat[] = [];
   for (const camp of owned) {
     const times = [...new Set(b.armies.filter(a => a.faction !== id && a.targetId === camp.id).flatMap(a => [a.arrivalAtMs, ...(a.volleyState === 'pending' ? [a.volleyCheckAtMs!] : [])]))]
@@ -89,17 +89,15 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     const action: BattleAction = {...base,kind:'card',cardId:'supply',targetId:threat.camp.id};
     if (campAt(forecast(b,threat.at,action).battle,threat.camp.id).owner === id) return action;
   }
-  if(b.ruleRevision==='1.8'){
-    if(orderReady(b,actor,'rampart'))for(const threat of threats){
-      if(threat.at>b.gameMs+RAMPART.durationMs||threat.camp.feintUntil>b.gameMs)continue;
-      const action:BattleAction={...base,kind:'card',cardId:'rampart',targetId:threat.camp.id};
-      if(campAt(forecast(b,threat.at,action).battle,threat.camp.id).owner===id)return action;
-    }
-    if(orderReady(b,actor,'barrage'))for(const a of b.armies.filter(a=>a.faction===id&&a.arrivalAtMs<=b.gameMs+6000)){
-      const target=campAt(b,a.targetId);if(!target.owner||target.owner===id||!owned.some(c=>c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id)))continue;
-      const action:BattleAction={...base,kind:'card',cardId:'barrage',targetId:target.id},baseline=campAt(future(a.arrivalAtMs),target.id),changed=campAt(forecast(b,a.arrivalAtMs,action).battle,target.id);
-      if(changed.owner===id&&(baseline.owner!==id||changed.garrison>baseline.garrison))return action;
-    }
+  if(orderReady(b,actor,'rampart'))for(const threat of threats){
+    if(threat.at>b.gameMs+RAMPART.durationMs||threat.camp.feintUntil>b.gameMs)continue;
+    const action:BattleAction={...base,kind:'card',cardId:'rampart',targetId:threat.camp.id};
+    if(campAt(forecast(b,threat.at,action).battle,threat.camp.id).owner===id)return action;
+  }
+  if(orderReady(b,actor,'barrage'))for(const a of b.armies.filter(a=>a.faction===id&&a.arrivalAtMs<=b.gameMs+6000)){
+    const target=campAt(b,a.targetId);if(!target.owner||target.owner===id||!owned.some(c=>c.garrison>0&&c.feintUntil<=b.gameMs&&connected(b,c.id,target.id)))continue;
+    const action:BattleAction={...base,kind:'card',cardId:'barrage',targetId:target.id},baseline=campAt(future(a.arrivalAtMs),target.id),changed=campAt(forecast(b,a.arrivalAtMs,action).battle,target.id);
+    if(changed.owner===id&&(baseline.owner!==id||changed.garrison>baseline.garrison))return action;
   }
   if (orderReady(b,actor,'feint')) {
     for (const a of b.armies.filter(a=>a.faction===id && a.arrivalAtMs<=b.gameMs+horizon).sort((a,z)=>a.arrivalAtMs-z.arrivalAtMs || a.id.localeCompare(z.id))) {
@@ -125,8 +123,8 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
   const recentBarrage=tactical&&cooldownLeft(b,actor,'barrage')>=tacticCooldown(b,'barrage',actor.passives)-aiInterval(b);
   const followThrough=tactical&&(recentBarrage||b.camps.some(c=>c.owner&&c.owner!==id&&c.feintUntil>b.gameMs));
   let muster:BattleAction|null=null;
-  if((b.ruleRevision==='1.7'||b.ruleRevision==='1.8')&&(!policy||b.gameMs>=policy.mobilizeAt)&&orderReady(b,actor,'mobilize')) {
-    const minimumRoom=b.ruleRevision==='1.8'&&!b.tuningVersion?18:mobilizeRule(b).budget;
+  if((!policy||b.gameMs>=policy.mobilizeAt)&&orderReady(b,actor,'mobilize')) {
+    const minimumRoom=MOBILIZE.budget;
     const city=owned.filter(c=>!threats.some(t=>t.camp.id===c.id)&&c.feintUntil<=b.gameMs&&campCapacity(c,actor)-c.garrison>=minimumRoom).sort((a,z)=>z.garrison-a.garrison)[0];
     if(city)muster={...base,kind:'card',cardId:'mobilize',targetId:city.id};
     if(muster&&!followThrough)return muster;
@@ -145,12 +143,12 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     const predicted=campAt(forecast(b,at,action).battle,target.id);
     let coordinated=false;
     if(predicted.owner!==id || predicted.garrison<map.aiMargin){
-      if(b.ruleRevision==='1.5'||opening)continue;
+      if(opening)continue;
       // A second real dispatch is forecast at the next decision, after production,
       // tower fire and the first column's movement have advanced normally.
       const nextDecision=b.gameMs+aiInterval(b),staged=forecast(b,nextDecision,action).battle;
-      // On short roads the column would already be gone at the next decision.
-      if(canPrepare&&target.owner&&action.kind==='dispatch'&&action.march&&at<=nextDecision&&
+      // Allow a setup when the next turn's charge still lands inside the forecast window.
+      if(canPrepare&&target.owner&&action.kind==='dispatch'&&action.march&&nextDecision+t<=b.gameMs+horizon&&
          !b.armies.some(a=>a.faction===id&&a.targetId===target.id)){
         setups.push({sourceId:s.id,target,defenders:predicted.garrison});
       }
@@ -178,7 +176,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     const rate=asNumber(productionRate(b,{...target,owner:id},actor,b.gameMs));
     const capture=predicted.owner===id&&predicted.garrison>=map.aiMargin;
     const follow=followThrough&&capture&&!!target.owner&&action.kind==='dispatch'&&!!action.march&&(recentBarrage||target.feintUntil>b.gameMs);
-    attacks.push({action,follow,score:100*Number(target.owner===null)+(situation?strategicTargetBonus(b,id,target,situation):120*Number(last))+20*rate+(b.ruleRevision==='1.8'&&target.ability?({tower:10,stone:8,wood:4,fire:8,drum:10,grain:0}[target.ability]):0)-8*t/1000-.25*baseline.garrison-(capture?0:coordinated?30:150),t,targetId:target.id,sourceId:s.id});
+    attacks.push({action,follow,score:100*Number(target.owner===null)+(situation?strategicTargetBonus(b,id,target,situation):120*Number(last))+20*rate+(target.ability?({tower:10,stone:8,wood:4,fire:8,drum:10,grain:0}[target.ability]):0)-8*t/1000-.25*baseline.garrison-(capture?0:coordinated?30:150),t,targetId:target.id,sourceId:s.id});
   }
   attacks.sort((a,z)=>z.score-a.score || a.t-z.t || a.targetId.localeCompare(z.targetId) || a.sourceId.localeCompare(z.sourceId));
   if(followThrough){
@@ -201,9 +199,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
   })
     .sort((a,z)=>asNumber(productionRate(b,z,actor,b.gameMs)) / (z.tier===1?1:1.3)-asNumber(productionRate(b,a,actor,b.gameMs))/(a.tier===1?1:1.3) || a.id.localeCompare(z.id));
   if(upgrades[0])return {...base,kind:'upgrade',targetId:upgrades[0].id};
-  const enemies=b.camps.filter(c=>c.owner && c.owner!==id);
   const nearEnemy=(c:Camp):number=>{
-    if(b.ruleRevision==='1.5')return Math.min(...enemies.map(e=>distance(c,e)));
     const seen=new Set([c.id]),queue:[string,number][]=[[c.id,0]];
     for(let i=0;i<queue.length;i++) {
       const [current,hops]=queue[i]!;
@@ -216,7 +212,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
     return Infinity;
   };
   const transfers: {action:BattleAction;gain:number;t:number;sourceId:string;targetId:string}[]=[];
-  for(const s of sources.filter(c=>c.garrison>=campCapacity(c,actor)*(b.ruleRevision==='1.5'?.8:.5))) for(const target of owned.filter(c=>connected(b,s.id,c.id))) {
+  for(const s of sources.filter(c=>c.garrison>=campCapacity(c,actor)*.5)) for(const target of owned.filter(c=>connected(b,s.id,c.id))) {
     const gain=nearEnemy(s)-nearEnemy(target);
     const queued=b.armies.filter(a=>a.faction===id && a.targetId===target.id).reduce((n,a)=>n+a.remainingCount,0);
     if(gain<40 || target.garrison+queued+Math.floor(s.garrison/2)>campCapacity(target,actor))continue;
@@ -249,7 +245,7 @@ export function advanceSimulation(b: Battle,toMs:number):BattleEvent[] {
     const due=ai.filter(f=>f.nextAiAtMs===b.gameMs);
     const predictions=new Map<number,Battle>();
     const actions=due.map(f=>chooseFromSnapshot(b,f.id,predictions));
-    for(const f of due)f.nextAiAtMs+=b.ruleRevision==='1.5'?MAPS[b.mapId].aiInterval:aiInterval(b);
+    for(const f of due)f.nextAiAtMs+=aiInterval(b);
     for(const action of actions)if(action)events.push(...applyBattleAction(b,action).events);
   }
   return events;
