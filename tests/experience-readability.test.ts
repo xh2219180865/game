@@ -16,7 +16,7 @@ async function harness(){
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
 for(const id of ['farming','logistics','fortification'] as const)for(const fail of [false,true])test(`claimed home reads committed ${id} state; failed write=${fail}`,async()=>{
   const h=await harness(),p=h.s.profile!;
-  p.choice={choiceId:'actual-claim',matchId:'display-reward',kind:'passive',grantQuantity:1,candidateIds:[id],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};h.s.page='choice';
+  p.choice={choiceId:'actual-claim',matchId:'display-reward',kind:'passive',grantQuantity:1,candidateIds:[id],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};h.s.page='result';
   if(fail)h.fail();await h.s.claim(id);const text=h.draw();
   if(fail){assert.equal(h.s.page,'recovery');assert.equal(h.s.profile!.passiveLevels[id],0);assert.ok(!text.includes('当前生效 1 层'));return;}
   assert.equal(h.s.page,'home');assert.equal(h.s.profile!.passiveLevels[id],1);assert.ok(text.includes('当前生效 1 层'));

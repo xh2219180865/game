@@ -55,37 +55,40 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   find('prepare-options').run();view.draw(1);
   view.wheel(10);view.draw(2);
   assert.ok(view.regions.every(r=>r.h>=44&&r.w>=44),'the original 320 px regression left four 6 px card strips clickable');
-  for(let i=0;i<80&&!view.regions.some(r=>r.id==='map-mode');i++){view.wheel(10);view.draw(i+3);}
-  assert.equal(find('map-mode').label,'固定阵型 · 切换');
-  assert.ok(!view.regions.some(r=>r.id==='map-reroll'),'fixed maps must not expose a reroll target');
-  find('map-mode').run();view.draw(84);
-  const reroll=find('map-reroll');
-  view.wheel(-10000);view.draw(85);
-  const reached=new Set<string>();
+  assert.deepEqual(view.regions.map(r=>r.id).sort(),['campaign-code','campaign-copy','campaign-import','prepare-options']);
+  assert.equal(find('prepare-options').label,'返回布阵');
+  find('prepare-options').run();view.draw(3);
+  view.wheel(10000);view.draw(4);assert.match(find('reserve-recall').label,/已选/,'closing the friend sheet keeps the selected strategy');
+  view.wheel(-10000);view.draw(5);assert.ok(!view.regions.some(r=>r.id==='map-reroll'));
+  const seek=(id:string)=>{
+    view.wheel(-10000);view.draw(4);
+    for(let i=0;i<120&&!view.regions.some(r=>r.id===id);i++){view.wheel(12);view.draw(5+i);}
+    return find(id);
+  };
+  seek('prepare-atlas').run();seek('atlas-random').run();view.draw(130);
+  const reroll=find('map-reroll'),reached=new Set<string>();
   for(let i=0;i<80;i++){
     for(const r of view.regions){
       assert.ok(r.h>=44&&r.w>=44,`${r.id} must retain a usable touch region`);
       assert.ok(r.y>=view.viewport.top&&r.y+r.h<=height-12);
-      if(['map-radial','map-pass','map-poisson','map-mode','map-reroll','prepare-duration','prepare-difficulty','campaign-import','campaign-copy'].includes(r.id))reached.add(r.id);assert.ok(!r.id.startsWith('prepare-card-')&&r.id!=='prepare-rules');
+      reached.add(r.id);
     }
-    assert.ok(!view.regions.some(r=>r.id==='start-arena'||r.id.startsWith('equipped-')));
-    const close=find('prepare-options');assert.equal(close.label,'返回布阵');assert.ok(close.y+close.h<=height-12);
-    view.wheel(10);view.draw(i+86);
+    view.wheel(10);view.draw(i+131);
   }
-  assert.equal(reached.size,9,'all nine map and match controls remain reachable');
-  session.selectMap(session.selectedTemplate,'preset');
+  for(const id of ['map-radial','map-pass','map-poisson','map-reroll','prepare-duration','prepare-difficulty','start-arena'])assert.ok(reached.has(id),id);
+  assert.ok(!reached.has('campaign-copy'));
+  seek('prepare-atlas').run();seek('atlas-radial').run();view.draw(215);
   const fixed=session.nextTopology;
   reroll.run();assert.deepEqual(session.nextTopology,fixed,'a stale reroll cannot change a preset');
-  view.wheel(-10000);view.draw(170);find('prepare-options').run();view.draw(171);
-  view.wheel(10000);view.draw(172);
-  assert.match(find('reserve-recall').label,/已选/);
+  view.wheel(10000);view.draw(216);
+  assert.doesNotMatch(find('reserve-recall').label,/已选/,'changing maps cancels the unfinished swap');
   const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
   assert.ok(!view.regions.some(r=>r.id==='map-mode'));
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
 test('switching an expanded about section keeps its new heading and opening explanation visible',()=>{
-  const {session,view,labels,find,writes}=harness();session.page='about';view.draw(0);find('about-rules').run();view.draw(0);const before=JSON.stringify(session.profile);
+  const {session,view,labels,find,writes}=harness();session.page='settings';view.draw(0);find('about').run();view.draw(0);find('about-rules').run();view.draw(0);const before=JSON.stringify(session.profile);
   find('about-section-0').run();view.draw(1);view.wheel(80);view.draw(2);
   const clicked=find('about-section-1');assert.ok(clicked.y>=80);
   clicked.run();labels.length=0;view.draw(3);
@@ -109,14 +112,14 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
   const required={
     pause:['back','resume','save-home','forfeit','pause-settings','pause-details'],
     settings:['back','setting-sound','setting-vibration','setting-reducedMotion','about','reset'],
-    ranks:['back','rank-rules'],
+    ranks:['back','banner-plain','skin-iron'],
     library:['back',...['mobilize','march','supply','feint','farming','logistics','fortification'].map(id=>`library-${id}`)],
   };
   for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const page of ['pause','settings','ranks','library'] as const){
     const {session,view,find,writes}=harness(width,height);
     const battle=createBattle('A01',{id:`scroll-${page}-${width}`,firstDragCompleted:true});
     session.profile!.activeMatch={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:true,realStartedAt:NOW,startWeekId:session.profile!.weekId};
-    session.page=page;view.draw(0);if(page==='ranks'){view.wheel(10000);view.draw(1);find('rank-rules').run();view.draw(1);}
+    session.page=page;view.draw(0);
     const before=JSON.stringify(session.profile),seen=new Set<string>();let opened=false;
     for(let frame=0;frame<155;frame++){
       for(const r of view.regions){

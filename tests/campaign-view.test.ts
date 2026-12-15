@@ -35,7 +35,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]])t
   const collapsed=scan(h);assert.match(collapsed,/以弱胜强/);assert.doesNotMatch(collapsed,/夺冠原因|各方战绩|本局施策贡献/);assert.ok(!collapsed.includes('排名规则'));assert.ok(!collapsed.includes('当前穿戴'));
   const before=JSON.stringify(h.s.profile);seek(h,'result-details').run();assert.equal(scan(h).split('夺冠原因').length-1,1);h.v.wheel(-10000);seek(h,'result-challenge').run();await new Promise(r=>setImmediate(r));
   assert.equal(h.shares.length,1);assert.equal(h.shares[0]!.code,h.s.profile!.latestResult!.campaignCode);assert.equal(JSON.stringify(h.s.profile),before);h.draw();assert.ok(h.d.texts.some(t=>t.text==='已打开分享，请自行选择好友'));
-  seek(h,'result-rewards').run();assert.equal(h.s.page,'choice');h.draw();assert.equal(h.s.profile!.choice!.state,'pending','sharing does not claim or discard rewards');
+  seek(h,'result-rewards').run();assert.equal(h.s.page,'result');h.draw();assert.equal(h.s.profile!.choice!.state,'pending','sharing does not claim or discard rewards');
 });
 test('expanded comparison retains exact metrics and does not label a quicker defeat as a win',async()=>{
   const h=await harness(375,812);seek(h,'result-details').run();const text=scan(h);
@@ -66,14 +66,13 @@ test('collapsed challenge report shows the decisive margin and replays the invit
   const h=await harness(390,844),s=h.s,record=s.profile!.latestResult!;
   assert.ok(h.d.texts.some(t=>t.visible&&t.text==='同图战绩对照'));
   assert.ok(h.d.texts.some(t=>t.visible&&t.text==='惜败，仅差 1 城'));
-  const again=seek(h,'again'),reward=seek(h,'result-rewards');
-  assert.equal(again.label,'再战此图');
-  assert.ok(again.x>=reward.x+reward.w&&again.h>=44&&again.x+again.w<=390);
-  const before=structuredClone(s.profile);
-  again.run();
-  assert.equal(s.page,'choice');assert.deepEqual(s.profile,before);
-  const selected=s.profile!.choice!.candidateIds[0]!;
-  seek(h,'choice-'+selected).run();seek(h,'claim').run();await idle(s);
+  const before=structuredClone(s.profile),selected=s.profile!.choice!.candidateIds[0]!;
+  seek(h,'choice-'+selected).run();h.draw();
+  const again=seek(h,'again'),map=seek(h,'result-atlas');
+  assert.equal(again.label,'领赏再战此图');
+  assert.ok(map.x>=again.x+again.w&&again.h>=44&&map.x+map.w<=390);
+  assert.equal(s.page,'result');assert.deepEqual(s.profile,before);
+  again.run();again.run();await idle(s);
   assert.equal(s.profile!.choice!.selected,selected);assert.equal(s.profile!.choice!.state,'claimed');
   assert.equal(s.page,'battle');assert.notEqual(s.match!.battle.id,record.matchId);
   assert.equal(s.match!.battle.topology!.seed,101);assert.equal(s.match!.battle.gameMs,0);
@@ -82,16 +81,17 @@ test('collapsed challenge report shows the decisive margin and replays the invit
 });
 test('Escape cancels the requested replay without consuming the pending reward or deferring a surprise restart',async()=>{
   const h=await harness(390,844),s=h.s,sequence=s.profile!.nextMatchSequence;
-  seek(h,'again').run();h.draw();h.v.escape();await idle(s);
+  seek(h,'choice-'+s.profile!.choice!.candidateIds[0]).run();h.draw();h.v.escape();await idle(s);
   assert.equal(s.page,'home');assert.equal(s.profile!.choice!.state,'pending');assert.equal(s.match,null);
-  seek(h,'home-result').run();seek(h,'result-rewards').run();seek(h,'claim').run();await idle(s);
+  seek(h,'primary').run();seek(h,'claim').run();await idle(s);
   assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.page,'home');assert.equal(s.match,null);
   assert.equal(s.profile!.nextMatchSequence,sequence);
 });
 test('an invitation shared before play offers a replay without inventing an opponent score',async()=>{
   const h=await harness(390,844),record=h.s.profile!.latestResult!;
   record.challengeCode=encodeCampaign({...parseCampaign(record.challengeCode)!,score:undefined});
-  assert.equal(seek(h,'again').label,'再战此图');
+  seek(h,'choice-'+h.s.profile!.choice!.candidateIds[0]).run();
+  assert.equal(seek(h,'again').label,'领赏再战此图');
   assert.ok(!h.d.texts.some(t=>t.text==='同图战绩对照'));
   seek(h,'result-details').run();
   assert.doesNotMatch(scan(h),/邀约：|同图战绩对照/);

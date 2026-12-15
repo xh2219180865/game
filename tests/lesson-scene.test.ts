@@ -27,20 +27,30 @@ async function harness(width:number,height:number,p=freshProfile(NOW,'lesson-sce
   const seek=(id:string)=>{v.wheel(-10000);draw();for(let step=0;step<160;step++){const r=v.regions.find(r=>r.id===id);if(r)return r;v.wheel(12);draw();}assert.fail(`unreachable ${id} at ${width}×${height}`);};
   const scan=()=>{const seen=new Set<string>();v.wheel(-10000);for(let i=0;i<160;i++){draw();for(const l of labels)if(l.y>=48+64&&l.y<=height-12)seen.add(l.text);v.wheel(12);}return [...seen].join('');};
   const snapshot=()=>({profile:JSON.stringify(s.profile),data:[...data],writes});
-  const openLessons=()=>{s.page='home';draw();tap(find('lessons'));draw();assert.equal(s.page,'lessons');};
+  const openLessons=()=>{s.page='home';draw();tap(find('home-atlas'));draw();if(!s.lessonsExpanded){tap(find('atlas-lessons'));draw();}assert.equal(s.page,'atlas');assert.equal(s.lessonsExpanded,true);};
   return {s,v,draw,find,tap,seek,scan,snapshot,openLessons};
 }
+
+test('a lesson diagram returns to the same row in the atlas and preserves the preparation route',async()=>{
+  const h=await harness(320,568,completedProfile());h.s.page='prepare';h.draw();
+  h.tap(h.find('prepare-atlas'));h.draw();h.tap(h.find('atlas-lessons'));h.draw();
+  const before=h.snapshot(),row=h.seek('demo-L04');
+  h.tap(row);h.draw();assert.equal(h.s.page,'atlas');h.find('about-chapter-2');
+  assert.ok(!h.v.regions.some(r=>r.id.startsWith('lesson-')));
+  h.v.escape();h.draw();assert.equal(h.find('demo-L04').y,row.y);
+  h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'prepare');assert.deepEqual(h.snapshot(),before);
+});
 
 for(const [width,height]of SIZES){
   test(`lesson scene ${width}×${height}: every lesson and reward note are reachable, locked taps and scrolling cannot start play`,async()=>{
     const h=await harness(width,height);assert.equal(h.v.viewportUsable,true);h.openLessons();const before=h.snapshot();
     for(const id of ['L01','L02','L03','L04']){
       const r=h.seek(`lesson-${id}`);assert.ok(r.w>=44&&r.h>=44);assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=48&&r.y+r.h<=height-12);
-      if(id!=='L01'){h.tap(r);await idle(h.s);h.draw();assert.equal(h.s.page,'lessons');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);}
+      if(id!=='L01'){h.tap(r);await idle(h.s);h.draw();assert.equal(h.s.page,'atlas');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);}
       const current=h.seek(`lesson-${id}`);h.v.down(2,current.x+current.w/2,current.y+current.h/2);h.v.move(2,current.x+current.w/2,current.y-60);h.v.up(2,current.x+current.w/2,current.y-60);h.draw();
-      assert.equal(h.s.page,'lessons');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);
+      assert.equal(h.s.page,'atlas');assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);
     }
-    assert.ok(h.scan().includes('战后封赏可选屯田、神速、扩军'),'the first lesson reward pool can be read through actual scrolling');
+    assert.ok(h.scan().includes('可在战报选择屯田、神速、扩军'),'the first lesson reward pool can be read through actual scrolling');
     h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'home');assert.deepEqual(h.snapshot(),before);
   });
 
@@ -69,13 +79,13 @@ for(const origin of ['formal','pending-choice'] as const)test(`lesson scene: sta
   h.openLessons();const before=h.snapshot(),notice=h.scan();assert.ok(notice.includes('这次练兵没有奖励')&&notice.includes('原对局和待领奖励会保留'),'the no-reward and original-record preservation notice remains readable');
   h.tap(h.seek('lesson-L02'));await idle(h.s);h.draw();assert.equal(h.s.page,'battle');assert.equal(h.s.temporary!.battle.mapId,'L02');assert.deepEqual(h.snapshot(),before);
   assert.equal(await h.s.action({kind:'dispatch',sourceId:'L02-P1',targetId:'L02-N1'}),true);h.s.tick(250);await idle(h.s);await h.s.pause();assert.deepEqual(h.snapshot(),before);
-  await h.s.forfeit();h.draw();assert.equal(h.s.temporary,null);assert.equal(h.s.page,'lessons');assert.deepEqual(h.snapshot(),before);
+  await h.s.forfeit();h.draw();assert.equal(h.s.temporary,null);assert.equal(h.s.page,'atlas');assert.deepEqual(h.snapshot(),before);
 });
 
 test('lesson scene: reduced-motion frames and scrolling leave progress untouched and register only visible lesson targets',async()=>{
   const p=completedProfile();p.settings.reducedMotion=true;const h=await harness(280,454,p);h.openLessons();const before=h.snapshot();
-  for(let i=0;i<20;i++){h.v.wheel(12);h.draw();for(const r of h.v.regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.y>=48&&r.y+r.h<=454-12);assert.ok(r.id==='back'||/^lesson-L0[1234]$/.test(r.id));}}
-  assert.deepEqual(h.snapshot(),before);assert.equal(h.s.page,'lessons');
+  for(let i=0;i<20;i++){h.v.wheel(12);h.draw();for(const r of h.v.regions){assert.ok(r.w>=44&&r.h>=44);assert.ok(r.y>=48&&r.y+r.h<=454-12);assert.ok(r.id==='back'||r.id.startsWith('atlas-')||/^(lesson|demo)-L0[1234]$/.test(r.id));}}
+  assert.deepEqual(h.snapshot(),before);assert.equal(h.s.page,'atlas');
 });
 
 for(const [width,height] of [[390,844],[280,454]] as const)test(`L04: actual fire and march gestures, pause and one-time reward at ${width}`,async()=>{

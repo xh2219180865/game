@@ -22,7 +22,7 @@ import type { Battle, BattleAction, BattleEvent, CardId, MapId, PassiveCardId, T
 import { RecoveryError, SaveStore } from './storage.ts';
 import type { Envelope, StoragePort } from './storage.ts';
 
-export type Page='loading'|'home'|'battle'|'pause'|'result'|'lessons'|'atlas'|'prepare'|'choice'|'library'|'ranks'|'settings'|'about'|'leaderboard'|'wardrobe'|'recovery';
+export type Page='loading'|'home'|'battle'|'pause'|'result'|'atlas'|'prepare'|'library'|'ranks'|'settings'|'recovery';
 export type PlayerAction=BattleAction extends infer A ? A extends BattleAction ? Omit<A,'faction'|'sequence'> : never : never;
 export type SessionPresentation={kind:'passive-start';matchId:string}|{kind:'passive-claim';choiceId:string;cardId:PassiveCardId;before:number;after:number};
 export interface SessionOptions {storage:StoragePort;now:()=>number;random:()=>number;notify:(message:string)=>void;events:(events:BattleEvent[])=>void;present?:(event:SessionPresentation)=>void;ads?:AdService;rewardsEnabled?:boolean;leaderboard?:LeaderboardProvider}
@@ -270,7 +270,7 @@ export class GameSession {
     const record=this.profile?.latestResult;
     if(this.page!=='result'||this.busy||this.rewardBusy||this.error||this.match||!record||(!record.daily&&!parseCampaign(record.challengeCode)))return false;
     if(this.profile!.choice?.state==='pending'){
-      this.replayAfterClaim=record.matchId;this.page='choice';
+      this.replayAfterClaim=record.matchId;
       this.options.notify(record.daily&&record.daily.date!==this.today?'领取战赏后查看今日地图':'领取战赏后将自动再战此图');return false;
     }
     const version=this.presentationVersion;
@@ -427,7 +427,7 @@ export class GameSession {
         if(version===this.practiceVersion&&!this.temporary){this.checkpoint=p.activeMatch.battle.gameMs;this.inputSequence=factionOf(p.activeMatch.battle,'P')!.lastActionSequence;}
       }
       if(changedProgress||changed==='changed'){const e=await this.store.save(p,this.options.now());this.profile=e.data;this.savedAt=e.writtenAt;}else this.profile=p;
-      if(changed==='changed')this.weekNotice=this.hasWeeklyActivity;
+      this.weekNotice=changed==='changed'&&this.hasWeeklyActivity;
       if(version===this.practiceVersion&&!this.temporary)this.page=p.latestResult&&!p.latestResult.resultAcknowledged?'result':p.activeMatch?'pause':'home';
       if(p.activeMatch?.battle.result)await this.finish([],p.activeMatch);
       if(version===this.practiceVersion&&!this.temporary)this.restorationVersion++;
@@ -474,17 +474,19 @@ export class GameSession {
     if(this.page!=='home'||this.challengeBlocked||this.rewardBusy||!this.profile?.tutorialFirstWins.includes('L01'))return false;
     this.selectDaily();this.page='prepare';return true;
   }
+  lessonsExpanded=false;
   openLessons():void{
     // Leaving via Help must end the same temporary session as the pause menu exit.
     if(this.temporary)this.temporary=null;
-    this.page=this.profile&&!this.error?'lessons':'recovery';
+    this.lessonsExpanded=true;this.returnPage='home';
+    this.page=this.profile&&!this.error?'atlas':'recovery';
   }
   primary():void {
     if(this.busy)return;
     if(this.error){this.page='recovery';return;}
     const p=this.profile;if(!p)return;
     if(p.latestResult&&!p.latestResult.resultAcknowledged){this.page='result';return;}
-    if(p.choice?.state==='pending'){this.page='choice';return;}
+    if(p.choice?.state==='pending'){this.page='result';return;}
     if(p.activeMatch){this.page='pause';return;}
     if(!p.tutorialFirstWins.includes('L01')){void this.start('L01');return;}
     void this.startFormal();
@@ -617,7 +619,7 @@ export class GameSession {
     const version=this.practiceVersion;
     if(await this.transaction(p=>{if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary)this.page=destination;
   }
-  async claim(id:CardId):Promise<void>{
+  async claim(id:CardId,next:'home'|'again'|'atlas'='home'):Promise<void>{
     const choiceId=this.profile?.choice?.choiceId;if(!choiceId)return;
     const banner=BANNERS.find(b=>b.id===id),wasOpen=banner&&this.profile?.cosmetics&&bannerOpen(this.profile.cosmetics,banner.id);
     const version=this.practiceVersion,presentationVersion=this.presentationVersion;let before:number|null=null;
@@ -625,18 +627,26 @@ export class GameSession {
       if(CARDS[id]?.kind==='passive')before=passiveLevel(p,id as PassiveCardId);
       if(!claimChoice(p,choiceId,id,this.options.now()))throw new ActionRejected('本次选择已处理或已到期');
     })&&version===this.practiceVersion&&!this.temporary){
-      this.options.notify(banner&&!wasOpen&&this.profile?.cosmetics&&bannerOpen(this.profile.cosmetics,banner.id)?`解锁${banner.name}，可在衣柜装备`:'战赏已领');this.page='home';
+      this.options.notify(banner&&!wasOpen&&this.profile?.cosmetics&&bannerOpen(this.profile.cosmetics,banner.id)?`解锁${banner.name}，可在主帅资料中装备`:'战赏已领');this.page='home';
       const p=this.profile,after=p&&before!==null?passiveLevel(p,id as PassiveCardId):null;
       const replay=this.replayAfterClaim;this.replayAfterClaim=null;
-      if(replay&&p?.choice?.matchId===replay&&presentationVersion===this.presentationVersion){
-        if(await this.restartChallenge(replay))return;
+      if(presentationVersion===this.presentationVersion&&p?.choice?.choiceId===choiceId){
+        if(next==='atlas'){this.returnPage='home';this.lessonsExpanded=false;this.page='atlas';return;}
+        const record=p.latestResult;
+        if(next==='again'||replay===p.choice.matchId){
+          if(record?.matchId!==p.choice.matchId)return;
+          if(record.daily||record.challengeCode)await this.restartChallenge(record.matchId);
+          else if(record.openedStage)this.page='prepare';
+          else await this.startFormal();
+          return;
+        }
       }
       if(presentationVersion===this.presentationVersion&&before!==null&&after===before+1&&p?.choice?.choiceId===choiceId&&p.choice.state==='claimed'&&p.choice.weekId===p.weekId)this.options.present?.({kind:'passive-claim',choiceId,cardId:id as PassiveCardId,before,after});
     }
   }
   async abandonChoice():Promise<void>{this.replayAfterClaim=null;const version=this.practiceVersion;if(await this.transaction(p=>{if(p.choice?.state==='pending')p.choice.state='abandoned';if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary)this.page='home';}
   async forfeit():Promise<void>{
-    if(this.temporary){this.temporary=null;this.page=this.profile?'lessons':'recovery';return;}
+    if(this.temporary){this.openLessons();return;}
     const id=this.match?.battle.id,version=this.practiceVersion;if(!id)return;
     let showResult=false;
     if(await this.transaction(p=>{

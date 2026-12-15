@@ -33,14 +33,14 @@ async function harness(width:number,height:number,origin:'home'|'pause'='home',r
   const seek=(id:string)=>{v.wheel(-10000);draw();for(let i=0;i<150;i++){const r=v.regions.find(r=>r.id===id);if(r)return r;v.wheel(12);draw();}assert.fail(`unreachable ${id}`);};
   const scan=()=>{const visible=new Set<string>();v.wheel(-10000);for(let i=0;i<150;i++){draw();const tabsBottom=Math.max(find('about-guide').y+find('about-guide').h,find('about-rules').y+find('about-rules').h);for(const l of labels)if(l.y>=tabsBottom&&l.y<=height-12)visible.add(l.text);v.wheel(12);}return [...visible].join('');};
   const snapshot=()=>({profile:JSON.stringify(s.profile),data:[...data],writes});
-  draw();tap(find(origin==='home'?'settings':'pause-settings'));await idle(s);draw();tap(seek('about'));draw();assert.equal(s.page,'about');
+  draw();tap(find(origin==='home'?'settings':'pause-settings'));await idle(s);draw();tap(seek('about'));draw();assert.equal(s.page,'settings');find('about-guide');
   return {s,v,ctx,draw,find,tap,seek,scan,snapshot,labels,calls};
 }
 
 test('manual chapter change fades only the new illustration and instructions for 120 ms with stable controls',async()=>{
   for(const reduced of [false,true]){
     const h=await harness(375,812,'pause',reduced);h.draw(50000);const before=h.snapshot(),alpha:number[]=[],titles:number[]=[];
-    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='玩法说明')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
+    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='帮助与规则')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
     const rects=()=>h.v.regions.map(({run,...r})=>r);
     h.tap(h.find('about-chapter-2'));h.draw(50000);const controls=rects();h.draw(50060);h.draw(50120);
     assert.deepEqual(alpha,reduced?[1,1,1]:[.55,.775,1]);assert.deepEqual(titles,[1,1,1]);assert.deepEqual(rects(),controls);assert.deepEqual(h.snapshot(),before);
@@ -74,12 +74,12 @@ for(const [width,height]of SIZES){
     let text='';for(const chapter of [0,1,2]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','驰援','急行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
     assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-chapter-0','about-chapter-1','about-chapter-2','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
     assert.deepEqual(['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);return {id,x,y,w,h:rh};}),fixed);
-    h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'about');assert.deepEqual(h.snapshot(),before);
+    h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);
   });
   test(`quick guide ${width}×${height}: all three core questions remain accessible and switching resets their expansion and scroll`,async()=>{
     const h=await harness(width,height),before=h.snapshot();h.v.wheel(10000);h.draw();h.tap(h.find('about-rules'));h.draw();
     const scroll=h.v as unknown as {scroll:number};assert.equal(scroll.scroll,0);h.find('about-section-0');
-    for(let i=0;i<3;i++){const r=h.seek(`about-section-${i}`);assert.ok(r.w>=44&&r.h>=44);h.tap(r);h.draw();assert.equal(h.s.page,'about');}
+    for(let i=0;i<3;i++){const r=h.seek(`about-section-${i}`);assert.ok(r.w>=44&&r.h>=44);h.tap(r);h.draw();assert.equal(h.s.page,'settings');}
     h.v.wheel(10000);h.draw();h.tap(h.find('about-guide'));h.draw();assert.equal(scroll.scroll,0);assert.ok(!h.v.regions.some(r=>r.id.startsWith('about-section-')));
     h.tap(h.find('about-rules'));h.draw();assert.equal(scroll.scroll,0);assert.match(h.find('about-section-0').label,/\+$/);
     for(let i=0;i<3;i++)assert.match(h.seek(`about-section-${i}`).label,/\+$/,'returning to details clears the old expanded section');
@@ -117,6 +117,6 @@ test('manual: chapter selection and explicit replay stay read-only and invalidat
 test('late font readiness cancels held input and stale callbacks without changing the paused match',async()=>{
   const h=await harness(375,812,'pause'),before=h.snapshot(),back=h.find('back'),x=back.x+back.w/2,y=back.y+back.h/2;
   h.v.down(12,x,y);installDisplayFont('late-local-font-test');h.draw();h.v.up(12,x,y);back.run();h.draw();
-  assert.equal(h.s.page,'about');assert.deepEqual(h.snapshot(),before);assert.equal(h.s.match!.battle.gameMs,250);
+  assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);assert.equal(h.s.match!.battle.gameMs,250);
   h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'settings');
 });

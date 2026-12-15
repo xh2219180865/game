@@ -337,7 +337,7 @@ test('L01 gives three real choices. First title and second trail can be equipped
   for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));
   assert.equal(s.profile!.cosmetics!.skin,'ember');assert.equal(s.profile!.choice!.state,'pending');
   await s.load();assert.equal(s.profile!.cosmetics!.skin,'ember');view.draw(2100);
-  view.regions.find(r=>r.id==='result-rewards')!.run();assert.equal(s.page,'choice');
+  view.regions.find(r=>r.id==='result-rewards')!.run();assert.equal(s.page,'result');
   assert.equal(d.depth(),0);
 });
 for(const id of PASSIVE_IDS)test('banner unlock persists across weeks after exactly three claims: '+id,async()=>{

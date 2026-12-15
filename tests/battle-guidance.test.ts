@@ -68,7 +68,8 @@ test('second lesson compares tower defence and upgrade cost before spending troo
 });
 
 test('third lesson directs a real infantry reinforcement followed by faster cavalry',async()=>{
-  const {s,draw,follow,tick}=await harness();assert.ok(await s.start('L03'));assert.match(draw(),/骑兵营/);
+  const {s,d,draw,follow,tick}=await harness();assert.ok(await s.start('L03'));assert.match(draw(),/骑兵营/);
+  assert.deepEqual(d.texts.filter(t=>/^(?:步|弓|骑|卫|铁卫)(?:兵?营)?$/.test(t.text)),[]);
   assert.equal(await follow(),'relay');await tick(5000);
   assert.equal(await follow(),'reinforce');const speed=s.match!.battle.armies.find(a=>a.faction==='P')!.speed;
   await tick(5000);assert.equal(await follow(),'cavalry');
@@ -97,10 +98,10 @@ for(const duration of [180000,240000] as const)test(`${duration}ms countdown rou
   assert.ok(text.includes('本局暂无被动加成'));assert.ok(!text.includes(' 0 层'));
 });
 
-for(const [width,height] of [[280,466],[320,568],[390,844]] as const)test(`${width}px: opening landmarks and card error never block orders or survive a page change`,async()=>{
+for(const [width,height] of [[280,466],[320,568],[390,844]] as const)test(`${width}px: opening guidance and card errors never block orders or survive a page change`,async()=>{
   const {s,v,draw,tap,tapCity,find}=await harness();v.viewport={width,height,top:44,bottom:28};
   s.page='prepare';v.notify('同图挑战已载入');assert.ok(await s.startFormal());
-  const opened=draw();assert.match(opened,/点「征兵」再点红城/);assert.match(opened,/步·粮(?!仓)/);assert.doesNotMatch(opened,/挑战已载入/);
+  const opened=draw();assert.match(opened,/点「征兵」再点红城/);assert.doesNotMatch(opened,/(?:步|弓|骑|卫)\s*·\s*[粮塔石木火鼓]/);assert.doesNotMatch(opened,/挑战已载入/);
   const neutral=s.match!.battle.camps.find(c=>!c.owner)!;
   tap('card-supply');assert.equal(v.card,'supply');tapCity(neutral);
   assert.match(draw(),/请选择己方营地，不消耗/);const notice=find('battle-notice');

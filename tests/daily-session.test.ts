@@ -86,7 +86,7 @@ test('a tie, first win, reload, stronger win and weaker attempt keep only one fi
   assert.ok(await s.startFormal());await dispatch(s);
   const tied=await finish(s,20);
   assert.equal(tied.daily!.merit,0);assert.equal(s.profile!.dailyChallenge!.best.won,false);
-  assert.equal(await s.replayChallenge(),false);assert.equal(s.page,'choice');
+  assert.equal(await s.replayChallenge(),false);assert.equal(s.page,'result');
   await s.claim(s.profile!.choice!.candidateIds[0]!);
   assert.equal(s.page,'battle');assert.equal(s.match!.battle.dailyAffix,'swift');
   await dispatch(s);const first=await finish(s,30);
@@ -100,7 +100,7 @@ test('a tie, first win, reload, stronger win and weaker attempt keep only one fi
   assert.equal(p.rankPoints,first.rankPointsAfter);
   for(const troops of [40,10,29]){
     await restored.replayChallenge();
-    if(restored.page==='choice')await restored.claim(restored.profile!.choice!.candidateIds[0]!);
+    if(restored.page==='result')await restored.claim(restored.profile!.choice!.candidateIds[0]!);
     assert.equal(restored.page,'battle');assert.equal(restored.match!.battle.dailyAffix,'swift');
     await dispatch(restored);const result=await finish(restored,troops);
     assert.equal(result.daily!.merit,0);
@@ -225,6 +225,8 @@ test('preparation, live AI simulation, pause details, recovery and the report re
     assert.equal(factionOf(resumed.match!.battle,'P')!.lastActionSequence,1);
     await resumed.resume();await finish(resumed,30);panel.draw();
     assert.match(panel.text(),/含每日一图首胜军功 \+20/);assert.match(panel.text(),/今日最佳/);
-    assert.equal(panel.find('again').label,'再战此图');
+    panel.find('result-rewards').run();panel.draw();
+    panel.find('choice-'+resumed.profile!.choice!.candidateIds[0]).run();panel.draw();
+    assert.equal(panel.find('again').label,'领赏再战此图');
   }
 });

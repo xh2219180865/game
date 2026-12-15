@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
-import { freshProfile, rankName } from '../src/core/progress.ts';
+import { freshProfile } from '../src/core/progress.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 
-for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`rank ledger ${width}: exact data, separated rows, bounded long values and reachable expanded rules`,()=>{
+for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`commander profile ${width}: exact data, separated rows, bounded long values and reachable equipment`,()=>{
   for(const mode of ['new','weekly','boundary'] as const){
     const d=canvasRecorder(),now=Date.now();let writes=0;
     const s=new GameSession({storage:{async read(){return null;},async write(){writes++;},async remove(){writes++;}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
@@ -27,16 +27,12 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`rank 
       return d.texts.map(t=>t.text).join('');
     };
     const text=render();assert.ok(text.includes(String(s.profile.rankPoints)));assert.ok(text.includes(String(s.profile.highestRankPoints)));
-    assert.ok(text.includes(rankName(s.profile.highestRankPoints).replaceAll(' ',''))||text.includes(rankName(s.profile.highestRankPoints)));
-    if(mode==='new')assert.ok(!text.includes('周战绩纪念'));
-    else for(const label of ['周战绩纪念','2026-11-23','上周胜场','已归档','冠军累计','最佳单周'])assert.ok(text.includes(label));
-    // Scroll to the actual action; expansion and collapse are presentation-only.
-    v.wheel(10000);render();const open=v.regions.find(r=>r.id==='rank-rules')!;assert.ok(open);open.run();render();
-    const seen=new Set<string>();for(let step=0;step<14;step++){render();for(const t of d.texts)if(t.visible&&t.y>126&&t.y<height!-34)seen.add(t.text);v.wheel(90);}
-    assert.ok([...seen].join('').includes('大将军'));assert.ok([...seen].join('').includes('第四或放弃不扣军功。'));
-    v.wheel(-10000);render();
-    for(let i=0;i<25&&!v.regions.some(r=>r.id==='rank-rules');i++){v.wheel(50);render();}
-    const close=v.regions.find(r=>r.id==='rank-rules')!;assert.ok(close);close.run();
+    assert.match(text,/历史最高.*累计独胜.*本周独胜/);
+    assert.doesNotMatch(text,/周战绩纪念|2026-11-23|军衔路线/);
+    const seen=new Set<string>();
+    for(let i=0;i<50;i++){render();for(const r of v.regions)seen.add(r.id);v.wheel(28);}
+    for(const id of ['banner-plain','skin-iron','back'])assert.ok(seen.has(id));
+    assert.ok(!seen.has('rank-rules'));
     assert.ok(!render().includes('军衔为游戏化设计'));assert.equal(writes,0);assert.equal(JSON.stringify(s.profile),before);
   }
 });

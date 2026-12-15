@@ -322,8 +322,8 @@ test('a foreground challenge during the initial save pauses the new battle befor
   assert.equal(h.v.modal?.label,'保留挑战');assert.equal(h.s.deferredChallenge,invitationCode());
 });
 test('the mansion offers local standings without open data, and sync needs an explicit confirmation on WeChat',async()=>{
-  const local=await harness();await local.tap('mansion');await local.tap('mansion-leaderboard');local.frame();
-  assert.ok(local.texts.some(t=>t.includes('好友榜暂未开放')));
+  const local=await harness();await local.tap('mansion');local.frame();
+  assert.ok(local.texts.some(t=>t.includes('本周独胜')));
   assert.ok(!local.v.regions.some(r=>r.id==='leaderboard-sync'));
   local.v.escape();assert.equal(local.s.page,'home');
   const writes:string[]=[],messages:unknown[]=[];
@@ -331,9 +331,9 @@ test('the mansion offers local standings without open data, and sync needs an ex
     getOpenDataContext:()=>({postMessage:message=>messages.push(message)}),
     setUserCloudStorage(o){writes.push(o.KVDataList[0]!.value);if(writes.length===1)o.fail();else o.success();},
   });
-  await h.tap('mansion');await h.tap('mansion-leaderboard');h.texts.length=0;h.frame();
-  const intro=h.texts.join('');assert.match(intro,/本周战绩/);assert.match(intro,/好友排名暂未开放/);
-  assert.match(intro,/不能恢复存档/);assert.match(intro,/覆盖/);assert.doesNotMatch(intro,/同分并列/);
+  await h.tap('mansion');h.texts.length=0;h.frame();
+  const intro=h.texts.join('');assert.match(intro,/主帅资料.*本周独胜/);
+  assert.match(intro,/只上传本周独胜数和当前军功/);assert.doesNotMatch(intro,/同分并列/);
   await h.tap('leaderboard-sync');
   assert.equal(h.v.modal?.title,'开启微信同步？');assert.match(h.v.modal!.body,/好友排名暂未开放/);
   assert.match(h.v.modal!.body,/不能恢复存档/);assert.match(h.v.modal!.body,/覆盖其他设备/);
@@ -342,7 +342,7 @@ test('the mansion offers local standings without open data, and sync needs an ex
   assert.equal(h.s.profile!.leaderboard.syncStatus,'error');assert.equal(messages.length,0);
   h.listeners.hide!();h.listeners.show!();await idle(h.s);h.frame();
   assert.equal(h.s.profile!.leaderboard.syncStatus,'synced');assert.equal(writes.length,2);
-  assert.equal(messages.length,1);assert.ok(h.texts.some(t=>t.includes('好友排名暂未开放')));
+  assert.equal(messages.length,1);assert.ok(h.texts.some(t=>t.includes('成绩已同步到微信')));
   await h.tap('leaderboard-sync');assert.equal(h.s.profile!.leaderboard.optedIn,false);
   h.listeners.show!();await idle(h.s);assert.equal(writes.length,2);
 });

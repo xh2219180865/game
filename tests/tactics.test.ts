@@ -114,6 +114,6 @@ test('tactics: a committed new-mode victory grants a passive choice and survives
   assert.equal(await s.action({kind:'dispatch',sourceId:'A01-N3',targetId:'A01-E1'}),true,s.error);
   for(let i=0;i<100&&s.page==='battle';i++){s.tick(250);while(s.busy)await new Promise(r=>setImmediate(r));}
   assert.equal(s.page,'result');assert.equal(s.profile!.latestResult!.qualified,true);assert.deepEqual(new Set(s.profile!.choice!.candidateIds),new Set(['farming','logistics','fortification']));
-  await s.acknowledge('choice');await s.claim('farming');assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.passiveLevels.farming,1);validateProfile(s.profile);
+  await s.acknowledge('result');await s.claim('farming');assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.passiveLevels.farming,1);validateProfile(s.profile);
   const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels.farming,1);assert.deepEqual(restored.profile!.unlockedActiveManeuvers,s.profile!.unlockedActiveManeuvers);
 });

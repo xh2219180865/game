@@ -30,9 +30,9 @@ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,20,16],[375,812,
   const h=await harness(width,height,top,bottom);h.s.profile!.tutorialFirstWins=['L01'];h.s.page='prepare';h.draw();
   const before=JSON.stringify(h.s.profile),bytes=[...h.data],start={...h.find('start-arena')};
   assert.equal(start.label,'快速开始');assert.equal(h.s.matchDuration,180000);assert.ok(start.h>=56&&start.y+start.h<=height!-bottom!);
-  assert.ok(!h.v.regions.some(r=>['map-mode','prepare-duration','campaign-copy','prepare-card-supply'].includes(r.id)));
-  h.seek('prepare-options');h.tap('prepare-options');h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,240000);
-  h.seek('campaign-copy');assert.ok(h.find('campaign-import'));h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
+  assert.ok(!h.v.regions.some(r=>['map-mode','campaign-copy','prepare-card-supply'].includes(r.id)));
+  h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,240000);
+  h.tap('prepare-options');h.seek('campaign-copy');assert.ok(h.find('campaign-import'));h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
   assert.ok(!h.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));
   const end=h.find('start-arena');assert.deepEqual([end.x,end.y,end.w,end.h],[start.x,start.y,start.w,start.h]);
   assert.deepEqual([...h.data],bytes);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.s.match,null);
@@ -40,7 +40,7 @@ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,20,16],[375,812,
 }
 test('failed first-session save stays recoverable; pending rewards are not bypassed',async()=>{
  const h=await harness();h.draw();h.fail();h.tap('primary');await idle(h.s);assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);
- const j=await harness();j.s.profile!.choice={choiceId:'c',matchId:'m',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:j.s.profile!.weekId,state:'pending',selected:null};j.draw();j.tap('primary');await idle(j.s);assert.equal(j.s.page,'choice');assert.equal(j.s.match,null);
+ const j=await harness();j.s.profile!.choice={choiceId:'c',matchId:'m',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:j.s.profile!.weekId,state:'pending',selected:null};j.draw();j.tap('primary');await idle(j.s);assert.equal(j.s.page,'result');assert.equal(j.s.match,null);
 });
 test('long modal scrolls while confirmation remains safe and cannot tap through',async()=>{
  const h=await harness(280,508,44,28);h.draw();let calls=0;h.v.modal={title:'军情说明',body:'同图挑战，城池与兵力以本局为准。'.repeat(20),label:'接受挑战',run:()=>{calls++;}};h.draw();
@@ -68,7 +68,9 @@ test('a tie-break win surfaces the banner before pending rewards even on a repor
  const h=await harness(),p=h.s.profile!;p.latestResult={matchId:'glory',highlight:{id:'tiebreak'},mapId:'A01',modeId:'arena-four',settledAt:1796263200000,settlementWeek:p.weekId,settlementKind:'natural',qualified:true,result:result(),rankDeltaRequested:30,rankDeltaApplied:30,rankPointsBefore:0,rankPointsAfter:30,highestRankPointsAfter:30,winsBefore:0,winsAfter:1,formalCompletedBefore:0,formalCompletedAfter:1,fixedChoices:['farming'],resultAcknowledged:false};
  p.choice={choiceId:'prize',matchId:'glory',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'pending',selected:null};
  h.s.page='result';const before=JSON.stringify(p);h.draw();assert.ok(h.d.texts.some(t=>t.text==='同城争锋 · 兵力险胜'));
- h.tap('result-rewards');assert.equal(h.s.page,'choice');assert.equal(JSON.stringify(p),before);
+ h.tap('result-rewards');assert.equal(h.s.page,'result');assert.ok(!h.v.regions.some(r=>r.id==='claim'));
+ h.tap('choice-farming');assert.equal(h.find('claim').label,'领屯田回首页');assert.equal(h.find('result-atlas').label,'领赏换图');
+ assert.equal(JSON.stringify(p),before);
 });
 test('session observes the late reversal during real ticks and forgets transient evidence on reload',async()=>{
  const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.profile!.firstDragCompleted=true;h.s.profile!.unlockedCardIds=['farming','logistics','fortification'];assert.equal(await h.s.startFormal(),true);let b=h.s.match!.battle;

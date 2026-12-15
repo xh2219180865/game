@@ -148,7 +148,7 @@ async function session(ads?:AdService){
   const storage={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){if(fail)throw Error('full');data.set(k,v);},async remove(){throw Error('unexpected deletion');}};
   await new SaveStore(storage).save(rewarded(330),NOW);
   const make=()=>new GameSession({storage,now:()=>time,random:()=>.999,notify:()=>{},events:()=>{},ads,rewardsEnabled:!!ads});
-  const s=make();await s.load();assert.equal(s.error,'');s.page='choice';
+  const s=make();await s.load();assert.equal(s.error,'');s.page='result';
   return {s,make,fail:()=>{fail=true;},monday:()=>{time=MONDAY;}};
 }
 test('free reroll commits one new set, persists after reload, and a new card reaches the next battle',async()=>{
@@ -195,7 +195,9 @@ test('390×844 mock confirmation refreshes only the candidates, then disables th
   for(let i=0;i<100&&(s.busy||s.rewardBusy);i++)await new Promise(r=>setImmediate(r));
   v.draw(5);assert.equal(s.profile!.choice!.refreshed,true);
   assert.deepEqual(weeklyPassives(s.profile!),before);assert.equal(s.profile!.rankPoints,merit);
-  assert.ok(!v.regions.some(r=>r.id==='refresh-choice'));assert.ok(v.regions.some(r=>r.id==='claim'));
+  assert.ok(!v.regions.some(r=>r.id==='refresh-choice'||r.id==='claim'));
+  press('choice-'+s.profile!.choice!.candidateIds[0]);v.draw(6);
+  assert.ok(v.regions.some(r=>r.id==='claim'));
   assert.equal(await s.watchReward('choice-reroll'),false);assert.equal(d.depth(),0);
 });
 test('390×844 pause scrolls to the sixth passive and keeps the resume button fixed',async()=>{

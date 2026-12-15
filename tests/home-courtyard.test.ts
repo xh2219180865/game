@@ -10,7 +10,7 @@ import {ART_SOURCES,drawArt,loadArt,type ArtImage} from '../src/render/assets.ts
 
 const NOW=Date.parse('2026-09-19T12:00:00+08:00');
 const SIZES=[[280,508],[320,568],[375,812],[430,932]] as const;
-const ENTRIES=['settings','primary','home-prepare','lessons','library','mansion'] as const;
+const ENTRIES=['settings','primary','home-prepare','home-atlas','library','mansion','home-daily'] as const;
 type Rect={x:number;y:number;w:number;h:number};
 type Mark={text:string;visible:boolean};
 
@@ -55,12 +55,12 @@ test('home follows preparation settings without rolling a random map or changing
   const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
   assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   s.profile!.tutorialFirstWins=['L01'];h.draw();
-  assert.ok(visible('新兵演武 1/4'));assert.ok(visible('战前布阵 · 逐鹿中原'));
+  assert.ok(visible('主线 1/3'));assert.ok(visible('战前布阵 · 逐鹿中原'));
   assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(visible('调整 ›'));
   ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
   const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
   assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
-  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','新兵演武 3/4','兵法图鉴','8 策 · 6 兵法','军衔 · 战旗外观'])assert.ok(visible(text),text);
+  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','征战舆图','兵法图鉴','8 策 · 6 兵法','每日一图'])assert.ok(visible(text),text);
   const card=h.find('home-prepare'),button=h.find('primary');
   assert.equal(card.w,button.w);assert.equal(card.x,button.x);assert.match(card.label,/群雄连营.*普通电脑.*调整/);
   const x=card.x+card.w-18,y=card.y+card.h/2;
@@ -83,7 +83,7 @@ test('returning home from an imported campaign keeps the challenge until the con
   assert.equal(h.find('primary').label,'继续对战');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
 });
 
-for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: six usable entries never overlap and the three lower entries share a row`,async()=>{
+for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: seven usable entries never overlap and the three lower entries share a row`,async()=>{
   const h=await harness(width,height,top);ready(h.session);h.draw();const before=h.snapshot(),regions=ENTRIES.map(h.find);
   assert.ok(h.d.marks.some(mark=>mark.text===GAME_TITLE&&mark.visible));
   assert.ok(!h.d.marks.some(mark=>mark.text==='四方夺城'));
@@ -92,7 +92,7 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
     assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=top&&r.y+r.h<=height-28,`${r.id} safe bounds`);
     for(const other of regions.slice(i+1))assert.ok(!overlap(r,other),`${r.id} overlaps ${other.id}`);
   }
-  const lessons=h.find('lessons'),library=h.find('library'),board=h.find('mansion');
+  const lessons=h.find('home-atlas'),library=h.find('library'),board=h.find('home-daily');
   assert.equal(lessons.y,library.y);assert.equal(library.y,board.y);assert.ok(lessons.x<library.x&&library.x<board.x);
   assert.ok(h.find('primary').y+h.find('primary').h<lessons.y,'the main action is above the bottom entries');
   assert.ok(h.find('home-prepare').y+h.find('home-prepare').h<h.find('primary').y,'optional map entry has its own row above departure');
@@ -105,24 +105,22 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
   p.passiveLevels.fortification=afterLevel;
   p.choice={choiceId:'courtyard-reward',matchId:'memory-reward-display',kind:'passive',grantQuantity:1,candidateIds:['fortification'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'claimed',selected:'fortification'};
   h.view.present({kind:'passive-claim',choiceId:'courtyard-reward',cardId:'fortification',before:beforeLevel,after:afterLevel});h.session.weekNotice=true;h.draw();
-  const before=h.snapshot(),texts=new Set<string>(),fixed=ENTRIES.map(h.find);let reachedDismiss=false;
+  const before=h.snapshot(),texts=new Set<string>(),fixed=ENTRIES.map(h.find);
   for(let frame=0;frame<100;frame++){
     for(const mark of h.d.marks)if(mark.visible)texts.add(mark.text);
-    const dismiss=h.view.regions.find(r=>r.id==='dismiss-week');
-    if(dismiss){reachedDismiss=true;assert.ok(dismiss.w>=44&&dismiss.h>=44);for(const r of fixed)assert.ok(!overlap(dismiss,r),`weekly dismissal overlaps ${r.id}`);}
+    assert.ok(!h.view.regions.some(r=>r.id==='dismiss-week'),'no duplicate weekly receipt');
     for(const r of fixed){const now=h.find(r.id);assert.deepEqual([now.x,now.y],[r.x,r.y]);}
     h.view.wheel(12);h.draw();
   }
   const visible=[...texts].join('');
-  for(const text of ['新周开启','上周兵法和奖励已到期','军功与历史最高保留',String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
+  for(const text of [String(afterLevel),'当前容量加成 +','一级容量'])assert.ok(visible.includes(text),`missing visible text: ${text}`);
   if(!maximum)assert.ok(visible.includes('当前一级容量 61'));
-  assert.ok(reachedDismiss);assert.deepEqual(h.snapshot(),before);
-  h.tap('dismiss-week');h.draw();assert.equal(h.session.weekNotice,false);assert.deepEqual(h.snapshot(),before);
+  assert.deepEqual(h.snapshot(),before);
 });
 
 for(const [width,height]of SIZES)test(`courtyard routing ${width}: each secondary entry returns home without saving, and old departure callbacks expire`,async()=>{
   const h=await harness(width,height,60);ready(h.session);h.draw();
-  for(const [id,page]of [['settings','settings'],['home-prepare','prepare'],['lessons','lessons'],['library','library'],['mansion','ranks']] as const){
+  for(const [id,page]of [['settings','settings'],['home-prepare','prepare'],['home-atlas','atlas'],['library','library'],['mansion','ranks']] as const){
     const before=h.snapshot(),oldPrimary=h.find('primary');
     h.tap(id);h.draw();assert.equal(h.session.page,page);assert.equal(h.session.returnPage,'home');
     oldPrimary.run();await idle(h.session);h.draw();assert.equal(h.session.page,page);assert.deepEqual(h.snapshot(),before);
@@ -145,14 +143,14 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   await idle(h.session);assert.equal(h.session.page,'result');
   assert.ok(h.session.profile!.latestResult);h.session.page='home';h.draw();
   assert.equal(h.find('primary').label,'查看战报');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
-  assert.equal(h.find('home-result').label,'查看战报');const resultState=h.snapshot();
-  h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
+  assert.ok(!h.view.regions.some(r=>r.id==='home-result'));const resultState=h.snapshot();
+  h.tap('primary');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),resultState);
   // A pending reward is a separate saved UI state; this does not manufacture a reward claim.
   const p=h.session.profile!;p.latestResult!.resultAcknowledged=true;
-  p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'passive',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
-  h.session.page='home';h.draw();assert.equal(h.find('home-result').label,'待领战赏');const rewardState=h.snapshot();
+  p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
+  h.session.page='home';h.draw();assert.ok(!h.view.regions.some(r=>r.id==='home-result'));const rewardState=h.snapshot();
   assert.equal(h.find('primary').label,'领取战赏');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
-  h.tap('home-result');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);
+  h.tap('primary');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);
   h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复存档');const failureState=h.snapshot();
   assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   h.tap('primary');h.draw();assert.equal(h.session.page,'recovery');assert.deepEqual(h.snapshot(),failureState);
@@ -166,12 +164,14 @@ test('weekly honors and a report share a fixed row with separate full-size tap t
   const before=h.snapshot();
   for(const [width,height,top,bottom] of [[280,508,60,28],[390,844,93,34]] as const){
     h.view.viewport={width,height,top,bottom};h.draw();
-    const honors=h.find('week-honors'),report=h.find('home-result'),settings=h.find('settings');
+    h.find('home-prepare');h.tap('mansion');h.draw();
+    for(let i=0;i<40&&!h.view.regions.some(r=>r.id==='week-honors');i++){h.view.wheel(20);h.draw();}
+    const honors=h.find('week-honors'),report=h.find('home-result');
     assert.equal(honors.y,report.y);assert.ok(report.x+report.w<honors.x);
-    assert.ok(honors.y>=settings.y+settings.h&&honors.y+honors.h<=top+100);
+    assert.ok(honors.y>=top+44&&honors.y+honors.h<=height-bottom);
     for(const r of [honors,report])assert.ok(r.w>=44&&r.h>=44&&r.x+r.w<=width-16);
-    h.find('home-prepare');h.tap('week-honors');h.draw();assert.equal(h.view.modal?.title,'周结算封赏');
-    h.tap('modal-cancel');h.draw();assert.deepEqual(h.snapshot(),before);
+    h.tap('week-honors');h.draw();assert.equal(h.view.modal?.title,'周结算封赏');
+    h.tap('modal-cancel');h.draw();h.tap('back');h.draw();assert.deepEqual(h.snapshot(),before);
   }
 });
 

@@ -58,7 +58,7 @@ test('the complete route fits the safe area, handles locked previews and returns
   for(const tag of ['中心重城 · 环路抢点','河道桥头 · 扼守要道','多路交错 · 骑兵转线'])assert.ok(d.texts.some(t=>t.visible&&t.text===tag));
   assert.equal(d.texts.filter(t=>t.text==='未解锁').length,5);
   tap('atlas-poisson');assert.match(v.modal!.body,/通关新兵演武第 1 课\n逐鹿中原派兵进前二\n渡江争锋派兵独胜/);
-  tap('modal-confirm');assert.equal(s.page,'lessons');v.escape();draw();assert.equal(s.page,'atlas');
+  tap('modal-confirm');assert.equal(s.page,'atlas');assert.ok(s.lessonsExpanded);v.escape();draw();assert.equal(s.page,'atlas');assert.ok(!s.lessonsExpanded);
   tap('atlas-random');tap('atlas-daily');assert.equal(s.page,'atlas');assert.equal(s.mapMode,'preset');
   ready(s.profile!);draw();assert.ok(d.texts.some(t=>t.visible&&t.text==='4 种风向 ›'));tap('atlas-poisson');assert.match(v.modal!.body,/逐鹿中原派兵进前二\n渡江争锋派兵独胜/);
   assert.equal(v.modal!.label,'去逐鹿中原');tap('modal-confirm');assert.equal(s.page,'prepare');
@@ -84,7 +84,7 @@ test('top two open the river, only a solo win opens the camps, rewards keep prio
   assert.ok(await s.startFormal());await finish(s,'win');assert.equal(s.profile!.latestResult!.openedStage,'poisson');
   const restored=make();await restored.load();assert.equal(restored.page,'result');
   assert.equal(restored.selectedTemplate,'poisson');await restored.acknowledge();
-  restored.primary();assert.equal(restored.page,'choice');assert.equal(restored.match,null);
+  restored.primary();assert.equal(restored.page,'result');assert.equal(restored.match,null);
   await restored.claim(restored.profile!.choice!.candidateIds[0]!);assert.equal(restored.page,'home');
   assert.ok(await restored.startFormal());assert.equal(restored.match!.battle.mapId,'A03');
   await finish(restored,'win');await restored.abandonChoice();
@@ -155,5 +155,5 @@ test('a pre-route fixed game resumes on its original map and its verified result
   assert.equal(migrated.profile!.conquest!.best.pass?.won,true);
   assert.equal(migrated.profile!.conquest!.best.radial,undefined);
   assert.deepEqual(migrated.profile!.choice,report.choice);assert.deepEqual(migrated.profile!.latestResult,report.latestResult);
-  await migrated.acknowledge();migrated.primary();assert.equal(migrated.page,'choice');
+  await migrated.acknowledge();migrated.primary();assert.equal(migrated.page,'result');
 });

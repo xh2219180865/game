@@ -35,9 +35,8 @@ import {StrategyCarousel} from './strategy-carousel.ts';
 import { bronzeMeritCoin } from './result-ornaments.ts';
 import { segmentDistance, MAP_THEMES, mapTheme, OUTPOST_GARRISON, spacedSites, SITE_BOUNDS, SITE_GAP, TOPOLOGY_NAMES } from '../core/topology.ts';
 import { badgeRadius } from './plaque-material.ts';
-import { CAMP_LABELS } from './scheme-a-buildings.ts';
 import { CAMP_ART_BOX, CITY_FITTINGS } from './camp-architecture.ts';
-import { drawDeskScene, drawHomeLight, drawReportScene, resultMood, meritRuler, yardAtmosphere } from './page-scenes.ts';
+import { drawDeskScene, drawHomeLight, drawReportScene, resultMood, meritRuler } from './page-scenes.ts';
 import { displayFont, getFontRevision } from './typography.ts';
 import { drawManualDiagram, MANUAL_STEPS, type ManualChapter } from './field-manual.ts';
 import { GameSession } from '../app/session.ts';
@@ -47,9 +46,9 @@ import { CAMP_CONFIG, FORTIFICATION_MAX_LAYERS, belowRewardCap, campCapacity, pr
 import { asNumber } from '../core/fraction.ts';
 import { armyPosition, distance } from '../core/geometry.ts';
 import { battleMap, MAPS, neighbors } from '../core/maps.ts';
-import { CARDS, beijingDateAt, lessonOpen, lessonWon, TUTORIAL_LESSONS as LESSON_IDS, DRILL_MERIT, nextWeekAt, ALL_PASSIVE_IDS, PASSIVE_IDS, passiveLevel, cardUnlocked, canRefreshChoice, rankName, FIRST_RANDOM_MERIT, TIERED_MERIT } from '../core/progress.ts';
+import { CARDS, beijingDateAt, lessonOpen, lessonWon, TUTORIAL_LESSONS as LESSON_IDS, DRILL_MERIT, nextWeekAt, ALL_PASSIVE_IDS, passiveLevel, cardUnlocked, canRefreshChoice, rankName, FIRST_RANDOM_MERIT, TIERED_MERIT } from '../core/progress.ts';
 import type { ActiveCardId, PassiveCardId, Battle, BattleEvent, Camp, CardId, Point } from '../core/types.ts';
-import { arrivalAccent, building, cardSymbol, COLORS, departureAccent, factionColor, factionName, flag, marchingSoldier, passiveRewardSymbol, rankBadge, rounded, soldierHit } from './art.ts';
+import { arrivalAccent, cardSymbol, COLORS, departureAccent, factionColor, factionName, flag, marchingSoldier, passiveRewardSymbol, rounded, soldierHit } from './art.ts';
 import { battleAccentCost, cardTargetPreview, dispatchPreview, incomingSummary, resultExplanation, resultTitle, standingSummary, isMarching, LastCampAlerts, StableArmyLabels, placeArmyLabels, placeUpgradeCost, selectBattleAccents, separateMarchCounts } from './battle-presentation.ts';
 import type { FieldObstacle, Rect } from './battle-presentation.ts';
 import { RetreatPresentation } from './retreat.ts';
@@ -87,11 +86,6 @@ function regionContains(r:Region,x:number,y:number):boolean{
 }
 export interface Viewport {width:number;height:number;top:number;bottom:number}
 type StrategyLayout={k:number;origin:number;clipTop:number;clipBottom:number;first:number};
-function fieldBadge(camp:Camp):string{
-  const troop=camp.type==='fort'?'卫':CAMP_LABELS[camp.type];
-  return camp.ability?troop+'·'+CITY_ABILITIES[camp.ability].label:troop;
-}
-
 type Gesture={id:number;x:number;y:number;lastY:number;point:Point;region:Region|null;source:string|null;drag:boolean;page:Page;context:string;started:number;carouselStart:number|null;axis:'pending'|'horizontal'|'vertical';relayVia?:string;relayCandidate?:string;relaySince?:number;order?:ActiveCardId|null};
 type Modal={danger?:boolean;single?:boolean;title:string;body:string;label:string;cancelLabel?:string;emphasis?:string;run:()=>void;dismiss?:()=>void;later?:()=>void};
 const rewardTitle=(count:number)=>count===3?'兵法三选一':count===2?'兵法二选一':'领取兵法';
@@ -169,7 +163,7 @@ export class GameView {
   private strategyDeck=new StrategyCarousel();
   private detailRevision=0;
   private rewardIdentity='';
-  private carouselArea:{x:number;y:number;w:number;h:number;bottom:number;scale:number}|null=null;
+  private carouselArea:{x:number;y:number;w:number;h:number;scale:number}|null=null;
   private librarySelection:CardId|null=null;
   private detailScroll=0;
   private settingVisuals=new Map<string,{enabled:boolean;from:number;started:number}>();
@@ -199,7 +193,6 @@ export class GameView {
   private effects:{event:BattleEvent;created:number;owner:string|null|undefined;caption?:string|null}[]=[];
   private board={x:0,y:0,k:1,kx:1};
   private grid?:FieldProjection;
-  private readonly attributes=new Map<string,Rect>();
   private now=0;
   private matchId:string|null=null;
   private restorationVersion=-1;
@@ -209,15 +202,16 @@ export class GameView {
   private armyBadges?:Map<string,Rect>;
   private campDetailsOpen=false;
   private upgradePending=false;
-  private rankRulesOpen=false;
+  private helpOpen=false;
+  private helpScroll=0;
   private resultDetailsOpen=false;
+  private reportScroll=0;
   private pauseDetailsOpen=false;
   private cardRulesOpen=false;
   private prepareOptionsOpen=false;
   private clippedStrategyRows:{y:number;end:number;scroll:number}[]=[];
   private preparationScroll=0;
   private strategySwap:ActiveCardId|null=null;
-  private guideOrigin:'home'|'settings'='settings';
   private aboutSection:number|null=null;
   private aboutRulesOpen=false;
   private manualChapter:ManualChapter=0;
@@ -293,7 +287,7 @@ export class GameView {
       if(restored){this.threats=new LastCampAlerts();this.resultFeedback=null;this.passiveReward=null;this.passiveStart=null;}
     }
   }
-  private inputContext():string {const s=this.session,p=s.profile,backup=s.backup;return JSON.stringify([s.page,this.librarySelection,this.detailRevision,s.page==='prepare'?[this.strategySwap,p?.strategyLoadout,s.mapMode==='daily'?s.today:null]:null,this.session.restorationVersion,p?.choice?.state,p?.choice?.candidateIds,p?.generation,s.match?.battle.id,p?.latestResult?.matchId,p?.choice?.choiceId,p?.weekId,backup?.data.generation,backup?.revision,backup?.writtenAt,backup?.checksum,this.viewport.width,this.viewport.height,this.viewport.top,this.viewport.bottom]);}
+  private inputContext():string {const s=this.session,p=s.profile,backup=s.backup;return JSON.stringify([s.page,this.helpOpen,s.lessonsExpanded,this.librarySelection,this.detailRevision,s.page==='prepare'?[this.strategySwap,p?.strategyLoadout,s.mapMode==='daily'?s.today:null]:null,this.session.restorationVersion,p?.choice?.state,p?.choice?.candidateIds,p?.generation,s.match?.battle.id,p?.latestResult?.matchId,p?.choice?.choiceId,p?.weekId,backup?.data.generation,backup?.revision,backup?.writtenAt,backup?.checksum,this.viewport.width,this.viewport.height,this.viewport.top,this.viewport.bottom]);}
   private clearInput(clearChoice=true):void {this.inputVersion++;this.gesture=null;this.lastCityTap=null;this.strategyDeck.cancel(this.now,!!this.session.profile?.settings.reducedMotion);this.card=null;this.selected=null;this.cityHintUntil=0;if(clearChoice)this.selectedChoice=null;this.modal=null;this.campDetailsOpen=false;}
   cancel(id?:number):void{if(id!==undefined&&this.gesture?.id!==id)return;this.inputVersion++;this.gesture=null;this.lastCityTap=null;this.strategyDeck.cancel(this.now,!!this.session.profile?.settings.reducedMotion);this.card=null;this.resultFeedback=null;this.passiveReward=null;this.passiveStart=null;}
   escape():void{
@@ -303,8 +297,9 @@ export class GameView {
     if(this.modal){this.modal.dismiss?.();this.modal=null;return;}
     if(this.librarySelection){this.closeCardDetails();return;}
     if(this.prepareOptionsOpen){this.togglePreparationOptions();return;}
-    if(this.resultDetailsOpen){this.resultDetailsOpen=false;this.scroll=0;return;}
-    if(this.rankRulesOpen){this.rankRulesOpen=false;this.scroll=0;return;}
+    if(this.resultDetailsOpen){this.toggleResultDetails();return;}
+    if(this.helpOpen){this.closeHelp();return;}
+    if(this.session.page==='atlas'&&this.session.lessonsExpanded){this.session.lessonsExpanded=false;this.scroll=0;return;}
     if(this.strategySwap){this.strategySwap=null;return;}
     if(this.campDetailsOpen){this.campDetailsOpen=false;return;}
     if(hasInput){this.selected=null;return;}
@@ -407,7 +402,7 @@ export class GameView {
     const {top,width:w}=this.viewport;
     const titleWidth=Math.min(w-(back?164:32),Math.max(112,title.length*21+32));
     const titleX=(w-titleWidth)/2;
-    if(this.session.page!=='lessons'&&this.session.page!=='leaderboard')drawInkWash(this.ctx,titleX,top+8,titleWidth,38,true,true);
+    drawInkWash(this.ctx,titleX,top+8,titleWidth,38,true,true);
     this.text(title,titleX+titleWidth/2,top+27,title.length>7||title==='战前布阵'&&w<330?20:24,'#F5E9D0',650,'center',true);
     if(back)this.returnPlaque(80,top+5,back);
     return top+72;
@@ -497,8 +492,6 @@ export class GameView {
   private campAt(x:number,y:number,padding=0,sourceId?:string):Camp|null{
     const candidates=this.session.match?.battle.camps.map(c=>({c,p:this.point(c)})).filter(({c,p})=>{
       if(sourceId&&!neighbors(this.session.match!.battle,sourceId).includes(c.id))return false;
-      const tag=this.attributes.get(c.id);
-      if(tag&&this.card!=='ambush'&&this.card!=='recall'&&x>=tag.x&&x<=tag.x+tag.w&&y>=tag.y&&y<=tag.y+tag.h)return true;
       // Include the building's painted box above its ground point, plus the existing count/tap area.
       const visual=this.campVisual(c),badge=this.campBadge(c);
       if(spacedSites(this.session.match?.battle.topology)){
@@ -523,10 +516,10 @@ export class GameView {
     this.nightPanel=s.page!=='home'&&s.page!=='battle';
     const artRevision=(getArtRevision()+getFontRevision());
     if(this.renderedArtRevision!==artRevision){this.inputVersion++;this.gesture=null;this.renderedArtRevision=artRevision;}
-    if(s.page!==this.previousPage){this.prepareOptionsOpen=false;this.strategySwap=null;this.scroll=0;this.librarySelection=null;this.maxScroll=0;this.gesture=null;this.selected=null;this.card=null;this.modal=null;this.previousPage=s.page;this.carouselArea=null;this.pageStarted=now;this.pauseDetailsOpen=false;this.rankRulesOpen=false;this.resultDetailsOpen=false;this.cardRulesOpen=false;this.campDetailsOpen=false;this.aboutSection=null;this.aboutRulesOpen=false;this.manualChapter=0;this.manualStarted=null;this.manualChanged=null;this.settingVisuals.clear();}
+    if(s.page!==this.previousPage){this.prepareOptionsOpen=false;this.strategySwap=null;this.scroll=0;this.librarySelection=null;this.maxScroll=0;this.gesture=null;this.selected=null;this.card=null;this.modal=null;this.previousPage=s.page;this.carouselArea=null;this.pageStarted=now;this.pauseDetailsOpen=false;this.helpOpen=false;this.resultDetailsOpen=false;this.cardRulesOpen=false;this.campDetailsOpen=false;this.aboutSection=null;this.aboutRulesOpen=false;this.manualChapter=0;this.manualStarted=null;this.manualChanged=null;this.settingVisuals.clear();}
     const held=this.gesture;
     if(s.page==='prepare'&&held?.page==='prepare'&&!held.drag&&!this.modal&&held.context===this.inputContext()&&now-held.started>=500){
-      const id=SELECTABLE_ACTIVE_IDS.find(id=>held.region?.id==='equipped-'+id||held.region?.id==='reserve-'+id);
+      const id=this.loadoutCard(held.region);
       if(id)this.openCardDetails(id);
     }
     const rewardIdentity=JSON.stringify([s.profile?.generation,s.profile?.weekId,s.profile?.choice?.choiceId,s.profile?.choice?.state,s.profile?.choice?.candidateIds,s.restorationVersion]);
@@ -549,11 +542,11 @@ export class GameView {
       drawDeskScene(c,w,h,'field-tent','#190C06A0');
     }else if(s.page==='loading'){
       drawDeskScene(c,w,h,'order-archive','#150D0660');
-    }else if(s.page==='choice'||s.page==='recovery'){
-      drawDeskScene(c,w,h,'war-table',s.page==='choice'?'#231105A1':'#231105B9');
+    }else if(s.page==='recovery'){
+      drawDeskScene(c,w,h,'war-table','#231105B9');
     }else if(s.page==='settings'){
       drawDeskScene(c,w,h,'field-tent','#190D08A8');
-    }else if(s.page==='ranks'||s.page==='wardrobe'||s.page==='leaderboard'||s.page==='library'||s.page==='about'||(s.page==='pause'&&!s.match)){
+    }else if(s.page==='ranks'||s.page==='library'||(s.page==='pause'&&!s.match)){
       drawDeskScene(c,w,h,'order-archive','#21100889');
     }
     if(s.page==='loading'){
@@ -565,22 +558,18 @@ export class GameView {
       this.text(art.failed?'部分画面暂用简图':`载入画面 ${art.ready}/${art.total}`,w/2,h*.68+30,13,COLORS.muted,400,'center');
     }
     else if(s.page==='battle')this.battle();
+    else if(this.helpOpen)this.help();
     else if(s.page==='home')this.home();
     else if(s.page==='atlas')this.atlas();
-    else if(s.page==='lessons')this.lessons();
     else if(s.page==='prepare'&&!this.librarySelection)this.prepare();
     else if(s.page==='pause')this.pause();
     else if(s.page==='result'){c.save();const age=now-this.pageStarted;if(age<200&&!s.profile?.settings.reducedMotion)c.translate(Math.sin(age*.17)*2,Math.cos(age*.19)*1.5);this.result();c.restore();}
-    else if(s.page==='choice')this.choice();
     else if(s.page==='library')this.library();
     else if(s.page==='ranks')this.ranks();
-    else if(s.page==='wardrobe')this.wardrobe();
     else if(s.page==='settings')this.settings();
-    else if(s.page==='about')this.about();
     else if(s.page==='recovery')this.recovery();
-    else if(s.page==='leaderboard')this.leaderboard();
     if(this.campDetailsOpen&&this.selected&&s.match)this.campDetailCard();
-    if(this.librarySelection&&(['library','prepare','result','choice'].includes(s.page))){if(s.page==='library')this.drawLibraryCard();else this.drawCardSheet();}
+    if(this.librarySelection&&(['library','prepare','result'].includes(s.page))){if(s.page==='library')this.drawLibraryCard();else this.drawCardSheet();}
     if(s.page!=='battle'&&this.toastText&&Date.now()<this.toastUntil&&!this.modal&&!(s.page==='prepare'&&this.librarySelection)&&!this.toastText.startsWith('新周已开始，')){
       if(s.page==='prepare'||s.page==='result'){
         const report=s.page==='result',y=h-this.viewport.bottom-(report?128:104),height=report?16:26;
@@ -592,7 +581,7 @@ export class GameView {
         this.text(this.toastText,w/2,y+13,Math.min(13,(w-44)/this.toastText.length),'#FFFFFF',400,'center');
         this.noticeBounds={x:16,y,w:w-32,h:26};
       }else{
-        const y=s.page==='home'?this.viewport.top+102:s.page==='choice'?this.viewport.top+56:h-this.viewport.bottom-58;
+        const y=s.page==='home'?this.viewport.top+102:h-this.viewport.bottom-58;
         const lines=this.lines(this.toastText,w-48,13);
         this.box(16,y,w-32,44,COLORS.ink,4);
         lines.slice(0,2).forEach((line,i)=>this.text(line,w/2,y+(lines.length===1?22:13+i*18),13,'#FFFFFF',400,'center'));
@@ -616,13 +605,13 @@ export class GameView {
       }
     }
     const honors=s.profile?.weeklyHonors,honorsKey=honors?`${s.profile!.generation}:${honors.weekId}:${s.restorationVersion}`:null;
-    if(honors&&s.hasWeeklyActivity&&!honors.acknowledged&&honorsKey!==this.shownWeeklyHonors&&!this.modal&&!s.busy&&!['battle','loading','recovery'].includes(s.page)){
+    if(s.page==='home'&&honors&&s.hasWeeklyActivity&&!honors.acknowledged&&honorsKey!==this.shownWeeklyHonors&&!this.modal&&!s.busy){
       this.shownWeeklyHonors=honorsKey;this.openWeeklyHonors();
     }
     if(this.modal!==this.shownModal){this.shownModal=this.modal;this.modalStarted=now;this.modalScroll=0;}
     if(this.modal){this.nightPanel=true;this.drawModal();}
-    const modal=this.modal,choice=this.selectedChoice,campDetails=this.campDetailsOpen,selected=this.selected,rankRules=this.rankRulesOpen,prepareOptions=this.prepareOptionsOpen,aboutSection=this.aboutSection,aboutRules=this.aboutRulesOpen,manualChapter=this.manualChapter,manualStarted=this.manualStarted,resultDetails=this.resultDetailsOpen,cardRules=this.cardRulesOpen,pauseDetails=this.pauseDetailsOpen;
-    this.regions=this.regions.map(r=>({...r,run:()=>{if(artRevision===(getArtRevision()+getFontRevision())&&context===this.inputContext()&&modal===this.modal&&choice===this.selectedChoice&&campDetails===this.campDetailsOpen&&selected===this.selected&&rankRules===this.rankRulesOpen&&prepareOptions===this.prepareOptionsOpen&&aboutSection===this.aboutSection&&aboutRules===this.aboutRulesOpen&&manualChapter===this.manualChapter&&manualStarted===this.manualStarted&&resultDetails===this.resultDetailsOpen&&cardRules===this.cardRulesOpen&&pauseDetails===this.pauseDetailsOpen)r.run();}}));
+    const modal=this.modal,choice=this.selectedChoice,campDetails=this.campDetailsOpen,selected=this.selected,prepareOptions=this.prepareOptionsOpen,aboutSection=this.aboutSection,aboutRules=this.aboutRulesOpen,manualChapter=this.manualChapter,manualStarted=this.manualStarted,resultDetails=this.resultDetailsOpen,cardRules=this.cardRulesOpen,pauseDetails=this.pauseDetailsOpen;
+    this.regions=this.regions.map(r=>({...r,run:()=>{if(artRevision===(getArtRevision()+getFontRevision())&&context===this.inputContext()&&modal===this.modal&&choice===this.selectedChoice&&campDetails===this.campDetailsOpen&&selected===this.selected&&prepareOptions===this.prepareOptionsOpen&&aboutSection===this.aboutSection&&aboutRules===this.aboutRulesOpen&&manualChapter===this.manualChapter&&manualStarted===this.manualStarted&&resultDetails===this.resultDetailsOpen&&cardRules===this.cardRulesOpen&&pauseDetails===this.pauseDetailsOpen)r.run();}}));
   }
   private openWeeklyHonors():void{
     const honors=this.session.profile?.weeklyHonors;if(!honors)return;
@@ -634,16 +623,14 @@ export class GameView {
           this.session.weekNotice=false;
           if(!honors.acknowledged&&receipt.starterBonus){
             const card=CARDS[receipt.starterBonus];
-            this.modal={title:'新周开启',emphasis:`起步礼 · ${card.name} +1 层`,
-              body:`归档周独胜 ${receipt.champions} 次。已将 1 层${card.short}加入本周兵法，从下一场正式对战起生效。`,
-              label:'知道了',single:true,run:()=>{}};
+            this.notify(`起步礼 · ${card.name} +1 层`);
           }
         });
       }};
   }
   private homeHeader():void{
-    const s=this.session,p=s.profile!,{width:w,top}=this.viewport,c=this.ctx;
-    const compact=w<340,side=compact?16:20,y=top+52;
+    const s=this.session,p=s.profile!,{width:w,top}=this.viewport;
+    const compact=w<340,side=compact?12:20;
     // Keep a full touch row around each slim face, below the platform's menu inset.
     const shortcut=(id:string,label:string,x:number,y:number,width:number,run:()=>void)=>{
       const pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
@@ -653,30 +640,9 @@ export class GameView {
     };
     this.text(GAME_TITLE,w/2,top+28,Math.min(38,(w-158)/GAME_TITLE.length),UI.text.title,600,'center',true);
     shortcut('settings','设置',w-side-52,top+6,52,()=>this.open('settings'));
-    shortcut('home-guide','玩法',side,top+6,52,()=>{this.guideOrigin='home';this.open('about');});
-    let right=w-side;
-    if(!s.busy&&p.weeklyHonors&&(s.hasWeeklyActivity||p.weeklyHonors.acknowledged)){
-      const width=compact?60:90;
-      shortcut('week-honors',compact?'周封赏':'周结算封赏',right-width,y,width,()=>this.openWeeklyHonors());
-      right-=width+6;
-    }
-    if(!s.busy&&(p.latestResult||p.choice?.state==='pending')){
-      const width=compact?64:76,label=p.choice?.state==='pending'?'待领战赏':p.activeMatch?'上局战报':'查看战报';
-      shortcut('home-result',label,right-width,y,width,()=>{s.page=p.latestResult?'result':'choice';});
-      right-=width+6;
-    }
-    const rank=rankName(p.rankPoints),room=(s.busy?w-106:right)-side;
-    c.font=`500 ${compact?12:14}px ${displayFont()}`;
-    const naturalWidth=Math.ceil(c.measureText(rank).width)+18;
-    if(naturalWidth<=room){
-      this.box(side,y+6,naturalWidth,32,'#1B1610C9',4);
-      this.strategyArt.text(rank,side+9,y+22,compact?12:14,'#E8C790','left');
-    }else{
-      const [title,level]=rank.split(' · ');
-      this.box(side,y+3,room,38,'#1B1610DB',4);
-      this.text(title!,side+room/2,y+13,12,UI.text.gold,500,'center',true);
-      this.text(level!,side+room/2,y+30,10,UI.text.muted,500,'center');
-    }
+    const rank=rankName(p.rankPoints),title=rank.split(' · ')[0]!;
+    shortcut('mansion',title,side,top+6,compact?68:80,()=>this.open('ranks'));
+    this.regions[this.regions.length-1]!.label=`主帅资料，${rank}`;
   }
   private homePreparation(y:number):void{
     const s=this.session,{width:w}=this.viewport,compact=w<340;
@@ -697,24 +663,26 @@ export class GameView {
       run:()=>{if(!s.challengeBlocked)this.open('prepare');}});
   }
   private homeNavigation(y:number):void{
-    const p=this.session.profile!,{width:w,height:h}=this.viewport,c=this.ctx,art=this.strategyArt;
-    const side=w<340?8:16,cell=(w-2*side)/3,completed=LESSON_IDS.filter(id=>lessonWon(p,id)).length;
-    const progress=`${completed===LESSON_IDS.length?'演武重温':'新兵演武'} ${completed}/${LESSON_IDS.length}`;
-    const catalogue=`${SELECTABLE_ACTIVE_IDS.length} 策 · ${ALL_PASSIVE_IDS.length} 兵法`;
+    const s=this.session,p=s.profile!,{width:w,height:h}=this.viewport,c=this.ctx,art=this.strategyArt;
+    const side=w<340?8:16,completed=LESSON_IDS.filter(id=>lessonWon(p,id)).length;
+    const earned=p.dailyChallenge?.date===s.today&&p.dailyChallenge.best.won;
+    const entries=[
+      {id:'home-atlas',title:'征战舆图',subtitle:completed?`主线 ${openStages(p)}/${MAIN_ROUTE.length}`:`新兵演武 ${completed}/${LESSON_IDS.length}`,icon:'nav-lessons' as const,run:()=>this.openAtlas()},
+      {id:'library',title:'兵法图鉴',subtitle:`${SELECTABLE_ACTIVE_IDS.length} 策 · ${ALL_PASSIVE_IDS.length} 兵法`,icon:'nav-library' as const,run:()=>this.open('library')},
+    ];
+    const daily=completed&&!s.challengeBlocked&&!s.challenge&&!s.canContinueChallenge&&s.mapMode!=='daily';
+    const items=daily?[...entries,{id:'home-daily',title:'每日一图',subtitle:earned?'今日已独胜':`首胜 +${DAILY_FIRST_WIN_MERIT} 军功`,icon:'nav-mansion' as const,run:()=>s.openDailyPreparation()}]:entries;
+    const cell=(w-2*side)/items.length;
     c.fillStyle='#17110EED';c.fillRect(0,y,w,h-y);
     art.line(side,y,w-side,y,'#C4A26A80');
-    for(const [i,[id,title,subtitle,page]]of ([
-      ['lessons','练兵',progress,'lessons'],
-      ['library','兵法图鉴',catalogue,'library'],
-      ['mansion','将府','军衔 · 战旗外观','ranks'],
-    ] as const).entries()){
+    for(const [i,{id,title,subtitle,icon,run}]of items.entries()){
       const left=side+cell*i,x=left+cell/2,pressed=this.gesture?.region?.id===id&&!this.gesture.drag;
       if(i)art.line(left,y+16,left,y+72,'#C4A26A44');
       if(pressed)this.box(left+4,y+4,cell-8,80,'#54381D91',4,'#C4A26A66');
-      const hasIcon=drawArt(c,`nav-${id}`,x-16,y+7,32,32);
+      const hasIcon=drawArt(c,icon,x-16,y+7,32,32);
       this.text(title,x,y+(hasIcon?51:33),16,UI.text.body,600,'center',true);
       this.text(subtitle,x,y+(hasIcon?72:57),w<340?10:12,'#D6BC91',400,'center');
-      this.regions.push({id,label:`${title}，${subtitle}`,x:left,y,w:cell,h:88,run:()=>this.open(page)});
+      this.regions.push({id,label:`${title}，${subtitle}`,x:left,y,w:cell,h:88,run});
     }
   }
   private paintedHome():boolean{
@@ -726,11 +694,9 @@ export class GameView {
     this.nightPanel=true;
     this.homeHeader();
     const ready=p.tutorialFirstWins.includes('L01'),canPrepare=ready&&!s.challengeBlocked;
-    const guide=!ready&&!s.challengeBlocked&&!s.weekNotice;
+    const guide=!ready&&!s.challengeBlocked;
     const navY=h-bottom-88,primaryY=navY-70,mapY=primaryY-72;
-    const showDaily=canPrepare&&!s.weekNotice&&s.mapMode!=='daily'&&!s.challenge&&!s.canContinueChallenge;
-    const showAtlas=(canPrepare||guide)&&!s.weekNotice;
-    const noticeBottom=(canPrepare||guide?mapY:primaryY)-(showAtlas?56:10),noticeTop=top+100,noticeWidth=Math.min(300,w-48),noticeX=(w-noticeWidth)/2;
+    const noticeBottom=(canPrepare||guide?mapY:primaryY)-10,noticeTop=top+70,noticeWidth=Math.min(300,w-48),noticeX=(w-noticeWidth)/2;
     const first=this.startScroll(noticeTop,noticeBottom);let row=noticeTop-this.scroll;
     if(this.passiveReward){
       const reward=this.passiveReward,level=passiveLevel(p,reward.cardId);reward.started??=this.now;
@@ -753,23 +719,10 @@ export class GameView {
         this.button('reward-banner',banner.name+(equipped?' · 已装备':' · 立即装备'),noticeX,row,noticeWidth,46,()=>{if(!equipped)void s.equipCosmetic('banner',banner.id);},'secondary');row+=58;
       }
     }
-    if(s.weekNotice){
-      const nw=noticeWidth;this.box(noticeX,row,nw,168,'#211B16EF',4,'#96734588');this.text('新周开启',noticeX+12,row+25,17,COLORS.ink,650);
-      this.paragraph('上周兵法和奖励已到期',noticeX+12,row+54,nw-24,13,COLORS.muted,20);
-      this.paragraph('军功与历史最高保留',noticeX+12,row+88,nw-24,12,COLORS.player,18);
-      this.text('外观永久收藏',noticeX+12,row+110,11,'#E6CE9C');
-      this.textButton('dismiss-week','知道了',noticeX+12,row+120,nw-24,44,()=>{s.weekNotice=false;});row+=180;
-    }
     this.endScroll(first,noticeTop,noticeBottom,row+12);
     const invitation=canPrepare&&s.canContinueChallenge;
     const action=s.error?'恢复存档':p.latestResult&&!p.latestResult.resultAcknowledged?'查看战报':p.choice?.state==='pending'?'领取战赏':p.activeMatch?(s.expired?'结束超时对局':'继续对战'):!ready?'开始首战 · 拖兵夺城':invitation?'继续好友挑战':s.mapMode==='daily'?'挑战每日一图':'出征迎战';
     const side=w<340?16:24;
-    const atlasWidth=showDaily?Math.floor((w-2*side-8)/2):w-2*side;
-    if(showAtlas)this.button('home-atlas',`征战舆图 · 解锁 ${openStages(p)}/${MAIN_ROUTE.length} ›`,side,mapY-51,atlasWidth,44,()=>this.openAtlas(),'selected');
-    if(showDaily){
-      const earned=p.dailyChallenge?.date===s.today&&p.dailyChallenge.best.won;
-      this.button('home-daily',`每日一图 · ${earned?'已独胜':`首胜 +${DAILY_FIRST_WIN_MERIT}`} ›`,side+atlasWidth+8,mapY-51,w-side*2-atlasWidth-8,44,()=>s.openDailyPreparation(),'quiet');
-    }
     if(canPrepare)this.homePreparation(mapY);
     if(guide){
       const wash=c.createLinearGradient(0,mapY-10,0,primaryY);
@@ -800,21 +753,49 @@ export class GameView {
       ?`${s.rewardDemo?'演示模式，不播放真实广告。':''}完成后换一批兵法，本场仅限一次。取消会保留原候选。`
       :s.rewardDemo?'当前为演示模式，不播放真实广告。完成后仅增加军功或换地图，不增加战斗属性。':'完整观看后领取额外军功或换地图；未完成不发放。不会增加战斗属性。',label:s.rewardDemo?'完成演示':'开始观看',run:()=>void s.watchReward(placement)};
   }
-  private mansionHeader(page:'ranks'|'wardrobe'|'leaderboard'):number{
-    const y=this.header('将府',()=>{this.session.page=this.session.returnPage;}),width=(this.viewport.width-56)/3;
-    for(const [i,[id,label]]of ([['ranks','军衔荣誉'],['wardrobe','外观收藏'],['leaderboard','本周战绩']] as const).entries()){
-      this.button(`mansion-${id}`,label,20+i*(width+8),y,width,44,()=>{
-        this.session.page=id;
-        if(id==='leaderboard'&&page!==id)this.session.refreshLeaderboard();
-      },page===id?'selected':'secondary');
+  private ranks():void{
+    const s=this.session,p=s.profile!,c=p.cosmetics??defaultCosmetics(),{width:w,height:h,bottom}=this.viewport;
+    const top=this.header('主帅资料',()=>{s.page=s.returnPage;})-8,edge=h-bottom;
+    const first=this.startScroll(top,edge),inner=w-64;
+    let row=top-this.scroll;
+    drawRankStandard(this.ctx,w/2,row+42,82,p.rankPoints);
+    this.text('军',w/2,row+43,24,UI.text.title,550,'center',true);
+    row+=100;
+    const title=rankName(p.rankPoints);
+    this.text(title,w/2,row,this.lines(title,inner,22).length>1?14:22,UI.text.title,650,'center',true);
+    row+=30;
+    this.text(`军功 ${p.rankPoints}`,w/2,row,17,UI.text.gold,600,'center');
+    meritRuler(this.ctx,32,row+19,inner,(p.rankPoints%30)/30);
+    this.text(`下一级还需 ${30-p.rankPoints%30} 军功`,w/2,row+44,13,UI.text.muted,500,'center');
+    row+=74;
+    const score=s.leaderboard.read(p);
+    for(const [label,value]of [['历史最高',p.highestRankPoints],['累计独胜',knownWins(p)],['本周独胜',score.wins]] as const){
+      this.text(label,32,row,14,UI.text.muted);this.text(String(value),w-32,row,14,UI.text.body,600,'right');row+=24;
     }
-    return y+58;
-  }
-  private wardrobe():void{
-    const s=this.session,p=s.profile!,c=p.cosmetics??defaultCosmetics(),w=this.viewport.width,top=this.mansionHeader('wardrobe'),bottom=this.viewport.height-this.viewport.bottom-8;
-    const first=this.startScroll(top-8,bottom);let row=top-this.scroll;
-    row=this.paragraph('永久收藏 · 战旗跨周累计',24,row,w-48,14,'#E9CD8D',22)+10;
-    row=this.paragraph(`历史最高 ${p.highestRankPoints} 军功 · 累计 ${knownWins(p)} 冠`,24,row,w-48,12,'#B8A68A',20)+12;
+    const half=(w-48)/2;
+    if(p.latestResult||p.weeklyHonors){
+      if(p.latestResult)this.button('home-result','上局战报',20,row,p.weeklyHonors?half:w-40,44,()=>{s.page='result';});
+      if(p.weeklyHonors)this.button('week-honors','周结算封赏',p.latestResult?28+half:20,row,p.latestResult?half:w-40,44,()=>this.openWeeklyHonors());
+      row+=54;
+    }
+    if(s.leaderboard.report||p.leaderboard.optedIn){
+      const enabled=p.leaderboard.optedIn,retry=enabled&&p.leaderboard.syncStatus==='error'&&!!s.leaderboard.report;
+      row=this.paragraph(score.hint,24,row+10,w-48,13,UI.text.muted,19)+6;
+      this.button('leaderboard-sync',enabled?'关闭同步':'开启微信同步',20,row,retry?half:w-40,44,()=>{
+        if(enabled)void s.setLeaderboardSync(false);
+        else this.modal={title:'开启微信同步？',body:'好友排名暂未开放，微信同步不能恢复存档。将本机本周独胜数和当前军功上传到微信，可能覆盖其他设备的成绩。关闭后停止更新，已上传的记录仍会保留。',label:'开启同步',run:()=>void s.setLeaderboardSync(true)};
+      },'secondary');
+      if(retry)this.button('leaderboard-retry','重试',28+half,row,half,44,()=>s.refreshLeaderboard(),'primary');
+      row+=56;
+    }
+    this.commanderPlate(row);row+=54;
+    const titles=TITLES.filter(t=>c.unlockedTitles.includes(t.id));
+    if(titles.length>1){
+      const next=titles[(titles.findIndex(t=>t.id===c.title)+1)%titles.length]!;
+      this.button('title-next',s.match?'战后更换名帖':`换用名帖 · ${next.name}`,24,row,w-48,44,()=>{if(!s.match)void s.equipCosmetic('title',next.id);},'quiet');
+      row+=52;
+    }
+    row+=16;
     if(s.match)row=this.paragraph('本局进行中，结束后可更换外观。',24,row,w-48,12,'#D3B581',20)+12;
     this.text('行军战旗',24,row,20,'#EAD4A6',600,'left',true);row+=20;
     for(const banner of BANNERS){
@@ -831,15 +812,6 @@ export class GameView {
       },selected?'secondary':'quiet');row+=78;
     }
     row+=20;
-    this.commanderPlate(row);row+=66;
-    this.text('主帅名帖',24,row,18,'#EAD4A6',600,'left',true);row+=23;
-    for(const t of TITLES){
-      const open=c.unlockedTitles.includes(t.id),selected=c.title===t.id;
-      this.box(20,row,w-40,126,'#2D241DEB',4,selected?'#BD9B60':'#766044');drawCommanderSeal(this.ctx,49,row+31,20,t.id);
-      this.text(t.name,80,row+25,18,'#EAD5B2',600,'left',true);
-      this.text(t.merit?`最高 ${t.merit} 军功 或 累计 ${t.wins} 冠`:'初始解锁 · 永久拥有',80,row+49,w<340?10:12,'#BEAD90');
-      this.button(`title-${t.id}`,selected?'已佩戴':open?s.match?'对局结束后可更换':'佩戴名帖':'尚未解锁',32,row+70,w-64,44,()=>{if(open&&s.match&&!selected)this.notify('对局结束后可更换名帖');else if(open&&!s.match&&!selected)void s.equipCosmetic('title',t.id);else if(!open)this.notify('达到任一条件即可永久解锁');},selected?'secondary':'quiet');row+=138;
-    }
     this.text('行军外观',24,row+10,18,'#EAD4A6',600,'left',true);row+=34;
     for(const skin of SKINS){
       const open=c.unlockedSkins.includes(skin.id),selected=c.skin===skin.id;
@@ -850,7 +822,7 @@ export class GameView {
       this.text(skin.detail,32,row+81,w<340?11:12,'#CDBB9C');
       this.button(`skin-${skin.id}`,selected?'已披挂':open?s.match?'对局结束后可更换':'披挂军阵':'尚未解锁',32,row+103,w-64,44,()=>{if(open&&s.match&&!selected)this.notify('对局结束后可更换军阵');else if(open&&!s.match&&!selected)void s.equipCosmetic('skin',skin.id);else if(!open)this.notify('达到任一条件即可永久解锁');},selected?'secondary':'quiet');row+=174;
     }
-    this.endScroll(first,top-8,bottom,row);
+    this.endScroll(first,top,edge,row);
   }
   private drawMapTerrain(b:Battle,point:(p:Point)=>Point,k:number,width:number,height:number,fieldHeight=height){
     const map=battleMap(b),centers=b.camps.map(point);
@@ -865,7 +837,7 @@ export class GameView {
       this.ctx.save();this.ctx.beginPath();this.ctx.rect(0,0,width,fieldHeight);this.ctx.clip();
       drawBattlefieldLandforms(this.ctx,landforms,painted);this.ctx.restore();
     }
-    return {map,landforms,edges,routes};
+    return {map,landforms,edges};
   }
   private miniature(b:Battle,y:number,height:number):void{
     const ctx=this.ctx,width=this.viewport.width-40;
@@ -909,24 +881,20 @@ export class GameView {
           camp.garrison>=Math.floor(base.garrison/2)?'开局一次派兵不占人数优势，可等兵力充足再出发。':'与主城相邻，可以尝试先攻这里。';
         this.modal={title:label,emphasis:`${camp.owner?factionName(camp.owner):'中立'} · ${camp.garrison} 兵`,body:`${ability?.description??'本城没有额外设施。'}\n${opening}`,label:'返回布阵',single:true,run:()=>{}};
       }});
-      if(camp.ability){
-        const label=fieldBadge(camp);
-        this.fieldText(label,x,cy-34*k,k<.65?11:13,'#FFF0C5');
-      }
     }
     ctx.lineWidth=6;ctx.strokeStyle='#17100B60';rounded(ctx,4,4,width-8,height-8,3);ctx.stroke();
     ctx.lineWidth=2;ctx.strokeStyle='#604926';rounded(ctx,1,1,width-2,height-2,5);ctx.stroke();ctx.restore();
   }
-  private atlasOrigin:Page='home';
   private openAtlas():void{
-    if(this.session.challengeBlocked||this.session.rewardBusy)return;
-    if(this.session.page!=='lessons'||this.session.returnPage!=='atlas')this.atlasOrigin=this.session.page;
+    const s=this.session;
+    if(s.busy||s.rewardBusy)return;
+    s.lessonsExpanded=s.challengeBlocked;
     this.open('atlas');
   }
   private atlas():void{
     const s=this.session,p=s.profile!,{width:w,height:h,bottom}=this.viewport,c=this.ctx;
     drawDeskScene(c,w,h,'war-table','#1D1009A8');
-    const top=this.header('征战舆图',()=>{s.page=this.atlasOrigin;if(s.page==='lessons')s.returnPage='home';})-10,edge=h-bottom;
+    const top=this.header('征战舆图',()=>{s.page=s.returnPage;})-10,edge=h-bottom;
     const small=w<350,left=small?12:18,right=w-left,width=w-2*left,x=left+14,end=right-14;
     const first=this.startScroll(top,edge),total=MAIN_ROUTE.length,opened=openStages(p);
     let y=top-this.scroll;
@@ -943,9 +911,15 @@ export class GameView {
     drawWarmCard(c,left,y,width,66,!opened);
     const lessonHint=!opened?'首课夺城，开启逐鹿中原':completed===LESSON_IDS.length?'四课已通关，可随时重温':`推荐第 ${completed+1} 课 · ${MAPS[LESSON_IDS[completed]!].name}`;
     this.text('序幕 · 新兵演武',x,y+21,17,opened?UI.text.title:UI.paper.ink,600,'left',true);
-    this.text(`${completed}/${LESSON_IDS.length} 课 ›`,end,y+21,14,opened?UI.text.gold:UI.paper.seal,600,'right');
+    this.text(`${completed}/${LESSON_IDS.length} 课 ${s.lessonsExpanded?'▴':'▾'}`,end,y+21,14,opened?UI.text.gold:UI.paper.seal,600,'right');
     this.text(lessonHint,x,y+46,13,opened?UI.text.muted:UI.paper.note);
-    entry('atlas-lessons',`新兵演武，已过 ${completed} 课，${lessonHint}`,66,()=>this.open('lessons'));
+    this.regions.push({id:'atlas-lessons',label:`新兵演武，已过 ${completed} 课，${lessonHint}`,x:left,y,w:width,h:66,run:()=>{s.lessonsExpanded=!s.lessonsExpanded;this.scroll=0;}});
+    y+=74;
+    if(s.lessonsExpanded)y=this.lessonRows(y);
+    if(!available()){
+      y=this.paragraph('这次练兵没有奖励，原对局和待领奖励会保留。',x,y+16,width-28,14,UI.text.body,22)+24;
+      this.endScroll(first,top,edge,y);return;
+    }
     for(const key of MAIN_ROUTE){
       const title=TOPOLOGY_NAMES[key],reason=lockReason(p,key),best=p.conquest?.best[key];
       const selected=!reason&&!s.challenge&&s.mapMode==='preset'&&s.selectedTemplate===key;
@@ -974,7 +948,7 @@ export class GameView {
           this.modal={title,body:`依次完成以下目标即可解锁\n${steps}\n\n只计正常打完的主线对局。\n本图独胜可得 ${TIERED_MERIT.champion} 军功。`,
             label:opened?`去${TOPOLOGY_NAMES[MAIN_ROUTE[opened-1]!]}`:'去练兵',run:()=>{
               if(!available())return;
-              if(!opened)this.open('lessons');
+              if(!opened){s.lessonsExpanded=true;this.scroll=0;}
               else if(s.selectMap(MAIN_ROUTE[opened-1]!,'preset'))s.page='prepare';
             }};
         }else if(s.selectMap(key,'preset'))s.page='prepare';
@@ -1000,31 +974,19 @@ export class GameView {
     }
     this.endScroll(first,top,edge,y);
   }
-  private lessons():void{
-    const s=this.session,p=s.profile,{width:w,height:h,bottom}=this.viewport,c=this.ctx;
-    drawDeskScene(c,w,h,'drill-yard','#1B110CAE');
-    yardAtmosphere(c,w,h,this.now-this.pageStarted,!!p?.settings.reducedMotion);
-    const y=this.header('练兵场',()=>{s.page=s.returnPage==='atlas'?'atlas':'home';});
-    const start=y+28,edge=h-bottom,spacing=138,ids=LESSON_IDS;
-    this.text('新兵演武',22,y+5,14,COLORS.ink,550);this.text(`已通关 ${ids.filter(id=>p&&lessonWon(p,id)).length} / ${ids.length}`,w-22,y+5,13,COLORS.muted,500,'right');
-    const temporary=s.error||p?.activeMatch||p?.choice?.state==='pending'||(p?.latestResult&&!p.latestResult.resultAcknowledged);
-    const first=this.startScroll(start,edge);
-    for(const [i,id]of ids.entries()){
-      const row=start+i*spacing-this.scroll,open=p?lessonOpen(p,id):id==='L01',won=p&&lessonWon(p,id),tx=122,tw=w-tx-36;
-      drawWarmCard(c,16,row,w-32,124,true);
-      c.fillStyle='#93836826';c.beginPath();c.ellipse(72,row+91,39,12,0,0,Math.PI*2);c.fill();
-      building(c,68,row+80,38,(['barracks','fort','relay','archery'] as const)[i]!,i===0?1:2,open?'P':null);
-      this.text(['壹','贰','叁','肆'][i]!,43,row+26,14,UI.paper.seal,650,'center',true);
-      this.text(MAPS[id].name,tx,row+28,w<340?16:18,UI.paper.ink,650,'left',true);
-      const topic=id==='L04'&&!temporary?`首通军功 +${DRILL_MERIT}`:['派兵 · 夺城','塔营 · 升级','整编 · 驰援','火攻 · 急行'][i]!;
-      this.text(won?'已通关':open?topic:`先通关第 ${i} 关`,tx,row+52,12,won?UI.paper.seal:UI.paper.note,500);
-      this.button(`lesson-${id}`,won?'重玩':open?'进入':'未解锁',tx,row+67,Math.min(112,tw),44,()=>{if(open)void s.start(id);else this.notify('先完成上一课，即可解锁');},won?'secondary':open?'primary':'quiet');
+  private lessonRows(y:number):number{
+    const s=this.session,p=s.profile!,{width:w}=this.viewport;
+    for(const [i,id]of LESSON_IDS.entries()){
+      const open=lessonOpen(p,id),won=lessonWon(p,id),chapter=([0,1,0,2] as const)[i]!;
+      const topic=id==='L04'&&!s.challengeBlocked?`首通军功 +${DRILL_MERIT}`:['派兵 · 夺城','塔营 · 升级','整编 · 驰援','火攻 · 急行'][i]!;
+      drawWarmCard(this.ctx,20,y,w-40,80,true);
+      this.text(`${i+1} · ${MAPS[id].name}`,32,y+24,w<340?13:16,UI.paper.ink,650,'left',true);
+      this.text(won?'已通关':open?topic:`先通关第 ${i} 课`,32,y+53,12,UI.paper.note,500);
+      this.button('demo-'+id,'图解',w-151,y+18,52,44,()=>this.showHelp(chapter),'quiet');
+      this.button('lesson-'+id,won?'重玩':open?'进入':'未解锁',w-93,y+18,65,44,()=>{if(open)void s.start(id);else this.notify('先完成上一课，即可解锁');},open?'primary':'quiet');
+      y+=88;
     }
-    let end=start+ids.length*spacing-this.scroll;
-    if(!temporary&&p){this.button('lessons-atlas','征战舆图 · 查看解锁进度 ›',20,end,w-40,44,()=>this.openAtlas(),'secondary');end+=54;}
-    end=this.paragraph('首关解锁正式对战。正式局派兵独胜后，战后封赏可选屯田、神速、扩军等兵法。',26,end+8,w-52,13,COLORS.muted,21)+20;
-    if(temporary)end=this.paragraph('这次练兵没有奖励，原对局和待领奖励会保留。',24,end,w-48,13,COLORS.muted,21)+12;
-    this.endScroll(first,start,edge,end+12);
+    return this.paragraph('首课解锁正式对战。派兵独胜后，可在战报选择屯田、神速、扩军等兵法。',32,y+12,this.viewport.width-64,13,UI.text.body,20)+20;
   }
   private maneuverLock(id:CardId){
     const rule=MANEUVER_UNLOCKS.find(rule=>rule.id===id);
@@ -1032,6 +994,9 @@ export class GameView {
     const merit=`${rule.merit} 军功`,rank=rankName(rule.merit),goal='wins' in rule?`正式局胜 ${rule.wins} 场`:`完成 ${rule.completed} 场正式局`;
     const short='wins' in rule?`${rule.wins} 胜`:`${rule.completed} 局`;
     return {merit,goal,rank,short:`${merit}或 ${short}`,condition:`${merit}（${rank}）或${goal}`};
+  }
+  private loadoutCard(region:Region|null):ActiveCardId|undefined{
+    return SELECTABLE_ACTIVE_IDS.find(id=>region?.id==='equipped-'+id||region?.id==='reserve-'+id);
   }
   private chooseStrategy(id:ActiveCardId):void{
     const s=this.session,first=this.strategySwap;
@@ -1083,30 +1048,18 @@ export class GameView {
   private preparationOptions():void{
     const s=this.session,{width:w,height:h,top,bottom}=this.viewport,edge=h-bottom-12;
     const deferred=s.deferredChallenge,extra=deferred?54:0;
-    const y=Math.max(top+4,edge-416-extra),start=y+56,end=edge-74;
+    const y=Math.max(top+4,edge-260-extra),start=y+56,end=edge-74;
     this.regions=[];this.clippedStrategyRows.length=0;
     this.ctx.fillStyle='#100A06BF';this.ctx.fillRect(0,0,w,h);
     drawWarmCard(this.ctx,12,y,w-24,edge-y);
-    this.text('赛制与切磋',w/2,y+30,21,UI.text.title,600,'center',true);
-    this.scroll=Math.min(this.scroll,Math.max(0,start+284+extra-end));
-    const first=this.startScroll(start,end),row=start-this.scroll;
-    const tw=(w-64)/3;
-    if(s.mapMode==='preset')this.button('options-atlas','征战舆图 · 查看全部战场 ›',26,row+10,w-52,44,()=>this.openAtlas(),'secondary');
-    else for(const [i,template]of MAIN_ROUTE.entries())this.button(`map-${template}`,TOPOLOGY_NAMES[template],26+i*(tw+6),row+10,tw,44,()=>s.selectMap(template),s.selectedTemplate===template?'selected':'quiet');
-    const half=(w-60)/2;
-    this.button('map-mode',s.mapMode==='preset'?'固定阵型 · 切换':'随机生成 · 切换',26,row+64,half,44,()=>{
-      if(s.mapMode==='random'&&lockReason(s.profile!,s.selectedTemplate))this.openAtlas();
-      else s.selectMap(s.selectedTemplate,s.mapMode==='preset'?'random':'preset');
-    },'quiet');
-    if(s.mapMode==='random')this.button('map-reroll','随机换一张',34+half,row+64,half,44,()=>s.rerollMap(),'secondary');
-    else this.text('切到随机可换图',34+half*1.5,row+86,w<340?12:14,UI.text.muted,500,'center');
-    this.button('prepare-duration',`${s.matchDuration/60000} 分钟 · 切换`,26,row+118,half,44,()=>s.selectDuration(s.matchDuration===180000?240000:180000),'quiet');
-    this.button('prepare-difficulty',s.aiDifficulty==='beginner'?'入门电脑 · 切换':'普通电脑 · 切换',34+half,row+118,half,44,()=>s.selectDifficulty(s.aiDifficulty==='beginner'?'normal':'beginner'),'quiet');
-    this.button('campaign-import','输入战役令',26,row+172,half,44,()=>void this.importCampaign(),'quiet');
-    this.button('campaign-code','复制战役令',34+half,row+172,half,44,()=>{const code=s.preparationShareCode();if(code)void this.share({title:GAME_TITLE,code},true);},'quiet');
-    this.button('campaign-copy','邀请好友同图挑战',26,row+226,w-52,44,()=>{const code=s.preparationShareCode();if(code)void this.share({title:`${GAME_TITLE} · 同图挑战`,code});},'secondary');
-    if(deferred)this.button('campaign-deferred','载入好友挑战帖',26,row+280,w-52,44,()=>void this.importCampaign(deferred),'secondary');
-    this.endScroll(first,start,end,row+284+extra);
+    this.text('好友切磋',w/2,y+30,21,UI.text.title,600,'center',true);
+    this.scroll=Math.min(this.scroll,Math.max(0,start+118+extra-end));
+    const first=this.startScroll(start,end),row=start-this.scroll,half=(w-60)/2;
+    this.button('campaign-import','输入战役令',26,row+6,half,44,()=>void this.importCampaign(),'quiet');
+    this.button('campaign-code','复制战役令',34+half,row+6,half,44,()=>{const code=s.preparationShareCode();if(code)void this.share({title:GAME_TITLE,code},true);},'quiet');
+    this.button('campaign-copy','邀请好友同图挑战',26,row+60,w-52,44,()=>{const code=s.preparationShareCode();if(code)void this.share({title:`${GAME_TITLE} · 同图挑战`,code});},'secondary');
+    if(deferred)this.button('campaign-deferred','载入好友挑战帖',26,row+114,w-52,44,()=>void this.importCampaign(deferred),'secondary');
+    this.endScroll(first,start,end,row+118+extra);
     this.text(s.challenge?'修改地图或赛制将退出挑战':'地图、时长和难度仅本次启动有效',w/2,end+5,12,UI.text.muted,500,'center');
     this.button('prepare-options','返回布阵',26,edge-54,w-52,44,()=>this.togglePreparationOptions(),'primary');
   }
@@ -1130,12 +1083,12 @@ export class GameView {
     const bonus=gains.length?`本周加成 · ${gains.length} 项`:'本周暂无加成';
     const note=daily?`${best?.won?'今日首胜已领':`首胜军功 +${DAILY_FIRST_WIN_MERIT}`} · 北京时间当日开局并结算`:s.challenge?'换策保留挑战，仅修改地图或赛制才会退出':s.firstRandomAvailable
       ?`今日首图不换图，派兵并自然结算得军功 +${FIRST_RANDOM_MERIT}`:'';
-    const rules=()=>{this.modal={title:'布阵说明',body:[note,wind,daily?.description,best&&dailyBestLabel(best),'我方为红色，点城查看城防和首攻建议。',bonus,...gains].filter(Boolean).join('\n'),label:'返回布阵',single:true,run:()=>{}};};
+    const rules=()=>{this.modal={title:'布阵说明',body:[note,'夺下所有对手的最后一城即可获胜。时间到先比城数，再比总兵力。',wind,daily?.description,best&&dailyBestLabel(best),'我方为红色，点城查看城防和首攻建议。',bonus,...gains].filter(Boolean).join('\n'),label:'返回布阵',single:true,run:()=>{}};};
     const optionsW=Math.min(110,w/2-60);
     if(daily)this.text('每日一图',w-18,inset+27,w<340?13:16,UI.text.gold,600,'right');
-    else this.button('prepare-options','赛制与切磋',w-10-optionsW,inset+5,optionsW,44,()=>this.togglePreparationOptions(),'quiet');
+    else this.button('prepare-options','好友切磋',w-10-optionsW,inset+5,optionsW,44,()=>this.togglePreparationOptions(),'quiet');
     // Compress gutters first. On shorter screens keep the map legible and scroll the deck.
-    const meta=wind||daily?22:0,compact=available-meta<528&&available-meta>=495;
+    const meta=(wind||daily?22:0)+(s.mapMode==='random'?48:0),compact=available-meta<528&&available-meta>=495;
     const heading=compact?26:34,reserveHeading=compact?22:30,gap=compact?3:6,padding=compact?1:6;
     const room=available-44-meta-44-heading-2*gap-reserveHeading-padding;
     const cardH=Math.max(44,Math.min(62,Math.floor((room-226)/4)));
@@ -1147,33 +1100,40 @@ export class GameView {
     this.clippedStrategyRows.length=0;
     const first=this.startScroll(top,edge);let row=top-this.scroll;
     const modeW=w<340?78:92,mapW=w-48-modeW;
-    const label=`${map.name} · ${s.matchDuration/60000} 分钟`;
+    const label=daily?`${map.name} · ${s.matchDuration/60000} 分钟`:map.name;
     this.text(label,21,row+22,w<340?12:16,UI.text.title,600);
     this.text('换图 ›',20+mapW-4,row+22,w<340?12:14,UI.text.gold,600,'right');
     this.regions.push({id:'prepare-atlas',label:`${label}，切换地图，${s.aiDifficulty==='beginner'?'入门':'普通'}电脑${wind?'，风向 '+wind:''}`,x:20,y:row,w:mapW,h:44,run:()=>this.openAtlas()});
-    this.textButton('map-daily',daily?'切回常规':'每日一图',w-20-modeW,row,modeW,44,()=>{s.selectDaily(!daily);this.scroll=0;});
+    if(s.mapMode==='random')this.textButton('map-reroll','换一张',w-20-modeW,row,modeW,44,()=>s.rerollMap());
+    else this.textButton('map-daily',daily?'切回常规':'每日一图',w-20-modeW,row,modeW,44,()=>{s.selectDaily(!daily);this.scroll=0;});
     row+=44;
     this.regions.push({id:'map-preview',label:'打开征战舆图',x:20,y:row,w:w-40,h:mh,run:()=>this.openAtlas()});
     this.miniature(preview,row,mh);row+=mh;
-    if(meta){
-      this.text(daily?`${daily.name} · ${daily.description}`:`风向  ${wind}`,w/2,row+13,w<340?11:13,UI.text.gold,500,'center');row+=meta;
+    if(s.mapMode==='random'){
+      const tw=(w-52)/3;
+      for(const [i,template]of MAIN_ROUTE.entries())this.button('map-'+template,TOPOLOGY_NAMES[template],20+i*(tw+6),row,tw,44,()=>s.selectMap(template),s.selectedTemplate===template?'selected':'quiet');
+      row+=48;
     }
-    const previewBonus=gains.length?`本周 · ${gains.join(' · ')}`:bonus;
-    const summary=this.lines(previewBonus,w-132,12).length===1?previewBonus:bonus;
+    if(wind||daily){
+      this.text(daily?`${daily.name} · ${daily.description}`:`风向  ${wind}`,w/2,row+13,w<340?11:13,UI.text.gold,500,'center');row+=22;
+    }
     const tag=s.firstRandomAvailable?`今日首图 +${FIRST_RANDOM_MERIT}`:s.challenge?'同图挑战':daily?best?.won?'已独胜':`首胜 +${DAILY_FIRST_WIN_MERIT}`:'';
-    if(row>=top&&row+44<=edge){
-      this.text(tag?bonus:summary,21,row+22,tag&&w<340?10:12,UI.text.body,500);
-      if(tag)this.text(tag,w/2+4,row+22,w<340?10:12,UI.text.gold,500,'center');
-      this.text('？规则说明',w-21,row+22,13,UI.text.gold,500,'right');
+    const infoW=daily?w-40:Math.floor((w-52)/3);
+    if(!daily){
+      this.button('prepare-duration',`${s.matchDuration/60000} 分钟 ⇄`,20,row,infoW,44,()=>s.selectDuration(s.matchDuration===180000?240000:180000),'quiet');
+      this.button('prepare-difficulty',s.aiDifficulty==='beginner'?'入门电脑':'普通电脑',26+infoW,row,infoW,44,()=>s.selectDifficulty(s.aiDifficulty==='beginner'?'normal':'beginner'),'quiet');
     }
-    this.regions.push({id:'prepare-info',label:bonus+'，规则说明',x:20,y:row,w:w-40,h:44,run:rules});
+    if(daily)this.text(tag,21,row+22,12,UI.text.body,500);
+    const infoLabel=daily?'规则说明':tag||'规则说明';
+    this.textButton('prepare-info',infoLabel,w-20-Math.min(100,infoW),row,Math.min(100,infoW),44,rules);
+    const info=this.regions[this.regions.length-1];if(info?.id==='prepare-info')info.label+=`，${bonus}，规则说明`;
     this.strategyArt.line(20,row+43,w-20,row+43,'#CCA56766');
     row+=44;
     const equipped=s.strategyLoadout,side=w<340?12:20,cell=(w-2*side-8)/2,picked=this.strategySwap;
     const availableCount=s.profile!.unlockedActiveManeuvers.length,noReserve=availableCount===equipped.length;
-    const hint=!picked?this.scroll<overflow?'上滑选策，长按看详情':'轻点选卡或换位，长按看详情':equipped.includes(picked)?noReserve?'点另一张上阵卡调序':'点备选替换，点上阵调序':'点击要换下的上阵卡';
+    const hint=!picked?this.scroll<overflow?'上滑选策，长按看详情':'点选或拖动换位，长按看详情':equipped.includes(picked)?noReserve?'点另一张上阵卡调序':'点备选替换，点上阵调序':'点击要换下的上阵卡';
     this.text(noReserve?`上阵策略（${equipped.length} 张）`:`上阵策略（${availableCount} 选 ${equipped.length}）`,20,row+heading/2,16,UI.text.gold,600);
-    if(picked)this.text(`已选 ${CARDS[picked].name}`,w-20,row+heading/2,12,UI.text.gold,500,'right');
+    if(picked||gains.length)this.text(picked?`已选 ${CARDS[picked].name}`:bonus,w-20,row+heading/2,w<340?10:12,UI.text.gold,500,'right');
     row+=heading;
     for(const [i,id]of equipped.entries()){
       this.preparationCard(preview,id,i+1,side+(i%2)*(cell+8),row+Math.floor(i/2)*(cardH+gap),cell,cardH);
@@ -1198,6 +1158,8 @@ export class GameView {
     this.text(hint,w/2,startY-15,w<340?12:13,'#D8BD85',500,'center');
     this.button('start-arena',daily?`挑战每日一图 · ${s.matchDuration/60000} 分钟`:s.challenge?'接受挑战 · 开始':'快速开始',20,startY,w-40,60,()=>{void s.startFormal();},'primary');
     if(daily)this.regions[this.regions.length-1]!.label+=`，每日词缀 ${daily.name}，${daily.description}，${note}`;
+    const drag=this.gesture,dragged=drag&&drag.axis==='horizontal'&&this.loadoutCard(drag.region);
+    if(drag&&dragged)drawStrategyIllustration(this.ctx,drag.point.x-25,drag.point.y-52,50,46,dragged,false,false);
     if(this.prepareOptionsOpen){this.scroll=optionsScroll;this.preparationOptions();}
   }
   private battle(interactive=true):void{
@@ -1222,7 +1184,7 @@ export class GameView {
     this.board={x:(w-360*kx)/2,y:spaced?fieldTop-north*k+slack/2:boardY,k,kx};
     const nightPanel=this.nightPanel;this.nightPanel=false;
     const terrainPoint=(p:Point)=>this.point(p);
-    const {map,landforms,edges:terrainEdges,routes}=this.drawMapTerrain(b,terrainPoint,k,w,h,h-bottom-footer);
+    const {map,landforms,edges:terrainEdges}=this.drawMapTerrain(b,terrainPoint,k,w,h,h-bottom-footer);
     // Reserve city feedback before cosmetic river and marching particles.
     let pulseCost=0;
     const badges=new Map(b.camps.map(camp=>{
@@ -1338,7 +1300,6 @@ export class GameView {
       return [camp.id,items];
     }));
     const upgradeTargets=new Map<string,Rect&{hint:Rect;arrow:Rect}>();
-    const attributes=this.attributes;attributes.clear();
     let badgeBottom=0;
     const showUpgrade=interactive&&!this.card&&(!g||g.region?.id.startsWith('upgrade-camp-'))&&!this.upgradePending&&!s.busy&&b.status==='running'&&!b.awaitingFirstDispatch;
     for(const camp of b.camps){
@@ -1410,11 +1371,6 @@ export class GameView {
     }
     separateMarchCounts(labels,bounds,protectedAreas);
     this.armyBadges=labels;
-    for(const camp of b.camps){
-      if(map.tutorial&&!camp.ability&&cue?.landmark===camp)continue;
-      const rect=this.attributeSlot(this.point(camp),this.campVisual(camp).roof,camp,top+83,routes,labels);
-      attributes.set(camp.id,rect);obstacles.push(rect);
-    }
     const validCities=new Set<string>();
     if(this.card){
       this.ctx.save();this.ctx.fillStyle='rgba(0,0,0,0.2)';
@@ -1565,13 +1521,6 @@ export class GameView {
       if(pulse&&pulse.kind!=='grain')drawCityAbilityPulse(this.ctx,p,pulse.kind,b.gameMs-pulse.at,reduced||crowded,fxScale);
       drawCityPlaque(this.ctx,badge,camp,campCapacity(camp,owner),b.gameMs,reduced,active,upgradeTargets.has(camp.id));
       const items=statuses.get(camp.id)!;
-      const slot=attributes.get(camp.id);
-      if(slot)this.drawAttribute(slot,fieldBadge(camp));
-      if(cue?.landmark===camp&&!items.length&&!slot){
-        const label=this.campName(camp),y=Math.max(top+90,this.campVisual(camp).roof-10);
-        this.fieldText(label,p.x,y,11,'#FFF0B7');
-        obstacles.push({x:p.x-26,y:y-8,w:52,h:16});
-      }
       for(const item of items){
         this.ctx.font='600 11px sans-serif';
         cardSymbol(this.ctx,item.x-this.ctx.measureText(item.value).width/2-1,item.y,4.5,item.symbol);
@@ -1899,41 +1848,6 @@ export class GameView {
     if(e.type==='card')return tacticImpactDuration(e.reason);
     return e.type==='upgrade'?500:160;
   }
-  private attributeSlot(p:Point,roof:number,camp:Camp,top:number,routes:readonly {from:Point;to:Point}[],labels:ReadonlyMap<string,Rect>):Rect{
-    const compact=this.board.k<.8,w=camp.ability?(compact?40:46):24,h=compact?16:19;
-    const y=Math.max(top,roof-h-3),side=p.x<this.viewport.width/2?1:-1;
-    const rect={x:Math.max(2,Math.min(this.viewport.width-w-2,p.x-w/2)),y,w,h};
-    // Try the roofline first, then the two eaves when a road enters from above.
-    let best=-Infinity;
-    for(const offset of [0,side,-side]){
-      const x=p.x+offset*(w/2+10);
-      if(x-w/2<2||x+w/2>this.viewport.width-2)continue;
-      const cy=y+h/2+(offset?Math.min(8,(p.y-roof)*.25):0),center={x,y:cy};
-      let gap=Infinity;
-      for(const {from,to} of routes){
-        const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
-        if(!length)continue;
-        const reach=(Math.abs(dy)*w+Math.abs(dx)*h)/(2*length);
-        gap=Math.min(gap,segmentDistance(center,from,to)-reach);
-      }
-      if(!offset&&y+h>roof+2)gap-=100;
-      for(const r of labels.values())if(Math.abs(x-r.x-r.w/2)<(w+r.w)/2&&Math.abs(cy-r.y-r.h/2)<(h+r.h)/2){gap-=200;break;}
-      if(gap>best){best=gap;rect.x=x-w/2;rect.y=cy-h/2;}
-      if(gap>=7)break;
-    }
-    return rect;
-  }
-  private drawAttribute({x,y,w,h}:Rect,text:string):void{
-    const c=this.ctx;
-    c.save();rounded(c,x,y,w,h,h/2);c.fillStyle='#211B15ED';c.fill();
-    if(text.includes('·')){
-      c.save();c.clip();c.fillStyle='#80502777';c.fillRect(x+w/2,y,w/2,h);c.restore();
-    }
-    c.strokeStyle='#D8BA82C4';c.lineWidth=.85;c.stroke();
-    c.font='700 '+(h<18?11:13)+'px sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.fillStyle='#FFF2D0';c.fillText(text,x+w/2,y+h/2+.5,w-6);
-    c.restore();
-  }
   private fieldText(value:string,x:number,y:number,size:number,color:string):void{
     const c=this.ctx;c.save();c.font=`${size===11?600:700} ${size}px sans-serif`;c.textAlign='center';c.textBaseline='middle';
     c.lineJoin='round';c.strokeStyle='#26180FEF';c.lineWidth=3;c.strokeText(value,x,y);c.fillStyle=color;c.fillText(value,x,y);c.restore();
@@ -2105,24 +2019,40 @@ export class GameView {
     const expired=this.session.expired&&!this.session.temporary;
     this.modal={danger:true,title:expired?'结束超时对局？':'放弃本局？',body:formal?'放弃不扣军功，不获兵法或周胜。':'本局不计军功。放弃后可重新练兵，不影响已保存的正式进度。',label:expired?'结束超时对局':'确认放弃',run:()=>void this.session.forfeit()};
   }
+  private toggleResultDetails():void{
+    this.detailRevision++;
+    if(!this.resultDetailsOpen)this.reportScroll=this.scroll;
+    this.resultDetailsOpen=!this.resultDetailsOpen;
+    this.scroll=this.resultDetailsOpen?0:this.reportScroll;
+  }
   private result():void{
     const s=this.session,p=s.profile,record=s.temporary?null:p?.latestResult,r=s.temporary?s.temporary.battle.result:record?.result;
     const previous=!!record&&!!p?.activeMatch&&p.choice?.state!=='pending';
     const glory=r&&record?.modeId==='arena-four'?resultHighlight(r,record.highlight):null;
     const pending=!s.temporary&&p?.choice?.state==='pending';
-    const returnToChoice=()=>{if(!s.busy)s.page='choice';};
-    const toggleDetails=()=>{this.resultDetailsOpen=!this.resultDetailsOpen;this.scroll=0;};
+    let rewardsOffset=0;
+    const toggleDetails=()=>this.toggleResultDetails();
     const {width:w,height:h,top,bottom:safeBottom}=this.viewport,bottom=h-safeBottom,a=this.strategyArt,c=this.ctx;
     const mood=resultMood(r);
     drawReportScene(c,w,h,top,safeBottom,mood,this.resultDetailsOpen);this.strategyHeader(this.resultDetailsOpen?'战局复盘':previous?'上局战报':'战报',()=>{
-      if(this.resultDetailsOpen)toggleDetails();else if(pending)returnToChoice();else void s.acknowledge();
+      if(this.resultDetailsOpen)toggleDetails();else if(!s.busy&&!s.rewardBusy)void s.acknowledge();
     });
     const shareable=!!record?.campaignCode&&record.modeId==='arena-four'&&!!r,footer=128;
     const start=top+62*w/375,contentBottom=bottom-footer,y=start-this.scroll;
+    if(!r&&pending){
+      // A saved reward can outlive the corresponding report.
+      const first=this.startScroll(start,contentBottom);
+      const end=this.reportRewards(y+10,start,contentBottom);
+      this.endScroll(first,start,contentBottom,end);
+      const selected=this.selectedChoice;
+      if(selected)this.wide('claim',`领${CARDS[selected].short}回首页`,bottom-108,()=>{if(!s.busy&&!s.rewardBusy)void s.claim(selected);},true);
+      this.textButton('result-home','回首页',20,bottom-54,w-40,44,()=>void s.acknowledge());
+      return;
+    }
     if(!r){
       const note=record?.settlementKind==='forfeit'?'本局已放弃，不扣军功，没有战赏或周胜。':'本局未产生战绩。';
       this.paragraph(note,28,y+30,w-56);this.wide('result-home','返回首页',bottom-70,()=>void s.acknowledge());return;}
-    const first=this.startScroll(start,contentBottom),won=r.independentWinner==='P',tied=r.playerRank===1&&!won,compact=contentBottom-start<440;
+    const first=this.startScroll(start,contentBottom),won=r.independentWinner==='P',tied=r.playerRank===1&&!won,compact=pending||contentBottom-start<440;
     const heroH=compact?56:92,elapsed=Math.max(0,this.now-this.pageStarted),quiet=!!p?.settings.reducedMotion;
     const own=scoreOf(r),col=(w-56)/3,challenge=shareable?parseCampaign(record.challengeCode):null,opponent=challenge?.score;
     let row=y+16;
@@ -2166,6 +2096,10 @@ export class GameView {
         const caption=[detail,count].filter(Boolean).join(' · ');
         this.text(caption,w/2,row+48,Math.min(13,(w-76)/Math.max(1,caption.length)),UI.text.body,500,'center');
         row+=84;
+      }
+      if(pending){
+        rewardsOffset=row-y;
+        row=this.reportRewards(row,start,contentBottom);
       }
       if(own&&opponent){
         const {outcome,text}=compareChallenge(own,opponent);
@@ -2265,14 +2199,25 @@ export class GameView {
       this.wide('current-match',s.expired?'结束超时对局':'继续当前对局',bottom-112,()=>{if(!s.busy){if(s.expired)this.confirmForfeit();else if(!record.resultAcknowledged)void s.acknowledge('pause');else s.primary();}},true);
     }else if(!s.temporary&&s.canContinueChallenge&&!challenge&&!record?.daily){
       this.wide('continue-challenge','继续好友挑战',bottom-112,()=>void s.continueChallenge(),true);
+    }else if(pending){
+      const selected=this.selectedChoice as PassiveCardId|null;
+      const valid=selected&&p.choice!.candidateIds.includes(selected)&&belowRewardCap(selected,p.passiveLevels)&&Number.isSafeInteger(passiveLevel(p,selected)+1);
+      if(this.resultDetailsOpen||!valid){
+        this.wide('result-rewards',this.resultDetailsOpen?'返回战报选赏':'选择兵法',bottom-112,()=>{
+          if(this.resultDetailsOpen){toggleDetails();return;}
+          const offset=Math.min(this.maxScroll,rewardsOffset);
+          if(this.scroll===offset)this.notify('点选一张兵法，再选择领赏去向');
+          this.scroll=offset;
+        },true);
+      }else{
+        const bw=(w-48)/2;
+        const label=record?.daily&&record.daily.date!==s.today?'领赏看今日图':challenge||record?.daily?'领赏再战此图':record?.openedStage?'领赏去布阵':'领赏再战';
+        this.button('again',label,20,bottom-112,bw,50,()=>{if(!s.busy&&!s.rewardBusy)void s.claim(selected,'again');},'primary');
+        this.button('result-atlas','领赏换图',28+bw,bottom-112,bw,50,()=>{if(!s.busy&&!s.rewardBusy)void s.claim(selected,'atlas');});
+      }
     }else if(challenge||record?.daily){
-      const again=()=>void s.replayChallenge(),bw=(w-48)/2;
-      const replayLabel=record?.daily&&record.daily.date!==s.today?'查看今日地图':'再战此图';
-      if(pending){
-        this.button('result-rewards','领取战赏',20,bottom-112,bw,50,returnToChoice,'primary');
-        this.button('again',replayLabel,28+bw,bottom-112,bw,50,again);
-      }else this.wide('again',replayLabel,bottom-112,again,true);
-    }else if(pending)this.wide('result-rewards','领取战赏',bottom-112,returnToChoice,true);
+      this.wide('again',record?.daily&&record.daily.date!==s.today?'查看今日地图':'再战此图',bottom-112,()=>void s.replayChallenge(),true);
+    }
     else if(won&&record?.mapId==='L01'){
       const bw=(w-48)/2;
       this.button('start-formal','开始正式对战',20,bottom-112,bw,50,()=>{
@@ -2296,7 +2241,10 @@ export class GameView {
     }else if(record?.openedStage)this.wide('again',`布阵 · ${TOPOLOGY_NAMES[record.openedStage]}`,bottom-112,()=>{if(!s.busy)void s.acknowledge('prepare');},true);
     else this.wide('again','再战一局',bottom-112,()=>{if(s.busy)return;void(async()=>{await s.acknowledge('prepare');if(s.page==='prepare'&&!s.error)void s.startFormal();})();},true);
     this.textButton('result-details',this.resultDetailsOpen?'返回战报 ‹':shareable?'战局复盘 · 分享 ›':'战局复盘 ›',20,bottom-53,(w-48)/2,44,toggleDetails);
-    this.textButton('result-home',!p?'返回存档恢复':'回首页',w/2+4,bottom-53,(w-48)/2,44,()=>{if(!s.busy)void s.acknowledge('home');});
+    if(pending&&this.selectedChoice&&!this.resultDetailsOpen){
+      const id=this.selectedChoice;
+      this.textButton('claim',`领${CARDS[id].short}回首页`,w/2+4,bottom-53,(w-48)/2,44,()=>{if(!s.busy&&!s.rewardBusy)void s.claim(id);});
+    }else this.textButton('result-home',!p?'返回存档恢复':'回首页',w/2+4,bottom-53,(w-48)/2,44,()=>{if(!s.busy)void s.acknowledge('home');});
   }
   private resultBadge(matchId:string,before:number,after:number,x:number,y:number,row:number):void{
     const c=this.ctx,feedback=this.resultFeedback?.matchId===matchId?this.resultFeedback:null;
@@ -2312,10 +2260,6 @@ export class GameView {
     if(promotion&&progress<1){c.save();c.globalAlpha=(1-progress)*.65;rounded(c,20,row,this.viewport.width-40,78,16);c.strokeStyle=COLORS.player;c.lineWidth=2;c.stroke();c.restore();}
   }
   private expiry():string{const p=this.session.profile!;const date=new Date(nextWeekAt(p.weekId)+8*3600000).toISOString().slice(5,10);return `北京时间 ${date} 周一 00:00 到期`;}
-  private choice():void{
-    if(this.session.profile?.choice?.state==='pending'){this.paintedChoice();return;}
-    const y=this.header('战后封赏',()=>void this.session.acknowledge());this.paragraph(this.session.profile?.choice?.state==='claimed'?'本次奖励已领取。':'本次封赏已结束。未领奖励于北京时间周一零点到期。',22,y+30,this.viewport.width-44);
-  }
   private library():void{this.paintedLibrary();}
   private openCardDetails(id:CardId):void{this.detailRevision++;this.librarySelection=id;this.detailScroll=0;this.detailMaxScroll=0;this.cardRulesOpen=false;this.gesture=null;}
   private closeCardDetails():void{this.detailRevision++;this.librarySelection=null;this.detailScroll=0;this.detailMaxScroll=0;this.cardRulesOpen=false;this.gesture=null;}
@@ -2350,10 +2294,9 @@ export class GameView {
   private endStrategyContent(l:StrategyLayout):void{
     this.ctx.restore();const width=this.viewport.width;
     this.regions=this.regions.flatMap((r,i)=>{if(i<l.first)return[r];const x=Math.max(0,r.x),right=Math.min(width,r.x+r.w),y=Math.max(l.clipTop,r.y),bottom=Math.min(l.clipBottom,r.y+r.h);return right-x>=44&&bottom-y>=44?[{...r,x,y,w:right-x,h:bottom-y}]:[];});
-    if(this.carouselArea){const a=this.carouselArea;a.y=Math.max(a.y,l.clipTop);a.h=Math.max(0,Math.min(a.bottom,l.clipBottom)-a.y);}
   }
   private selectStrategy(id:CardId,details=false):void{
-    if(this.session.busy)return;
+    if(this.session.busy||this.session.rewardBusy)return;
     const p=this.session.profile!,choice=p.choice;if(choice?.state!=='pending'||!choice.candidateIds.includes(id as PassiveCardId))return;
     const value=passiveLevel(p,id as PassiveCardId);
     if(!belowRewardCap(id,p.passiveLevels)){this.notify('扩军已满层，无法再领取');return;}
@@ -2361,25 +2304,6 @@ export class GameView {
     this.selectedChoice=id;
     this.strategyDeck.select(id,this.now,!!this.session.profile?.settings.reducedMotion);
     if(details)this.openCardDetails(id);
-  }
-  private strategyCarousel(l:StrategyLayout,y:number,height:number,ids:readonly CardId[]):void{
-    const deck=this.strategyDeck,position=deck.sample(this.now,this.session.profile!.settings.reducedMotion),a=this.strategyArt,focus=deck.focus;
-    const ordered=ids.map((id,i)=>({id,d:i-position})).filter(o=>Math.abs(o.d)<2.5).sort((x,z)=>Math.abs(z.d)-Math.abs(x.d));
-    for(const {id,d}of ordered){
-      const t=Math.min(1,Math.abs(d)),w=165-t*51,h=height*(1-t*.28);
-      a.card(id,187.5+d*132-w/2,y+(height-h)/2,w,h,id===focus&&t<.5,d*.13,false);
-    }
-    const index=focus?ids.indexOf(focus):0;
-    if(ids.length>1){
-      if(this.session.page==='result')a.ornament(y+height+16,rewardTitle(ids.length));
-      else a.text(`‹   ${index+1} / ${ids.length}   ›`,187.5,y+height+16,13,'#E4CAA1');
-    }
-    this.carouselArea={x:0,y:l.origin+y*l.k,w:this.viewport.width,h:height*l.k,bottom:l.origin+(y+height)*l.k,scale:l.k};
-    for(const [i,id]of ids.entries()){
-      const rel=i-index;if(Math.abs(rel)>1)continue;
-      const x=rel<0?6:rel>0?278:102,w=rel===0?171:91,h=rel===0?height:height*.72;
-      this.strategyRegion(l,`choice-${id}`,`选择${CARDS[id].name}`,x,y+(height-h)/2,w,h,()=>this.selectStrategy(id,rel===0));
-    }
   }
   private paintedLibrary():void{
     const p=this.session.profile!,{width:w,height:h,top,bottom}=this.viewport,a=this.strategyArt;
@@ -2454,59 +2378,50 @@ export class GameView {
   private confirmAbandonChoice():void{
     this.modal={danger:true,title:'确定放弃本次奖励？',body:'放弃后本次战赏不再补发。',label:'确认放弃',run:()=>void this.session.abandonChoice()};
   }
-  private paintedChoice():void{
-    const s=this.session,p=s.profile!,choice=p.choice!,{width:w,height:h,bottom}=this.viewport,a=this.strategyArt,c=this.ctx;
-    this.strategyDeck.configure(`reward:${p.generation}:${p.weekId}:${choice.choiceId}:${choice.candidateIds.join(',')}`,choice.candidateIds,this.selectedChoice);
-    this.strategyHeader('战后封赏',()=>void s.acknowledge());
-    if(choice.candidateIds.length===0){
-      this.paragraph('暂无可领取的奖励。',24,this.viewport.top+100,w-48);
-      this.button('abandon-choice','放弃奖励',20,h-bottom-56,w-40,50,()=>this.confirmAbandonChoice(),'danger');
-      return;
+  private reportRewards(y:number,top:number,bottom:number):number{
+    const s=this.session,p=s.profile!,choice=p.choice!,ids=choice.candidateIds,w=this.viewport.width;
+    const deck=this.strategyDeck,side=24,gap=6,width=(w-side*2-gap*(ids.length-1))/Math.max(1,ids.length);
+    deck.configure(`reward:${p.generation}:${p.weekId}:${choice.choiceId}:${ids.join(',')}`,ids,this.selectedChoice);
+    const focus=deck.focus as PassiveCardId|null;
+    if(!focus){this.textButton('abandon-choice','放弃奖励',side,y,w-2*side,44,()=>this.confirmAbandonChoice());return y+48;}
+    const id=(this.selectedChoice??focus) as PassiveCardId,value=passiveLevel(p,id),after=value+choice.grantQuantity;
+    const capped=!belowRewardCap(id,p.passiveLevels),allowed=!capped&&Number.isSafeInteger(after);
+    if(!this.selectedChoice&&allowed&&!p.latestResult?.result)this.selectedChoice=id;
+    this.text(rewardTitle(ids.length),side,y+20,17,UI.text.gold,600,'left',true);
+    if(choice.refreshed||s.rewardBusy)this.text(choice.refreshed?'本场已换':'处理中…',w-side,y+20,13,UI.text.muted,500,'right');
+    else if(canRefreshChoice(choice,p.passiveLevels))this.textButton('refresh-choice',s.rewardsEnabled?(s.rewardDemo?'演示 · 换一批':'观看换一批'):'免费换一批',w-side-108,y,108,44,()=>{
+      if(s.busy||s.rewardBusy)return;
+      if(s.rewardsEnabled)this.rewardPrompt('choice-reroll');else void s.rerollChoice();
+    });
+    y+=46;
+    const height=88,visibleTop=Math.max(top,y),visibleBottom=Math.min(bottom,y+height);
+    if(visibleBottom-visibleTop>=44)this.carouselArea={x:side,y:visibleTop,w:w-2*side,h:visibleBottom-visibleTop,scale:w/375};
+    const position=deck.sample(this.now,p.settings.reducedMotion);
+    for(const [i,key]of ids.entries()){
+      const x=side+i*(width+gap),cx=x+width/2,chosen=this.selectedChoice===key;
+      const active=chosen||this.gesture?.region?.id==='choice-'+key;
+      drawWarmCard(this.ctx,x,y,width,height,active);
+      drawStrategyIllustration(this.ctx,cx-24,y+5,48,46,key,false,false);
+      this.text(CARDS[key].name,cx,y+65,w<340?13:16,active?UI.paper.ink:UI.text.title,600,'center',true);
+      this.regions.push({id:'choice-'+key,label:`${chosen?'已选，再点查看':'选择'}${CARDS[key].name}`,x,y,w:width,h:height,run:()=>this.selectStrategy(key,chosen)});
     }
-    const focus=this.strategyDeck.focus&&choice.candidateIds.includes(this.strategyDeck.focus as PassiveCardId)?this.strategyDeck.focus:choice.candidateIds[Math.floor(choice.candidateIds.length/2)]!;
-    const id=this.selectedChoice&&choice.candidateIds.includes(this.selectedChoice as PassiveCardId)?this.selectedChoice:focus,card=CARDS[id],value=passiveLevel(p,id as PassiveCardId);
-    const capped=!belowRewardCap(id,p.passiveLevels),receivable=!capped&&Number.isSafeInteger(value+choice.grantQuantity);
-    if(!this.selectedChoice&&receivable)this.selectedChoice=id;
-    const stock=capped?(choice.candidateIds.length===1?'扩军已满层，无法再领取':'扩军已满层，请选择其他兵法'):receivable?`层数 ${value} → ${value+choice.grantQuantity}`:'数量超出可保存范围';
-    const {bonus,milestone}=receivable
-      ?passiveRewardPreview(id as PassiveCardId,value,value+choice.grantQuantity):{bonus:'',milestone:''};
-    const footer=136,stockLines=this.lines(stock,321,15,true),available=this.strategyHeight(footer);
-    const compact=available<480,heading=compact?43:96;
-    const perkLines=this.lines(milestone,315,13,true),bonusHeight=bonus?24+perkLines.length*22:0;
-    const infoHeight=49+stockLines.length*23+Math.max(bonusHeight,46),pager=choice.candidateIds.length>1?34:12;
-    const cardHeight=Math.max(115,Math.min(250,available-heading-infoHeight-pager-12));
-    const used=heading+cardHeight+pager+infoHeight,gap=Math.max(0,(available-used)/4);
-    const l=this.strategyContent(used,footer),cardY=heading+gap*2;
-    const title=rewardTitle(choice.candidateIds.length);
-    if(compact)a.ornament(gap+20,title);
-    else{a.text(title,187.5,gap+36,32);a.seal('赏',300,gap+36);a.line(80,gap+78,295,gap+78);}
-    this.strategyCarousel(l,cardY,cardHeight,choice.candidateIds);
-    const infoY=cardY+cardHeight+pager+gap;
-    drawWarmCard(c,16,infoY,343,infoHeight);
-    const summaryY=infoY+(infoHeight-stockLines.length*23-bonusHeight)/2;
-    a.text(capped?card.name:bonus?card.name+' · 本周正式局生效':STRATEGY_DETAILS[id].summary,187.5,summaryY,18,'#F6E1B6');
-    let row=summaryY+27;
-    for(const line of stockLines){a.text(line,187.5,row,15,receivable?'#E4C186':'#E7A282');row+=23;}
-    if(bonus)a.text(bonus,187.5,row,15,'#E4C186');
-    perkLines.forEach((line,i)=>a.text(line,187.5,row+24+i*22,13,'#E1CDAB'));
-    this.endStrategyContent(l);
-    const selected=this.selectedChoice&&choice.candidateIds.includes(this.selectedChoice as PassiveCardId)?this.selectedChoice:null;
-    const allowed=selected&&receivable;
-    c.fillStyle='#15110FEF';c.fillRect(0,h-bottom-footer,w,footer);
-    this.text(this.expiry(),w/2,h-bottom-footer+13,12,UI.text.gold,500,'center');
-    const buttonId='claim',buttonY=h-bottom-106;
-    const showRefresh=choice.refreshed||canRefreshChoice(choice,p.passiveLevels),refreshWidth=showRefresh?Math.min(124,Math.floor((w-48)*.39)):0;
-    if(showRefresh){
-      if(choice.refreshed||s.rewardBusy)this.text(choice.refreshed?'本场已换':'处理中…',20+refreshWidth/2,buttonY+25,14,UI.text.muted,500,'center');
-      else this.button('refresh-choice',s.rewardsEnabled?(s.rewardDemo?'演示 · 换一批':'观看换一批'):'免费换一批',20,buttonY,refreshWidth,50,()=>{
-        if(s.busy||s.rewardBusy)return;
-        if(s.rewardsEnabled)this.rewardPrompt('choice-reroll');else void s.rerollChoice();
-      },'secondary');
+    if(this.selectedChoice||this.gesture?.axis==='horizontal'){
+      const x=side+Math.max(0,Math.min(ids.length-1,position))*(width+gap);
+      this.ctx.fillStyle=UI.text.gold;this.ctx.fillRect(x+6,y+height-3,width-12,3);
     }
-    const claimX=showRefresh?28+refreshWidth:20;
-    this.button(buttonId,selected?`领赏 · ${CARDS[selected].short} ×${choice.grantQuantity}`:'请先选择兵法',claimX,buttonY,w-claimX-20,50,()=>{if(selected&&!s.busy&&!s.rewardBusy)void s.claim(selected);},allowed?'primary':'secondary');
-    if(!allowed)this.regions=this.regions.filter(r=>r.id!==buttonId);
-    this.textButton('abandon-choice','放弃奖励',20,h-bottom-52,w-40,44,()=>this.confirmAbandonChoice());
+    y+=height+18;
+    if(allowed&&this.selectedChoice){
+      const {bonus,milestone}=passiveRewardPreview(id,value,after);
+      for(const line of [`层数 ${value} → ${after}`,bonus,milestone]){
+        for(const part of this.lines(line,w-48,13)){this.text(part,w/2,y,13,UI.text.body,500,'center');y+=20;}
+      }
+    }else{
+      const note=capped?'扩军已满层，请选择其他兵法':allowed?'点选兵法，再点查看详情':'数量超出可保存范围';
+      this.text(note,w/2,y,13,UI.text.body,500,'center');y+=20;
+    }
+    this.text(this.expiry(),w/2,y,12,UI.text.muted,500,'center');y+=12;
+    this.textButton('abandon-choice','放弃奖励',side,y,w-side*2,44,()=>this.confirmAbandonChoice());
+    return y+50;
   }
   private drawCardSheet():void{
     const id=this.librarySelection!,card=CARDS[id],p=this.session.profile!,c=this.ctx,a=this.strategyArt,{width:w,height:h,bottom}=this.viewport;
@@ -2547,79 +2462,8 @@ export class GameView {
     this.strategyRegion(l,'card-rules',label,95,ruleY,185,buttonH,()=>{this.cardRulesOpen=!this.cardRulesOpen;this.detailScroll=0;});
     ruleLines.forEach((line,i)=>a.text(line,34,ruleY+buttonH+10+i*22,14,UI.paper.ink,'left'));
     this.endStrategyContent(l);c.fillStyle='#15110FEF';c.fillRect(0,h-bottom-64,w,64);
-    this.wide('card-sheet-done',this.session.page==='prepare'?'返回战前布阵':'返回战后封赏',h-bottom-56,()=>this.closeCardDetails(),true);
+    this.wide('card-sheet-done',this.session.page==='prepare'?'返回战前布阵':'返回战报',h-bottom-56,()=>this.closeCardDetails(),true);
   }
-  private ranks():void{
-    const p=this.session.profile!,w=this.viewport.width,start=this.mansionHeader('ranks'),y=start-this.scroll,bottom=this.viewport.height-this.viewport.bottom,first=this.startScroll(start-10,bottom);
-    const title=rankName(p.rankPoints),titleSize=this.lines(title,w-56,26).length>1?20:26;
-    const bannerHeight=Math.round(Math.max(86,Math.min(136,(bottom-start)*.23)));
-    drawRankStandard(this.ctx,w/2,y+bannerHeight/2,bannerHeight,p.rankPoints);
-    this.text('军',w/2,y+bannerHeight*.515,Math.round(bannerHeight*.29),UI.text.title,550,'center',true);
-    let row=y+bannerHeight+24;
-    for(const line of this.lines(title,w-56,titleSize)){this.text(line,w/2,row,titleSize,COLORS.ink,650,'center',true);row+=30;}
-    const merit=`军功 ${p.rankPoints}`,meritSize=this.lines(merit,w-56,26).length>1?18:26;
-    this.text(merit,w/2,row+6,meritSize,COLORS.player,650,'center');row+=38;
-    this.text('晋阶进度',32,row,12,COLORS.muted);this.text(`${p.rankPoints%30} / 30`,w-32,row,12,COLORS.muted,500,'right');
-    meritRuler(this.ctx,32,row+17,w-64,(p.rankPoints%30)/30);
-    this.text(`下一级还需 ${30-p.rankPoints%30} 军功`,w/2,row+47,14,COLORS.ink,500,'center');
-
-    const points=TIERED_MERIT,left=32,right=w-32,inner=w-64;
-    const paperTop=row+74;
-    const historyLines=this.lines(rankName(p.highestRankPoints),inner,18);
-    const metrics=[{label:'最高军功',value:String(p.highestRankPoints)},{label:'本周冠军',value:`${p.qualifiedArenaWins} 胜`}];
-    if(p.weeklyRecord)metrics.push(
-      {label:'上周胜场',value:`${p.weeklyRecord.lastWeekWins} 胜`},
-      {label:'已归档',value:`${p.weeklyRecord.archivedWeeks} 周`},
-      {label:'冠军累计',value:String(p.weeklyRecord.totalWins)},
-      {label:'最佳单周',value:`${p.weeklyRecord.bestWins} 胜`},
-    );
-    // Measure actual values before painting the paper: large saved integers never collide with labels.
-    const metricRows=metrics.map(metric=>{
-      this.ctx.font='600 16px sans-serif';const stacked=this.ctx.measureText(metric.value).width>inner-80;
-      const lines=this.lines(metric.value,stacked?inner:inner-80,16);
-      return {...metric,lines,stacked,height:stacked?22+lines.length*22:34};
-    });
-    const weekLines=p.weeklyRecord?this.lines(`${p.weeklyRecord.lastWeekId} 起的一周`,inner,12):[];
-    const ruleNotes=this.lines(`派兵出战，独占鳌头得军功 +${points.champion}，记周胜一场。快战满 ${participationMinimumMs(180000)/1000} 秒或标准局战斗满 ${participationMinimumMs(240000)/1000} 秒并自然结算，并列第一 +${points.tied}，可再选一张兵法，第二 +${points.second}、第三 +${points.third}。第四或放弃不扣军功。`,inner,13);
-    const names=['军司马','都尉','校尉','中郎将','偏将军','车骑将军','骠骑将军','大将军'];
-    const routes=names.map((name,i)=>({name,points:30+i*150,lines:this.lines(i===7?'1080 军功起 · 小级持续增加':`${30+i*150} 军功起 · 每衔五级`,inner-28,12)}));
-    const historyHeight=58+historyLines.length*25+metricRows[0]!.height+metricRows[1]!.height;
-    const weekHeight=p.weeklyRecord?62+weekLines.length*18+metricRows.slice(2).reduce((n,r)=>n+r.height,0):0;
-    const rulesHeight=this.rankRulesOpen?routes.reduce((n,r)=>n+32+r.lines.length*18,0)+4+ruleNotes.length*22:0;
-    const paperHeight=historyHeight+weekHeight+84+rulesHeight;
-    drawWarmCard(this.ctx,16,paperTop,w-32,paperHeight,true);this.nightPanel=true;
-    const divider=(yy:number)=>{this.ctx.strokeStyle='#8D73523D';this.ctx.lineWidth=1;this.ctx.beginPath();this.ctx.moveTo(left,yy);this.ctx.lineTo(right,yy);this.ctx.stroke();};
-    const metric=(item:typeof metricRows[number],yy:number)=>{
-      this.text(item.label,left,yy,13,UI.paper.note);
-      item.lines.forEach((line,i)=>this.text(line,item.stacked?left:right,yy+(item.stacked?22+i*22:0),16,UI.paper.ink,600,item.stacked?'left':'right'));
-      return yy+item.height;
-    };
-    row=paperTop+27;this.text('历史最高',left,row,13,UI.paper.note,600);row+=27;
-    for(const line of historyLines){this.text(line,left,row,18,UI.paper.ink,600);row+=25;}
-    row=metric(metricRows[0]!,row+4);row=metric(metricRows[1]!,row);
-    if(p.weeklyRecord){
-      divider(row+2);row+=29;this.text('周战绩纪念',left,row,14,UI.paper.ink,600);row+=23;
-      for(const line of weekLines){this.text(line,left,row,12,UI.paper.note);row+=18;}
-      row+=10;
-      for(const item of metricRows.slice(2))row=metric(item,row);
-    }
-    divider(row+2);row+=12;
-    const rulesLabel=this.rankRulesOpen?'收起军衔路线与规则':'查看军衔路线与规则',pressed=this.gesture?.region?.id==='rank-rules'&&!this.gesture.drag;
-    drawAncientPanelControl(this.ctx,left,row,inner,44,pressed||this.rankRulesOpen);
-    this.text(rulesLabel,w/2,row+22+(pressed?2:0),14,pressed?'#efe3c8':'#d8c69e',550,'center');
-    this.regions.push({id:'rank-rules',label:rulesLabel,x:left,y:row,w:inner,h:44,run:()=>{this.rankRulesOpen=!this.rankRulesOpen;if(!this.rankRulesOpen)this.scroll=0;}});row+=60;
-    if(this.rankRulesOpen){
-      for(const line of ruleNotes){this.text(line,left,row,13,UI.paper.note);row+=22;}
-      row+=4;
-      for(const route of routes){
-        rankBadge(this.ctx,left+9,row,9,route.points);this.text(route.name,left+28,row,15,UI.paper.ink,600);
-        route.lines.forEach((line,i)=>this.text(line,left+28,row+21+i*18,12,UI.paper.note));row+=32+route.lines.length*18;
-      }
-    }
-    this.nightPanel=true;
-    this.endScroll(first,start-10,bottom,Math.max(row+12,paperTop+paperHeight+12));
-  }
-
   private settingPosition(id:string,enabled:boolean,reduced:boolean):number{
     const target=Number(enabled),g=this.gesture;
     if(reduced){this.settingVisuals.delete(id);return target;}
@@ -2711,7 +2555,7 @@ export class GameView {
     };
     y+=gap;
     group('帮助与演武',1);
-    entry('about','玩法说明','查看操作图解与核心问答',()=>{this.guideOrigin='settings';s.page='about';});
+    entry('about','帮助与规则','查看操作图解与核心问答',()=>this.showHelp(0));
     this.text('存档仅保存在本机',margin+4,y+heading/2,13,UI.text.muted);
     y+=heading;
     this.textButton('reset','清除本地记录 ›',w-margin-142,y+(rowH-44)/2,142,44,()=>{
@@ -2748,9 +2592,17 @@ export class GameView {
     for(const [i,step]of MANUAL_STEPS[chapter].entries())row=this.paragraph(`${i+1}. ${step}`,34,row,w-68,15,'#E5D3B4',25)+3;
     this.endScroll(first,top,edge,row+6);
   }
-  private about():void{
+  private showHelp(chapter:ManualChapter):void{
+    this.helpScroll=this.scroll;this.scroll=0;this.helpOpen=true;
+    this.aboutSection=null;this.aboutRulesOpen=false;this.manualChapter=chapter;this.manualChanged=this.now;this.manualStarted=null;
+  }
+  private closeHelp():void{
+    this.helpOpen=false;this.scroll=this.helpScroll;this.manualStarted=null;
+  }
+  private help():void{
     const {width:w,height:h,top,bottom}=this.viewport,c=this.ctx;
-    this.strategyHeader('玩法说明',()=>{this.session.page=this.guideOrigin;});
+    drawDeskScene(c,w,h,'order-archive','#21100889');
+    this.strategyHeader(this.session.page==='atlas'?'演武图解':'帮助与规则',()=>this.closeHelp());
     this.nightPanel=true;
     const start=top+Math.round(66*w/375),edge=h-bottom-76,tabWidth=(w-72)/2;
     const y=start+58;
@@ -2760,7 +2612,9 @@ export class GameView {
     const canReplay=!this.aboutRulesOpen&&this.manualChapter!==1;
     c.fillStyle='#15110FEF';c.fillRect(0,h-bottom-68,w,68);
     if(canReplay)this.button('about-replay','播放演示',24,h-bottom-56,102,46,()=>{this.manualStarted=this.now;});
-    this.button('about-lessons','去练兵场',canReplay?138:24,h-bottom-56,w-(canReplay?162:48),46,()=>this.session.openLessons(),'primary');
+    this.button('about-lessons',this.session.page==='atlas'?'返回演武':'去新兵演武',canReplay?138:24,h-bottom-56,w-(canReplay?162:48),46,()=>{
+      this.closeHelp();if(this.session.page!=='atlas')this.session.openLessons();
+    },'primary');
     if(!this.aboutRulesOpen){this.quickGuide(y,edge);return;}
     const first=this.startScroll(y-8,edge);
     this.ctx.globalAlpha*=this.session.profile?.settings.reducedMotion?1:.55+.45*Math.min(1,Math.max(0,(this.now-(this.manualChanged??this.pageStarted))/120));
@@ -2805,39 +2659,6 @@ export class GameView {
     this.regions.push({id:'recovery-reset',label:'清除本地存档',x:x+pw-108,y:y+ph-44,w:96,h:44,run:()=>{this.modal={danger:true,title:'清除全部本地记录？',body:'将清除本机的军功、最高纪录、教学进度、解锁内容、策略、周进度、当前对局和设置。清除后无法找回。',label:'确认清除',run:()=>void s.reset()};}});
   }
 
-  private leaderboard():void{
-    const s=this.session,p=s.profile,{width:w,height:h,bottom:safeBottom}=this.viewport,start=this.mansionHeader('leaderboard');
-    if(!p)return;
-    const score=s.leaderboard.read(p),enabled=p.leaderboard.optedIn;
-    const canSync=!!s.leaderboard.report,retry=canSync&&enabled&&p.leaderboard.syncStatus==='error';
-    const cw=Math.min(340,w-40),x=(w-cw)/2,inner=cw-36;
-    const intro=this.lines(canSync?'好友排名暂未开放。同步不能恢复存档，跨设备可能覆盖。':'北京时间周一重计 · 军功保留',inner,14);
-    const hints=this.lines(score.hint,inner,13);
-    const wanted=178+intro.length*22+hints.length*20+(canSync||enabled?56:0);
-    const ph=Math.min(wanted,h-safeBottom-start-24),y=start+Math.max(12,(h-safeBottom-start-ph)/2);
-    this.scroll=Math.min(this.scroll,Math.max(0,wanted-ph));
-    drawWarmCard(this.ctx,x,y,cw,ph);
-    const first=this.startScroll(y+12,y+ph-12);let row=y+30-this.scroll;
-    this.text('本机本周独胜',w/2,row,16,UI.text.muted,500,'center');
-    const wins=`${score.wins} 胜`;
-    this.text(wins,w/2,row+42,this.lines(wins,inner,32).length>1?16:32,UI.text.gold,650,'center');
-    this.text(`当前军功 ${score.rankPoints}`,w/2,row+77,14,UI.text.body,500,'center');
-    row+=111;
-    for(const line of intro){this.text(line,w/2,row,14,UI.text.muted,400,'center');row+=22;}
-    this.ctx.fillStyle='rgba(176, 144, 88, 0.3)';this.ctx.fillRect(x+18,row,inner,1);
-    row+=25;
-    for(const line of hints){this.text(line,w/2,row,13,retry?UI.danger.text:UI.text.gold,500,'center');row+=20;}
-    if(canSync||enabled){
-      const bw=retry?(inner-8)/2:inner;
-      this.button('leaderboard-sync',enabled?'关闭同步':'开启微信同步',x+18,row+4,bw,44,()=>{
-        if(enabled)void s.setLeaderboardSync(false);
-        else this.modal={title:'开启微信同步？',body:'好友排名暂未开放，微信同步不能恢复存档。\n将本机本周独胜数和当前军功上传到微信，可能覆盖其他设备的成绩。关闭后停止更新，已上传的记录仍会保留。',label:'开启同步',run:()=>void s.setLeaderboardSync(true)};
-      },enabled?'secondary':'primary');
-      if(retry)this.button('leaderboard-retry','重试',x+26+bw,row+4,bw,44,()=>s.refreshLeaderboard(),'primary');
-      row+=56;
-    }
-    this.endScroll(first,y+12,y+ph-12,row);
-  }
   private drawModal():void{
     const m=this.modal!,{width:w,height:h}=this.viewport,reset=this.session.page==='settings'&&m.danger;
     this.ctx.save();this.regions=[];this.ctx.fillStyle=reset?'#0C0605C9':'#19130FA0';this.ctx.fillRect(0,0,w,h);
@@ -2905,6 +2726,11 @@ export class GameView {
     const g=this.gesture;if(!g||g.id!==id)return;
     this.updateRelayGesture(g);
     g.point={x,y};if(distance({x:g.x,y:g.y},g.point)>(g.page==='battle'&&g.region?.id.startsWith('upgrade-camp-')?16:8)){g.drag=true;this.lastCityTap=null;}
+    if(g.page==='prepare'&&g.drag&&this.loadoutCard(g.region)&&!this.librarySelection&&!this.modal){
+      // A vertical swipe on a scrollable deck still pans the list.
+      if(g.axis==='pending')g.axis=this.maxScroll>0&&Math.abs(y-g.y)>Math.abs(x-g.x)?'vertical':'horizontal';
+      if(g.axis==='horizontal')return;
+    }
     const toggle=g.region?.toggle;
     if(toggle&&g.drag&&g.x>=toggle.x-6&&g.x<=toggle.x+SWITCH_WIDTH+6){
       if(g.axis==='pending')g.axis=Math.abs(x-g.x)>Math.abs(y-g.y)*1.5?'horizontal':'vertical';
@@ -2941,6 +2767,13 @@ export class GameView {
       const blocked=this.regions.some(r=>!r.id.startsWith('upgrade-camp-')&&!r.id.startsWith('ability-')&&!r.id.startsWith('relay-mark-')&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
       const target=blocked?null:this.campAt(x,y);
       if(card&&target)this.commitCard(card,target);
+      return;
+    }
+    if(g.page==='prepare'&&g.axis==='horizontal'&&g.drag){
+      const from=this.loadoutCard(g.region),to=this.loadoutCard(this.regions.find(r=>regionContains(r,x,y))??null);
+      if(from&&to&&from!==to&&!this.maneuverLock(from)&&!this.maneuverLock(to)&&!this.session.busy){
+        this.strategySwap=from;this.chooseStrategy(to);
+      }
       return;
     }
     if(g.region?.toggle&&g.axis==='horizontal'){

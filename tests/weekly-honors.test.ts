@@ -67,13 +67,13 @@ test('ceremony wrapping keeps a numeric award intact when punctuation overflows 
  const lines=v['lines']('每周至多 120。',82,14,true);
  assert.ok(lines.includes('120。'));assert.equal(lines.join(''),'每周至多 120。');
 });
-for(const [width,height]of [[280,508],[375,812],[430,932]])test(`weekly ceremony safe-area layout ${width}, dismissal and reload`,async()=>{
+for(const [width,height]of [[280,508],[375,812],[430,932]])test(`single weekly ceremony safe-area layout ${width}, dismissal and reload`,async()=>{
  const h=await harness();h.time(MONDAY);await h.s.load();const d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:width!,height:height!,top:59,bottom:34};v.draw(0);
  assert.equal(v.modal?.title,'周结算封赏');assert.ok(d.texts.some(t=>t.text==='永久军功 +38'));assert.match(v.modal!.body,/5 城／137 兵/);assert.match(v.modal!.body,/屯田 3／神速 2／扩军 1/);
  for(const r of v.regions){assert.ok(r.y>=59&&r.y+r.h<=height!-34&&r.h>=44);}
  const before=JSON.stringify(h.s.profile);v.regions.find(r=>r.id==='modal-cancel')!.run();v.draw(1);assert.equal(v.modal,null);assert.equal(JSON.stringify(h.s.profile),before);
  await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
- v.draw(3);assert.equal(v.modal?.title,'新周开启');assert.match(v.modal!.emphasis!,/屯田积谷 \+1 层/);
+ v.draw(3);assert.equal(v.modal,null);assert.ok(d.texts.some(t=>t.text==='起步礼 · 屯田积谷 +1 层'));
  assert.equal(h.s.profile!.passiveLevels.farming,1);assert.equal(h.s.profile!.weeklyStarterBonusClaimed,true);
  await h.s.load();v.draw(4);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,128);
 });

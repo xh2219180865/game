@@ -64,7 +64,7 @@ for(const mode of ['cards','reward','reward-logistics','reward-fortification'] a
 for(const [mode,card]of [['reward','farming'],['reward-logistics','logistics'],['reward-fortification','fortification']] as const)test(`WeChat audit ${card}: actual claim persists once and reaches the next player battle snapshot`,async()=>{
   const m=memory(),scoped=auditStorage(m.port,`claim-${card}`),s=session(scoped);
   await initializeWechatAudit(s,scoped,view(),mode);assert.ok(s.profile!.choice!.candidateIds.includes(card));
-  await s.acknowledge('choice');await s.claim(card);assert.equal(s.page,'home');assert.equal(s.profile!.passiveLevels[card],4);
+  await s.acknowledge('result');await s.claim(card);assert.equal(s.page,'home');assert.equal(s.profile!.passiveLevels[card],4);
   assert.equal(s.profile!.choice!.state,'claimed');const saved=[...m.data];
   const restored=session(scoped);await initializeWechatAudit(restored,scoped,view(),mode);
   assert.deepEqual([...m.data],saved);assert.equal(restored.profile!.passiveLevels[card],4);assert.equal(restored.page,'home');

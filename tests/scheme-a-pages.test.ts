@@ -48,14 +48,13 @@ function harness(width:number,height:number){
 }
 
 for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
-  test(`scheme A merit ${width}: compact progress and reachable rules disclose without writes or stale reopening`,()=>{
+  test(`scheme A merit ${width}: compact progress and equipment share one read-only profile`,()=>{
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='ranks';draw();
     const before=JSON.stringify(session.profile);assert.ok(h.labels.some(l=>l.text==='军功 108'));
     assert.ok(!h.labels.some(l=>/独占鳌头|派兵独胜|战斗满|第四不扣分/.test(l.text)));
-    seek('rank-rules').run();draw();
-    const full=scan();assert.doesNotMatch(full,/军衔没有战斗属性|游戏化设计|历史统一晋升制度/);assert.match(full,/独占鳌头.*\+30.*并列第一 \+20/);assert.ok(full.includes('第二 +15、第三 +5')&&full.includes('战斗满 60 秒')&&full.includes('不扣军功'));
-    const expanded=seek('rank-rules');assert.equal(expanded.label,'收起军衔路线与规则');expanded.run();draw();
-    expanded.run();draw();assert.equal(seek('rank-rules').label,'查看军衔路线与规则');assert.ok(!scan().includes('独占鳌头'));
+    const full=scan();assert.match(full,/历史最高.*本周独胜.*行军战旗.*行军外观/);
+    assert.doesNotMatch(full,/军衔路线|周战绩纪念/);
+    assert.ok(seek('banner-plain').h>=44&&seek('skin-iron').h>=44);
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
@@ -83,7 +82,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
     assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
-    assert.ok(!h.labels.some(l=>l.text==='兵法三选一'||l.text==='各方战绩'));
+    assert.equal(h.labels.some(l=>l.text==='兵法三选一'),won);assert.ok(!h.labels.some(l=>l.text==='各方战绩'));
     assert.equal(h.view.regions.some(r=>r.id==='result-rewards'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`结算当周 ${result.winsAfter} 胜`));
     seek('result-details').run();draw();const full=scan(height-12-128);
@@ -92,10 +91,13 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const expanded=seek('result-details');assert.equal(expanded.label,'返回战报 ‹');expanded.run();draw();expanded.run();draw();
     assert.equal(seek('result-details').label,'战局复盘 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));
     if(won){
-      seek('result-rewards').run();draw();assert.equal(session.page,'choice');
+      seek('result-rewards').run();draw();assert.equal(session.page,'result');
       assert.ok(h.labels.some(l=>l.text==='兵法三选一'));
-      assert.ok(h.view.regions.some(r=>r.id==='claim'),'centered candidate is ready to claim');
-      assert.ok(h.labels.some(l=>l.text.startsWith('领赏 · ')&&l.visible),'fixed action identifies the default reward');
+      assert.ok(!h.view.regions.some(r=>r.id==='claim'));
+      const id=session.profile!.choice!.candidateIds[0]!;
+      seek('choice-'+id).run();draw();
+      assert.match(seek('claim').label,/^领.+回首页$/);
+      assert.ok(seek('result-atlas').h>=44&&seek('again').h>=44);
     }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0,'viewing results must never settle or grant twice');
   });

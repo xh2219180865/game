@@ -80,15 +80,15 @@ test('home routes outstanding rewards and reports directly and handles failed ba
   p.choice={choiceId:'pending',matchId:report.matchId,kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   h.draw();h.tap('primary');assert.equal(h.s.page,'result');assert.equal(h.s.match,null);
   report.resultAcknowledged=true;h.s.page='home';
-  h.draw();h.tap('primary');assert.equal(h.s.page,'choice');assert.equal(h.s.match,null);
+  h.draw();h.tap('primary');assert.equal(h.s.page,'result');assert.equal(h.s.match,null);
   p.choice=null;h.s.page='home';h.draw();h.failWrites();h.tap('primary');await idle(h.s);
   assert.equal(h.s.page,'recovery');assert.equal(h.s.match,null);
 });
 
-test('leaderboard gives the local score and availability without cloud or multiplayer disclaimers',async()=>{
-  const h=await harness(390,844);h.s.profile!.qualifiedArenaWins=7;h.s.page='leaderboard';h.draw();
-  assert.match(h.labels.join(''),/7 胜.*好友榜暂未开放.*本机/);
-  assert.doesNotMatch(h.labels.join(''),/不是真人对战|云存档|不会上传/);
+test('profile shows weekly wins without duplicate ranking controls without cloud or multiplayer disclaimers',async()=>{
+  const h=await harness(390,844);h.s.profile!.qualifiedArenaWins=7;h.s.page='ranks';h.draw();
+  assert.match(h.labels.join(''),/本周独胜7/);
+  assert.doesNotMatch(h.labels.join(''),/不是真人对战|云存档|不会上传|开启微信同步/);
 });
 
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open strategy catalogue ${width}: every card and current rule remain reachable without writes`,async()=>{

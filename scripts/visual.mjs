@@ -32,4 +32,4 @@ const server=createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':filename.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store'});res.end(await readFile(`${root}/${filename}`));
 });
 const port=Number(process.env.PORT??4174);
-server.listen(port,'127.0.0.1',()=>console.log(`布局测试：http://127.0.0.1:${port}/?screen=choice （固定测试数据，不写入真实存档）`));
+server.listen(port,'127.0.0.1',()=>console.log(`布局测试：http://127.0.0.1:${port}/?screen=result&scene=result-win （固定测试数据，不写入真实存档）`));

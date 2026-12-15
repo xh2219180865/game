@@ -28,7 +28,7 @@ for(const failure of [false,true])test(`S17: suspension during a slow ${failure?
 });
 test('S17: suspension outside a battle leaves loading, menus and pending rewards untouched',async()=>{
   const h=harness(),s=h.s;await s.suspend();assert.equal(s.page,'loading');await s.load();
-  for(const page of ['home','prepare','settings','choice','result'] as const){s.page=page;const bytes=[...h.data];await s.suspend();assert.equal(s.page,page);assert.deepEqual([...h.data],bytes);}
+  for(const page of ['home','prepare','settings','atlas','library','ranks','result'] as const){s.page=page;const bytes=[...h.data];await s.suspend();assert.equal(s.page,page);assert.deepEqual([...h.data],bytes);}
 });
 test('S17: suspension during a slow resume prevents automatic battle entry after returning',async()=>{
   const h=harness(),s=h.s;await formal(s);await s.pause();const writing=h.gate(),resuming=s.resume();await writing;const hidden=s.suspend();h.release();await Promise.all([resuming,hidden]);await idle(s);
@@ -80,11 +80,11 @@ test('R34: initial storage loading cannot navigate away from an already opened p
   assert.ok(s.profile);assert.equal(JSON.stringify(s.temporary),current);assert.equal(s.page,'battle');
 });
 test('R34: an old pause cannot navigate even when the intervening practice has already ended',async()=>{
-  const h=harness(),s=h.s;await formal(s);const writing=h.gate(),pending=s.pause('home');await writing;await s.start('L01',true);await s.forfeit();assert.equal(s.page,'lessons');
-  h.release();await pending;assert.equal(s.temporary,null);assert.equal(s.page,'lessons');assert.equal(s.profile!.activeMatch!.battle.status,'paused');
+  const h=harness(),s=h.s;await formal(s);const writing=h.gate(),pending=s.pause('home');await writing;await s.start('L01',true);await s.forfeit();assert.equal(s.page,'atlas');
+  h.release();await pending;assert.equal(s.temporary,null);assert.equal(s.page,'atlas');assert.equal(s.profile!.activeMatch!.battle.status,'paused');
 });
 for(const operation of ['claim','abandon'] as const)test(`R34 G13: delayed ${operation} preserves its committed choice without changing the current practice page`,async()=>{
-  const h=harness(),s=h.s;await formal(s);nearEnd(s);s.tick(1);await idle(s);await s.acknowledge('choice');const card=s.profile!.choice!.candidateIds[0]!;
+  const h=harness(),s=h.s;await formal(s);nearEnd(s);s.tick(1);await idle(s);await s.acknowledge('result');const card=s.profile!.choice!.candidateIds[0]!;
   const writing=h.gate(),pending=operation==='claim'?s.claim(card):s.abandonChoice();await writing;await s.start('L01',true);await s.pause();const current=JSON.stringify(s.temporary);
   h.release();await pending;assert.equal(s.profile!.choice!.state,operation==='claim'?'claimed':'abandoned');assert.equal(s.profile!.rankPoints,30);assert.equal(JSON.stringify(s.temporary),current);assert.equal(s.page,'pause');
 });
@@ -93,7 +93,7 @@ test('temporary simulation failures still stop the failing practice instead of m
 });
 for(const original of ['choice','recovery','snapshot'] as const)test(`N34 G12: winning temporary practice preserves the original ${original} and every saved byte`,async()=>{
   const h=harness(),s=h.s;await formal(s);await s.pause();await s.resume();
-  if(original==='choice'){nearEnd(s);s.tick(1);await idle(s);await s.acknowledge('choice');assert.equal(await s.start('A01'),false);assert.equal(s.page,'choice');}
+  if(original==='choice'){nearEnd(s);s.tick(1);await idle(s);await s.acknowledge('result');assert.equal(await s.start('A01'),false);assert.equal(s.page,'result');}
   else if(original==='recovery'){const writing=h.gate(),pending=s.action({kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4'});await writing;h.release(true);await pending;assert.notEqual(s.error,'');}
   else await s.pause('home');
   const profile=JSON.stringify(s.profile),saved=[...h.data.entries()];await s.start('L01',true);const b=s.temporary!.battle,source=b.camps.find(c=>c.id==='L01-N1')!,enemy=b.camps.find(c=>c.owner==='E')!;source.owner='P';b.awaitingFirstDispatch=false;

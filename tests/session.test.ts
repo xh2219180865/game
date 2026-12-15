@@ -216,7 +216,7 @@ test('formal matches complete the win, fixed choice, claim and next-match loop',
       s.tick(250);await idle(s);
     }
     assert.equal(s.error,'');assert.equal(s.page,'result');assert.equal(s.profile!.formalCompleted,game+1);validateProfile(s.profile);
-    if(s.profile!.latestResult!.qualified){champions++;const id=s.profile!.choice!.candidateIds[0]!;await s.acknowledge('choice');await s.claim(id);assert.equal(s.profile!.choice!.state,'claimed');}
+    if(s.profile!.latestResult!.qualified){champions++;const id=s.profile!.choice!.candidateIds[0]!;await s.acknowledge('result');await s.claim(id);assert.equal(s.profile!.choice!.state,'claimed');}
     else await s.acknowledge();
   }
   assert.ok(champions>0,'scripted legal play must reach the champion reward loop');assert.equal(s.profile!.qualifiedArenaWins,champions);validateProfile(s.profile);

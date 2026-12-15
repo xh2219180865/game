@@ -132,8 +132,8 @@ p.latestResult={playerDispatched:true,review:{...newBattleReview(b),strategyStat
   result:{reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1,E1:2,E2:3,E3:4},stats:[{faction:'P',camps:4,troops:163,rank:1},{faction:'E1',camps:2,troops:90,rank:2},{faction:'E2',camps:1,troops:54,rank:3},{faction:'E3',camps:0,troops:0,rank:4}],atMs:240000}};
 session.profile=p;
 if(scene==='lesson-upgrade')session.temporary=p.activeMatch;
-const allowed:Page[]=['loading','home','battle','pause','result','lessons','prepare','choice','library','ranks','wardrobe','settings','about','leaderboard','recovery'];
-const requested=new URLSearchParams(location.search).get('screen') as Page;session.page=allowed.includes(requested)?requested:'choice';session.returnPage='home';
+const allowed:Page[]=['loading','home','battle','pause','result','atlas','prepare','library','ranks','settings','recovery'];
+const requested=new URLSearchParams(location.search).get('screen') as Page;session.page=allowed.includes(requested)?requested:'home';session.returnPage='home';
 if(session.page==='prepare')p.activeMatch=null;
 if(settingsPreview){
   const profile=freshProfile(now,'visual-settings');
@@ -165,7 +165,7 @@ if(scene?.startsWith('result-')){
  session.page='result';
 }
 if(scene==='catalog'||scene==='catalog-decisive'){
- p.latestResult=null;if(session.page!=='choice')p.choice=null;
+ p.latestResult=null;p.choice=null;
  if(session.page==='battle'||session.page==='pause'){
   const map=params.get('map');b=map==='L01'||map==='L02'||map==='L03'?createBattle(map,{id:'catalog-lesson',firstDragCompleted:true}):createBattle('A01',{id:'catalog-battle',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,pace:{version:1,durationMs:180000}});
   if(session.page==='pause')b.status='paused';

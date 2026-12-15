@@ -169,7 +169,7 @@ choicePreset.addEventListener('click',()=>void run(async()=>{
   b.hasPlayerDispatch=true;b.gameMs=239999;
   for(const f of b.factions)f.nextAiAtMs=240001;
   for(const c of b.camps){c.credit=fraction(0);if(c.owner)c.garrison=c.owner==='P'?40:10;if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}
-  session.tick(1);await idle();await session.acknowledge('choice');
+  session.tick(1);await idle();
 }));
 document.querySelector('#step')!.addEventListener('click',()=>void run(async()=>{for(let i=0;i<12;i++){session.tick(250);await idle();}}));
 const stepOne=document.createElement('button');stepOne.textContent='推进 1 游戏秒';document.querySelector('#step')!.after(stepOne);

@@ -14,7 +14,7 @@ export function drillCue(b:Battle,selected:boolean):string{
 export const UPGRADE_TIP='轻点军徽右上角的金箭头升级';
 
 interface LessonCue {
-  id:string;message:string;source?:Camp;target?:Camp;upgrade?:Camp;landmark?:Camp;
+  id:string;message:string;source?:Camp;target?:Camp;upgrade?:Camp;
 }
 function marchTo(b:Battle,target:Camp):boolean{
   return b.armies.some(a=>a.targetId===target.id&&a.faction==='P'&&a.remainingCount>0);
@@ -69,24 +69,24 @@ export function lessonCue(b:Battle):LessonCue|null{
     const tower=b.camps.find(c=>c.id==='L02-N2')!,upgrade=upgradeCue(b,home);
     if(tower.owner===null&&!b.hasPlayerDispatch){
       const sent=Math.floor(home.garrison/2);
-      if(sent<=tower.garrison)return {id:'wait',message:`右侧塔营守军 ${tower.garrison}，现在只能派 ${sent}。等兵力超过守军再出发。`,landmark:tower};
+      if(sent<=tower.garrison)return {id:'wait',message:`右侧塔营守军 ${tower.garrison}，现在只能派 ${sent}。等兵力超过守军再出发。`};
       const cost=upgrade?upgradeRule(b,home,factionOf(b,'P')).cost:0;
       const tradeoff=upgrade?`\n若${UPGRADE_TIP}，\n会花 ${cost} 兵，升级后能派 ${Math.floor((home.garrison-cost)/2)}。`:'';
-      return {id:'tower',message:`先打右侧塔营，派 ${sent} 对 ${tower.garrison}。${tradeoff}`,source:home,target:tower,landmark:tower};
+      return {id:'tower',message:`先打右侧塔营，派 ${sent} 对 ${tower.garrison}。${tradeoff}`,source:home,target:tower};
     }
     if(upgrade)return upgrade;
-    if(marchTo(b,tower))return {id:'march',message:'塔营能射击路过的敌军。后城继续产兵，金箭头亮起时再升级。',landmark:tower};
-    if(tower.owner==='P'&&home.tier===1)return {id:'hold',message:`塔营已占领！后城攒到 ${upgradeRule(b,home).threshold} 兵再升级。`,landmark:tower};
+    if(marchTo(b,tower))return {id:'march',message:'塔营能射击路过的敌军。后城继续产兵，金箭头亮起时再升级。'};
+    if(tower.owner==='P'&&home.tier===1)return {id:'hold',message:`塔营已占领！后城攒到 ${upgradeRule(b,home).threshold} 兵再升级。`};
     return null;
   }
   const relay=b.camps.find(c=>c.id==='L03-N1')!,enemy=b.camps.find(c=>c.id==='L03-E2')!;
   const speed=CAMP_CONFIG.relay.speed;
-  if(marchTo(b,relay))return {id:'march',message:`等部队抵达。再从骑兵营派兵，移速变为步兵的 ${speed} 倍。`,landmark:relay};
-  if(relay.owner!=='P'&&home.garrison>=2)return {id:'relay',message:'从左下步兵营拖到左侧骑兵营，先占领它。',source:home,target:relay,landmark:relay};
+  if(marchTo(b,relay))return {id:'march',message:`等部队抵达。再从骑兵营派兵，移速变为步兵的 ${speed} 倍。`};
+  if(relay.owner!=='P'&&home.garrison>=2)return {id:'relay',message:'从左下步兵营拖到左侧骑兵营，先占领它。',source:home,target:relay};
   if(relay.owner==='P'&&enemy.owner!=='P'){
     if(home.garrison>=2&&home.garrison>relay.garrison)
-      return {id:'reinforce',message:'从左下步兵营给骑兵营补兵，抵达后再出征。',source:home,target:relay,landmark:relay};
-    if(relay.garrison>=2)return {id:'cavalry',message:`从骑兵营拖到左上蓝城，体验 ${speed} 倍移速。`,source:relay,target:enemy,landmark:relay};
+      return {id:'reinforce',message:'从左下步兵营给骑兵营补兵，抵达后再出征。',source:home,target:relay};
+    if(relay.garrison>=2)return {id:'cavalry',message:`从骑兵营拖到左上蓝城，体验 ${speed} 倍移速。`,source:relay,target:enemy};
   }
   return null;
 }

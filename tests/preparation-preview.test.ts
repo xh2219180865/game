@@ -8,7 +8,6 @@ import {PRESET_SEEDS} from '../src/core/topology.ts';
 import type {Battle,TopologySpec} from '../src/core/types.ts';
 import {CITY_ABILITIES} from '../src/core/city-abilities.ts';
 import {GameView} from '../src/render/game.ts';
-import {CAMP_LABELS} from '../src/render/scheme-a-buildings.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 
 async function setup(random=()=>.3){
@@ -111,7 +110,7 @@ test('manual input, cancellation and a deferred invitation are distinct controls
   await checkStart(s);assert.equal(s.match!.challengeCode,code);
 });
 
-test('the miniature draws all roads, river, counts and paired labels even on the short board',async()=>{
+test('the miniature draws all roads, river and counts without roof labels even on the short board',async()=>{
   const s=await setup();
   for(const [width,height,top,bottom] of [[390,844,47,34],[320,568,16,12],[280,508,44,28]] as const){
     const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width,height,top,bottom};
@@ -127,8 +126,12 @@ test('the miniature draws all roads, river, counts and paired labels even on the
       d.texts.length=0;roads=0;water=0;v.draw(0);
       const labels=d.texts.filter(t=>t.visible&&/^\d+$/.test(t.text));
       assert.deepEqual(labels.map(t=>t.text),preview.camps.map(c=>String(c.garrison)));
-      const marks=d.texts.filter(t=>t.visible&&/^(步|弓|骑|卫)\s*·/.test(t.text));
-      assert.deepEqual(marks.map(t=>t.text.replaceAll(' ','')),preview.camps.map(c=>(c.type==='fort'?'卫':CAMP_LABELS[c.type])+'·'+CITY_ABILITIES[c.ability!].label));
+      assert.deepEqual(d.texts.filter(t=>t.visible&&/^(?:步|弓|骑|卫|铁卫)(?:\s*·|$)/.test(t.text)),[]);
+      for(const camp of preview.camps){
+        const region=v.regions.find(r=>r.id==='preview-'+camp.id);
+        assert.ok(region&&region.w>=44&&region.h>=44);
+        if(camp.ability)assert.ok(region.label.includes(CITY_ABILITIES[camp.ability].name));
+      }
       assert.equal(roads,battleMap(preview).roads.length);assert.equal(water,1);
       assert.deepEqual(s.formalPreview,preview);assert.deepEqual(s.profile,profile);assert.equal(d.depth(),0);
     }

@@ -198,7 +198,7 @@ test('locked cards explain both routes without equipping, and the report precede
   p.formalCompleted=2;const result=finish(p,1);
   assert.ok(result.newCosmetics?.length);s.page='result';draw();
   assert.match(text(),/新策略解锁：伏兵截道 \/ 鸣金收兵/);
-  assert.ok(find('result-rewards'));find('result-rewards').run();assert.equal(s.page,'choice');
+  assert.ok(find('result-rewards'));find('result-rewards').run();assert.equal(s.page,'result');
   s.page='prepare';draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
 });
 

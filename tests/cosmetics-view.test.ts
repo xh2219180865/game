@@ -1,16 +1,16 @@
 import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';import {GameView} from '../src/render/game.ts';import {canvasRecorder as drawing} from './canvas-recorder.ts';
-import {syncCosmetics,TITLES,SKINS} from '../src/core/cosmetics.ts';import {MockAdService} from '../src/platform/ads.ts';import {createBattle,applyBattleAction} from '../src/core/battle.ts';import {neighbors} from '../src/core/maps.ts';
+import {syncCosmetics,BANNERS,SKINS} from '../src/core/cosmetics.ts';import {MockAdService} from '../src/platform/ads.ts';import {createBattle,applyBattleAction} from '../src/core/battle.ts';import {neighbors} from '../src/core/maps.ts';
 async function harness(width:number,height:number,enabled=false){
  const data=new Map<string,string>(),d=drawing(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796356800000,random:()=>.3,notify:()=>{},events:()=>{},ads:new MockAdService(),rewardsEnabled:enabled});await s.load();s.profile!.rankPoints=600;s.profile!.highestRankPoints=600;syncCosmetics(s.profile!);const v=new GameView(d.ctx,s);v.viewport={width,height,top:44,bottom:34};let frame=1000;const draw=()=>{d.texts.length=0;v.draw(frame+=16);assert.equal(d.depth(),0);};return {s,v,d,draw};
 }
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`permanent collection ${width}: three safe home entries, all unlock controls reachable, read-only draw`,async()=>{
- const h=await harness(width!,height!);h.s.profile!.tutorialFirstWins=['L01'];h.draw();const before=JSON.stringify(h.s.profile),ids=['lessons','library','mansion'];
- const controls=ids.map(id=>h.v.regions.find(r=>r.id===id)!);for(const r of controls){assert.ok(r&&r.w>=44&&r.h>=44&&r.y+r.h<=height!-34);for(const q of controls)if(q!==r)assert.ok(r.x+r.w<=q.x||q.x+q.w<=r.x);}
+ const h=await harness(width!,height!);h.s.profile!.tutorialFirstWins=['L01'];h.draw();const before=JSON.stringify(h.s.profile),ids=['home-atlas','library','mansion'];
+ const controls=ids.map(id=>h.v.regions.find(r=>r.id===id)!);for(const r of controls){assert.ok(r&&r.w>=44&&r.h>=44&&r.y+r.h<=height!-34);for(const q of controls)if(q!==r)assert.ok(r.x+r.w<=q.x||q.x+q.w<=r.x||q.y+q.h<=r.y||r.y+r.h<=q.y);}
  assert.doesNotMatch(h.d.texts.filter(t=>t.visible).map(t=>t.text).join(''),/周一清零|外观永存/);
- controls[2]!.run();assert.equal(h.s.page,'ranks');h.draw();h.v.regions.find(r=>r.id==='mansion-wardrobe')!.run();assert.equal(h.s.page,'wardrobe');const seen=new Set<string>(),texts=new Set<string>();for(let i=0;i<110;i++){h.draw();h.v.regions.forEach(r=>{seen.add(r.id);assert.ok(r.x>=0&&r.x+r.w<=width!&&r.h>=44);});h.d.texts.filter(t=>t.visible).forEach(t=>texts.add(t.text));h.v.wheel(20);}
- for(const t of TITLES)assert.ok(seen.has(`title-${t.id}`));for(const skin of SKINS)assert.ok(seen.has(`skin-${skin.id}`));assert.ok([...texts].join('').includes('永久收藏'));assert.equal(JSON.stringify(h.s.profile),before);
+ controls[2]!.run();assert.equal(h.s.page,'ranks');h.draw();const seen=new Set<string>(),texts=new Set<string>();for(let i=0;i<110;i++){h.draw();h.v.regions.forEach(r=>{seen.add(r.id);assert.ok(r.x>=0&&r.x+r.w<=width!&&r.h>=44);});h.d.texts.filter(t=>t.visible).forEach(t=>texts.add(t.text));h.v.wheel(20);}
+ assert.ok(seen.has('title-next'));for(const t of BANNERS)assert.ok(seen.has(`banner-${t.id}`));for(const skin of SKINS)assert.ok(seen.has(`skin-${skin.id}`));assert.match([...texts].join(''),/主帅资料.*行军战旗.*行军外观/);assert.equal(JSON.stringify(h.s.profile),before);
  h.v.regions.find(r=>r.id==='back')!.run();assert.equal(h.s.page,'home');
 });
 test('preparation contains no ad entry even when the optional reward service is enabled',async()=>{

@@ -72,6 +72,22 @@ test('reserve first, equipped first, then slot exchange persist one ordered deck
   assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),deck.map(id=>'card-'+id));
 });
 
+test('drag to swap or replace a strategy, ignore a drop on the start button and keep the saved order',async()=>{
+  const {s,v,find,saved,data}=await setup();
+  const drag=(from:string,to:string)=>{
+    const a=find(from),b=find(to);
+    v.down(1,a.x+a.w/2,a.y+a.h/2);v.move(1,b.x+b.w/2,b.y+b.h/2);v.up(1,b.x+b.w/2,b.y+b.h/2);
+  };
+  const before=[...data];
+  drag('equipped-march','start-arena');await saved();
+  assert.deepEqual([...data],before);assert.equal(s.match,null);
+  drag('equipped-mobilize','equipped-march');await saved();
+  assert.deepEqual(s.strategyLoadout.slice(0,2),['march','mobilize']);
+  drag('reserve-recall','equipped-mobilize');await saved();
+  const order=['march','recall','supply','feint','barrage','rampart'];
+  assert.deepEqual(s.strategyLoadout,order);await s.load();assert.deepEqual(s.strategyLoadout,order);
+});
+
 test('first tap, cancellation, stale input, switching reserves and leaving the page do not change the deck',async()=>{
   const {s,v,find,draw,tap,data}=await setup(),before=[...data],stale=find('equipped-march');
   tap('reserve-ambush');stale.run();draw();assert.match(find('reserve-ambush').label,/已选/);
@@ -115,7 +131,7 @@ test('details and the settings sheet preserve the selected card and scroll offse
   assert.equal(find('card-sheet-done').label,'返回战前布阵');tap('card-rules');v.wheel(10000);draw();
   tap('card-sheet-done');assert.equal(find('reserve-recall').y,y);assert.match(find('reserve-recall').label,/已选/);
   tap('strategy-detail-march');v.escape();draw();assert.match(find('reserve-recall').label,/已选/);
-  const stale=find('start-arena');tap('prepare-options');find('map-mode');
+  const stale=find('start-arena');tap('prepare-options');find('campaign-import');
   assert.ok(!v.regions.some(r=>r.id==='start-arena'||r.id.startsWith('reserve-')));
   stale.run();assert.equal(s.busy,0);v.escape();draw();
   assert.equal(find('reserve-recall').y,y);assert.match(find('reserve-recall').label,/已选/);
@@ -159,7 +175,7 @@ test('current challenge card faces, detail sheet and expanded effect description
     if(id==='barrage')assert.match(text(),/相邻己城.*驻军.*未受压制/);
     tap('card-sheet-close');assert.equal(find('start-arena').label,'接受挑战 · 开始');
   }
-  tap('prepare-options');tap('prepare-duration');assert.equal(s.challenge,null);tap('prepare-options');assert.equal(find('start-arena').label,'快速开始');
+  tap('prepare-duration');assert.equal(s.challenge,null);assert.equal(find('start-arena').label,'快速开始');
 });
 
 test('invalid decks, competing taps during save and failed writes cannot replace the saved six',async()=>{

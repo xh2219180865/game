@@ -104,7 +104,7 @@ test('regular preparation and a new match agree across Monday even before a fore
 test('foreground rollover expires visible rewards once and skips empty weekly notices',async()=>{
   const fresh=await setup(false);fresh.time(monday);fresh.s.tick(16);await idle(fresh.s);
   assert.equal(fresh.s.weekNotice,false);assert.equal(fresh.s.hasWeeklyActivity,false);
-  const h=await setup(),s=h.s;await nearWin(s);s.tick(1);await idle(s);s.page='choice';
+  const h=await setup(),s=h.s;await nearWin(s);s.tick(1);await idle(s);s.page='result';
   const id=s.profile!.choice!.candidateIds[0]!;
   s.tick(16);h.time(monday);s.tick(16);await idle(s);
   assert.equal(s.profile!.choice!.state,'expired');assert.equal(s.hasWeeklyActivity,true);
@@ -116,9 +116,9 @@ test('foreground rollover expires visible rewards once and skips empty weekly no
 test('leaving a temporary lesson via help restores the original pending reward',async()=>{
   const {s}=await setup();await nearWin(s);s.tick(1);await idle(s);await s.acknowledge();
   const won=s.profile!.latestResult!.matchId;
-  assert.ok(await s.start('L01'));assert.ok(s.temporary);await s.pause();s.page='about';s.openLessons();
-  assert.equal(s.page,'lessons');assert.equal(s.temporary,null);s.page='home';s.primary();
-  assert.equal(s.page,'choice');assert.equal(s.profile!.choice!.matchId,won);
+  assert.ok(await s.start('L01'));assert.ok(s.temporary);await s.pause();s.page='settings';s.openLessons();
+  assert.equal(s.page,'atlas');assert.equal(s.temporary,null);s.page='home';s.primary();
+  assert.equal(s.page,'result');assert.equal(s.profile!.choice!.matchId,won);
   await s.claim(s.profile!.choice!.candidateIds[0]!);assert.equal(s.page,'home');assert.equal(s.profile!.choice!.state,'claimed');
 });
 
@@ -169,16 +169,16 @@ function ui(s:GameSession,width=390,height=844,top=16,bottom=12){
 }
 test('home help opens without changing the return route, daily preview explains eligibility and the miniature is read-only',async()=>{
   const {s}=await setup(),h=ui(s),before=structuredClone(s.profile);
-  h.tap('home-guide');assert.equal(s.page,'about');assert.match(h.shown(),/取消续派/);
+  h.tap('settings');h.tap('about');assert.equal(s.page,'settings');assert.match(h.shown(),/取消续派/);
   h.tap('about-rules');h.tap('about-section-0');assert.match(h.shown(),/快战最后 45 秒.*标准局最后 60 秒/);
-  h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');
+  h.tap('back');assert.equal(s.page,'settings');h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');
   assert.equal(s.mapMode,'daily');assert.doesNotMatch(h.shown(),/北京时间当日开局并结算/);
   h.tap('prepare-info');assert.match(h.v.modal!.body,/北京时间当日开局并结算/);h.tap('modal-confirm');
   h.tap('map-daily');const base=s.formalPreview.camps.find(c=>c.owner==='P')!;
   h.tap('preview-'+base.id);assert.match(h.v.modal!.title,/粮仓/);assert.match(h.v.modal!.body,/相邻/);
   assert.ok(!h.v.regions.some(r=>r.id==='start-arena'));h.tap('modal-confirm');
   h.tap('prepare-options');assert.match(h.shown(),/仅本次启动有效/);
-  assert.match(h.find('prepare-duration').label,/切换/);
+  h.tap('prepare-options');assert.match(h.find('prepare-duration').label,/分钟/);
   assert.deepEqual(s.profile,before);
 });
 
@@ -206,7 +206,7 @@ test('historical report keeps its date, sorted standings and current game instea
   const r=s.profile!.latestResult!;
   r.result!.stats.reverse();
   const h=ui(s),before=structuredClone(s.profile);
-  h.tap('home-result');assert.match(h.shown(),/上局战报.*2026-12-13.*结算时/);
+  h.tap('mansion');h.tap('home-result');assert.match(h.shown(),/上局战报.*2026-12-13.*结算时/);
   h.tap('result-details');h.scroll(9999);assert.match(h.shown(),/结算当周/);
   const printed=h.d.texts.filter(t=>t.size===19&&/^\d$/.test(t.text)).map(t=>Number(t.text));
   assert.deepEqual(printed,r.result!.stats.map(st=>st.rank).sort());
@@ -225,5 +225,5 @@ test('a timed-out game can be kept after cancel or explicitly ended with a clear
   h.time(monday+86400000);const v=ui(s);
   assert.match(v.find('primary').label,/超时/);v.tap('primary');assert.match(v.v.modal!.body,/不扣军功/);
   v.tap('modal-cancel');assert.ok(s.match);v.tap('primary');v.tap('modal-confirm');await idle(s);v.draw();
-  assert.equal(s.match,null);v.tap('home-result');assert.match(v.shown(),/本局已放弃，不扣军功/);
+  assert.equal(s.match,null);v.tap('mansion');v.tap('home-result');assert.match(v.shown(),/本局已放弃，不扣军功/);
 });

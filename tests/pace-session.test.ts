@@ -29,8 +29,8 @@ test('30-second notice follows actual deadline, emits once and excludes tutorial
   const lesson=await setup();assert.ok(await lesson.s.start('L01'));assert.equal(lesson.s.match!.battle.pace,undefined);assert.equal(lesson.s.match!.battle.ai,undefined);assert.equal(lesson.s.match!.battle.deadlineMs,null);assert.equal(lesson.messages.length,0);
 });
 for(const width of [280,375,430])test(`UI ${width}: duration selector and phase banner are truthful, unclipped and read-only`,async()=>{
-  const h=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width,height:width===280?508:width===375?812:932,top:44,bottom:28};h.s.page='prepare';v.draw(0);v.regions.find(r=>r.id==='prepare-options')!.run();v.draw(1);
-  // Scroll the existing settings panel until the duration control is visible.
+  const h=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width,height:width===280?508:width===375?812:932,top:44,bottom:28};h.s.page='prepare';v.draw(0);
+  // Scroll the preparation page until the duration control is visible.
   for(let i=0;i<8&&!v.regions.some(r=>r.id==='prepare-duration');i++){v.wheel(120);v.draw(i+1);}
   const r=v.regions.find(r=>r.id==='prepare-duration');assert.ok(r);r.run();v.draw(10);assert.equal(h.s.matchDuration,240000);
   h.s.selectDuration(180000);await h.s.startFormal();const b=h.s.match!.battle;b.gameMs=134999;v.draw(19);b.gameMs=135000;for(const f of b.factions)f.nextAiAtMs=180001;

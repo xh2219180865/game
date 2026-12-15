@@ -46,15 +46,6 @@ function scan(h:Harness){
 }
 function find(h:Harness,id:string){
   h.v.wheel(-100000);h.draw();
-  if(id.startsWith('choice-')&&!h.v.regions.some(r=>r.id===id)){
-    const ids=h.s.profile!.choice!.candidateIds,target=ids.indexOf(id.slice(7) as CardId);
-    for(let n=0;n<ids.length&&!h.v.regions.some(r=>r.id===id);n++){
-      const cards=h.v.regions.filter(r=>r.id.startsWith('choice-'));
-      assert.ok(cards.length,'carousel must have a visible swipe target');
-      const center=cards.reduce((a,b)=>a.w>b.w?a:b),index=ids.indexOf(center.id.slice(7) as CardId),dx=target<index?80:-80,x=center.x+center.w/2,y=center.y+center.h/2;
-      h.v.down(31,x,y);h.v.move(31,x+dx,y);h.v.up(31,x+dx,y);h.draw();
-    }
-  }
   for(let i=0;i<80;i++){const r=h.v.regions.find(r=>r.id===id&&r.h>=44);if(r)return r;h.v.wheel(64);h.draw();}assert.fail(`unreachable ${id}`);
 }
 const DISPLAY_IDS=[...ALL_ACTIVE_IDS,...PASSIVE_IDS];
@@ -89,9 +80,9 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   }
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
-  for(const id of ['settings','primary','lessons','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
+  for(const id of ['settings','primary','home-atlas','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
   assert.doesNotMatch(seen.text,/周一清零|外观永存/);
-  if(h.s.weekNotice){assert.ok(seen.ids.has('dismiss-week'));assert.ok(seen.text.includes('上周兵法和奖励已到期'));assert.ok(seen.text.includes('军功与历史最高保留'));}
+  assert.ok(!seen.ids.has('dismiss-week'),'weekly notice must not duplicate the settlement');
   if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 61'));}
   unchanged(h,before);
   find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
@@ -124,7 +115,7 @@ for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum
   h.v.present({kind:'passive-claim',choiceId:'max-painted-reward',cardId:'fortification',before:maximum-1,after:maximum});h.s.weekNotice=true;
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(seen.text.includes(`当前生效 ${maximum} 层`));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
-  for(const id of ['primary','library','dismiss-week'])assert.ok(seen.ids.has(id));
+  for(const id of ['primary','library','mansion'])assert.ok(seen.ids.has(id));
   h.v.wheel(-100000);h.draw();
   for(let i=0;i<30;i++){
     for(const mark of h.d.texts)if(mark.visible&&mark.y>=16&&mark.y<=height-12)assert.ok(mark.left>=0&&mark.right<=width,`text clips horizontally: ${mark.text} (${mark.left},${mark.right})`);
@@ -139,7 +130,7 @@ for(const [width,height]of SIZES)test(`painted library ${width}×${height}: lock
   h.s.page='library';h.s.returnPage='home';h.draw();const before=baseline(h),seen=scan(h);assert.ok(!seen.ids.has('library-claim'));
   open(h,'fortification');h.draw();const detail=scan(h);
   assert.ok(detail.text.includes('解锁条件：通关'));assert.ok(detail.text.includes('第一次夺城'));assert.ok(!detail.text.includes('本周累计'));assert.ok(detail.text.includes('首张容量 +10%'));assert.ok(detail.text.includes('升级所需驻军减少 6 兵'));assert.doesNotMatch(detail.text,/不补兵|不减伤|不免费补兵/);
-  tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'home-result').label,'待领战赏');tap(h,'home-result');h.draw();assert.equal(h.s.page,'choice');unchanged(h,before);
+  tap(h,'card-sheet-close');h.draw();tap(h,'back');h.draw();assert.equal(h.s.page,'home');assert.equal(find(h,'primary').label,'领取战赏');tap(h,'primary');h.draw();assert.equal(h.s.page,'result');unchanged(h,before);
 });
 
 function choice(h:Harness,candidates:CardId[]){
@@ -148,7 +139,7 @@ function choice(h:Harness,candidates:CardId[]){
   // by session tests; spy on the boundary so invalid fixture records cannot hide
   // an unintended attempt to claim from an old UI callback.
   p.choice={choiceId:'painted-choice',matchId:'shown',kind:'passive',grantQuantity:1,candidateIds:[...candidates],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
-  const claims:CardId[]=[];h.s.claim=async id=>{claims.push(id);};h.s.page='choice';h.draw();return claims;
+  const claims:CardId[]=[];h.s.claim=async id=>{claims.push(id);};h.s.page='result';h.draw();return claims;
 }
 
 for(const [width,height]of SIZES)for(const count of [0,1,2,3])test(`painted choice ${width}×${height}: ${count} real candidates occupy a usable carousel and both bottom actions remain reachable`,async()=>{
@@ -185,7 +176,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: selec
       assert.ok(h.d.texts.some(t=>t.visible&&t.text===card.name));
       tap(h,'card-rules');h.draw();
       assert.ok(scan(h).text.includes(description(id)),`${id}: complete rule is reachable`);tap(h,'card-sheet-done');h.draw();
-      const confirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(confirm.label,`领赏 · ${card.short} ×1`);assert.ok(confirm.h>=44);unchanged(h,before);
+      const confirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(confirm.label,`领${card.short}回首页`);assert.ok(confirm.h>=44);unchanged(h,before);
     }
     assert.deepEqual(claims,[]);tap(h,'claim');await idle();assert.deepEqual(claims,[candidates[candidates.length-1]],'fresh confirmation delegates the last selection only');unchanged(h,before);
   }
@@ -214,7 +205,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: delay
 
 for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: previous confirmation callback expires after reselection`,async()=>{
   const h=await harness(width,height),claims=choice(h,['fortification','farming']);tap(h,'choice-fortification');h.draw();
-  const oldConfirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(oldConfirm.label,'领赏 · 扩军 ×1');
+  const oldConfirm=h.v.regions.find(r=>r.id==='claim')!;assert.equal(oldConfirm.label,'领扩军回首页');
   find(h,'choice-farming');select(h,'farming');const before=baseline(h);
   oldConfirm.run();await idle();assert.deepEqual(claims,[],'old confirmation must not claim a card selected later');unchanged(h,before);
   tap(h,'claim');await idle();assert.deepEqual(claims,['farming']);
@@ -247,7 +238,7 @@ for(const [width,height]of SIZES)test(`painted choice ${width}×${height}: callb
   assert.equal(h.v.selectedChoice,'farming','unrendered art changes cannot clear or replace an explicit selection');assert.deepEqual(claims,[]);unchanged(h,before);
   h.draw();fallbackSelect.run();fallbackConfirm.run();paintedConfirm.run();await idle();
   assert.equal(h.v.selectedChoice,'farming');assert.deepEqual(claims,[]);unchanged(h,before);
-  assert.equal(h.v.regions.find(r=>r.id==='claim')?.label,'领赏 · 屯田 ×1');tap(h,'claim');await idle();assert.deepEqual(claims,['farming'],'freshly rendered confirmation still works');unchanged(h,before);
+  assert.equal(h.v.regions.find(r=>r.id==='claim')?.label,'领屯田回首页');tap(h,'claim');await idle();assert.deepEqual(claims,['farming'],'freshly rendered confirmation still works');unchanged(h,before);
 });
 
 for(const count of [1,2,3])test(`choice ${count}: default centered candidate can be claimed without selecting a card`,async()=>{

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
-import { CITY_ABILITIES, cityAbilityLayout, weaponInterval } from '../src/core/city-abilities.ts';
+import { cityAbilityLayout, weaponInterval } from '../src/core/city-abilities.ts';
 import { armyPosition, distance } from '../src/core/geometry.ts';
 import { roadId } from '../src/core/maneuvers.ts';
 import { battleMap } from '../src/core/maps.ts';
@@ -10,7 +10,6 @@ import { CARD_IDS } from '../src/core/progress.ts';
 import { generateTopology, PRESET_SEEDS, riverDistance, sampleBezier, segmentDistance } from '../src/core/topology.ts';
 import type { Point, TopologyTemplate } from '../src/core/types.ts';
 import { planBattlefieldLandforms } from '../src/render/battlefield-landforms.ts';
-import { CAMP_LABELS } from '../src/render/scheme-a-buildings.ts';
 import { badgeRadius } from '../src/render/plaque-material.ts';
 import { GameView } from '../src/render/game.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
@@ -57,9 +56,13 @@ async function board(template:TopologyTemplate,random=false,maxTier=true){
   return {s,b,v,probe,recorder};
 }
 
-test('390px radial grid keeps both bridges, every tag and road progress after the opening cue',async()=>{
+test('390px radial grid keeps both bridges and road progress without city tags after the opening cue',async()=>{
   const {s,b,v,probe,recorder}=await board('radial',false,false);
   v.viewport={width:390,height:844,top:47,bottom:34};
+  // Without loaded artwork a marching soldier can be represented by a single character.
+  v.draw(0);
+  assert.deepEqual(recorder.texts.filter(t=>t.visible&&/^(?:步|弓|骑|卫|铁卫)(?:\s*·|$)/.test(t.text)),[]);
+  recorder.texts.length=0;
   advanceSimulation(b,5000);
   const before=JSON.stringify(b);
   v.draw(0);
@@ -80,14 +83,12 @@ test('390px radial grid keeps both bridges, every tag and road progress after th
     const m=midpoint(from,to);
     assert.equal(probe.campAt(m.x,m.y,8),null);
   }
-  const tags=recorder.texts.filter(t=>t.visible&&/^[步弓骑卫]·/.test(t.text));
-  assert.deepEqual(tags.map(t=>t.text),b.camps.map(c=>(c.type==='fort'?'卫':CAMP_LABELS[c.type])+'·'+CITY_ABILITIES[c.ability!].label));
+  assert.deepEqual(recorder.texts.filter(t=>t.visible&&/^(?:步|弓|骑|卫|铁卫)\s*·/.test(t.text)),[]);
   for(const [i,c] of b.camps.entries()){
-    const tag=tags[i]!,p=sites[i]!,badge=probe.campBadge(c);
-    assert.ok(tag.left>=0&&tag.right<=390&&tag.y>47+82);
-    assert.ok(routes.every(r=>segmentDistance(tag,r.from,r.to)>16));
+    const p=sites[i]!,badge=probe.campBadge(c);
+    assert.equal(probe.campAt(p.x,probe.campVisual(c).top-14,0),null,'empty space above the roof is not a city target');
     assert.ok(badge.scale>=.8&&badge.scale<=.85);
-    for(const hit of [p,tag,badge]){
+    for(const hit of [p,badge]){
       v.down(1,hit.x,hit.y);v.up(1,hit.x,hit.y);assert.equal(v.selected,c.id);v.cancel();
     }
   }

@@ -55,7 +55,7 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:'
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
   if((e.key==='PageDown'||e.key==='PageUp')&&view.viewportUsable&&
-    (view.modal||['settings','atlas','prepare','result','ranks','wardrobe','leaderboard'].includes(session.page))){
+    (view.modal||['settings','atlas','prepare','result','ranks','library'].includes(session.page))){
     e.preventDefault();
     const fullPage=!view.modal&&(session.page==='settings'||session.page==='atlas');
     const step=fullPage?view.viewport.height:Math.floor(view.viewport.height*.4);

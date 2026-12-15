@@ -47,11 +47,11 @@ for(const [width,height]of SIZES)test(`compact strategy menu ${width}: eight act
 
 for(const [width,height]of SIZES)test(`strategy pending reward ${width}: catalogue remains read-only and the home reward action remains reachable`,async()=>{
   const h=await harness(width,height),p=h.s.profile!;p.unlockedCardIds=['mobilize'];
-  p.choice={choiceId:'strategy-menu-pending',matchId:'memory-only',kind:'passive',grantQuantity:1,candidateIds:['mobilize'],unlockSnapshot:['mobilize'],weekId:p.weekId,state:'pending',selected:null};h.draw();const before=h.snapshot();
+  p.choice={choiceId:'strategy-menu-pending',matchId:'memory-only',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'pending',selected:null};h.draw();const before=h.snapshot();
   assert.ok(!h.v.regions.some(r=>r.id==='library-claim'));
   for(const id of DISPLAY_IDS){open(h,id);const offset=h.state.scroll;h.tap('card-sheet-close');h.draw();assert.equal(h.state.scroll,offset);}
   open(h,'fortification');h.v.wheel(10000);h.draw();assert.match(h.d.marks.filter(m=>m.visible).map(m=>m.text).join(''),/解锁条件.*通关/);
-  h.tap('card-sheet-close');h.draw();h.tap('back');h.draw();assert.equal(h.s.page,'home');assert.equal(h.find('home-result').label,'待领战赏');h.tap('home-result');h.draw();assert.equal(h.s.page,'choice');assert.deepEqual(h.snapshot(),before);
+  h.tap('card-sheet-close');h.draw();h.tap('back');h.draw();assert.equal(h.s.page,'home');assert.equal(h.find('primary').label,'领取战赏');h.tap('primary');h.draw();assert.equal(h.s.page,'result');assert.deepEqual(h.snapshot(),before);
 });
 
 
@@ -82,11 +82,11 @@ for(const [width,height]of [[280,508],[390,844]] as const)test(`fortification ${
     h.tap('card-sheet-close');h.draw();
   }
   p.choice={choiceId:'old-pending',matchId:'old',kind:'passive',grantQuantity:1,candidateIds:['farming','fortification','logistics'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
-  p.settings.reducedMotion=true;h.s.page='choice';h.draw();const before=h.snapshot();
+  p.settings.reducedMotion=true;h.s.page='result';h.draw();const before=h.snapshot();
   assert.match(visible(),/扩军已满层/);
   assert.ok(!h.v.regions.some(r=>r.id==='claim'||r.id==='refresh-choice'));
   h.tap('choice-fortification');h.draw();assert.equal(h.v.selectedChoice,null);
-  h.tap('choice-farming');h.draw();assert.equal(h.find('claim').label,'领赏 · 屯田 ×1');
+  h.tap('choice-farming');h.draw();assert.equal(h.find('claim').label,'领屯田回首页');
   h.tap('choice-fortification');h.draw();assert.equal(h.v.selectedChoice,'farming');
   assert.deepEqual(h.snapshot(),before);
 });

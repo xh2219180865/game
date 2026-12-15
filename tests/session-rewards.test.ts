@@ -38,20 +38,20 @@ async function deadlineFixture(s:GameSession,troops:number[],action:'dispatch'|'
 for(const initial of [450,1200])test(`Q03 Q05 G16: ${initial} points rise on a win, hold on fourth place and preserve the high after claiming, old callbacks and Monday`,async()=>{
   let now=NOW;const s=harness(()=>now);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.profile!.rankPoints=initial;s.profile!.highestRankPoints=initial;
   assert.equal(rankName(initial),initial===450?'校尉 · 5 级':'大将军 · 5 级');await deadlineFixture(s,[40,30,20,10]);s.tick(1);await idle(s);const winId=s.profile!.latestResult!.matchId;
-  assert.equal(s.profile!.rankPoints,initial+30);assert.equal(rankName(s.profile!.rankPoints),initial===450?'中郎将 · 1 级':'大将军 · 6 级');await s.acknowledge('choice');await s.claim('farming');assert.equal(s.profile!.rankPoints,initial+30);assert.equal(s.profile!.highestRankPoints,initial+30);
+  assert.equal(s.profile!.rankPoints,initial+30);assert.equal(rankName(s.profile!.rankPoints),initial===450?'中郎将 · 1 级':'大将军 · 6 级');await s.acknowledge('result');await s.claim('farming');assert.equal(s.profile!.rankPoints,initial+30);assert.equal(s.profile!.highestRankPoints,initial+30);
   await deadlineFixture(s,[10,40,30,20]);s.tick(1);await idle(s);assert.equal(s.profile!.rankPoints,initial+30);assert.equal(rankName(s.profile!.rankPoints),initial===450?'中郎将 · 1 级':'大将军 · 6 级');assert.equal(s.profile!.highestRankPoints,initial+30);
   const before=JSON.stringify(s.profile);assert.throws(()=>settleMatch(s.profile!,winId,now,'natural',()=>.9),/对局已变化/);assert.equal(JSON.stringify(s.profile),before);await s.claim('farming');assert.equal(JSON.stringify(s.profile),before);
   now=Date.parse('2026-09-14T00:00:00+08:00');await s.setting('sound');await s.load();assert.equal(s.profile!.rankPoints,initial+38);assert.equal(s.profile!.weeklyHonors!.appliedMerit,8);assert.equal(s.profile!.highestRankPoints,initial+38);assert.equal(s.profile!.qualifiedArenaWins,0);assert.ok(!('activeInventory' in s.profile!));validateProfile(s.profile);
 });
 test('Q16: a saved passive reward applies only once and supply uses an independent cooldown',async()=>{
-  const data=new Map<string,string>(),s=await ready([],data);await finish(s,true);const id=s.profile!.choice!.choiceId;assert.equal(s.profile!.choice!.grantQuantity,1);await s.acknowledge('choice');await Promise.all([s.claim('farming'),s.claim('farming')]);await s.load();assert.equal(s.profile!.passiveLevels.farming,1);assert.equal(s.profile!.choice!.choiceId,id);
+  const data=new Map<string,string>(),s=await ready([],data);await finish(s,true);const id=s.profile!.choice!.choiceId;assert.equal(s.profile!.choice!.grantQuantity,1);await s.acknowledge('result');await Promise.all([s.claim('farming'),s.claim('farming')]);await s.load();assert.equal(s.profile!.passiveLevels.farming,1);assert.equal(s.profile!.choice!.choiceId,id);
   const before=JSON.stringify(s.profile);await s.claim('farming');assert.equal(JSON.stringify(s.profile),before);await (s.selectDuration(240000),s.start('A01'));await s.action({kind:'card',cardId:'supply',targetId:'A01-P1'});assert.equal(s.match!.battle.factions[0]!.orders!.readyAt.supply,24000);assert.equal(s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,30);
   const restored=harness(undefined,[],data);await restored.load();assert.equal(restored.match!.battle.factions[0]!.orders!.readyAt.supply,24000);assert.equal(restored.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,30);assert.equal(restored.profile!.rankPoints,30);assert.equal(restored.profile!.qualifiedArenaWins,1);
 });
 test('Q17: nine wins with passive picks and abandoned fourth and eighth choices never backfill or debit rewards on losses',async()=>{
   const s=await ready(),ids=new Set<string>();let layers=0,points=0;
   for(let win=1;win<=9;win++){
-    await finish(s,true);points+=30;const c=s.profile!.choice!;assert.equal(c.grantQuantity,1);assert.equal(ids.has(c.choiceId),false);ids.add(c.choiceId);assert.equal(s.profile!.qualifiedArenaWins,win);await s.acknowledge('choice');
+    await finish(s,true);points+=30;const c=s.profile!.choice!;assert.equal(c.grantQuantity,1);assert.equal(ids.has(c.choiceId),false);ids.add(c.choiceId);assert.equal(s.profile!.qualifiedArenaWins,win);await s.acknowledge('result');
     if(win===4||win===8)await s.abandonChoice();else{await s.claim('farming');layers++;}
     assert.equal(s.profile!.passiveLevels.farming,layers);assert.equal(s.profile!.rankPoints,points);const before=JSON.stringify(s.profile);await s.claim('farming');assert.equal(JSON.stringify(s.profile),before);await s.load();assert.equal(JSON.stringify(s.profile),before);
     if(win===4||win===8){await finish(s,false);assert.equal(s.profile!.passiveLevels.farming,layers);assert.equal(s.profile!.qualifiedArenaWins,win);assert.equal(s.profile!.choice!.state,'abandoned');await s.acknowledge();}
@@ -61,8 +61,8 @@ test('Q17: nine wins with passive picks and abandoned fourth and eighth choices 
 test('G09 S19: pending passive candidates remain fixed across return and a new session without consulting randomness',async()=>{
   const data=new Map<string,string>(),s=await ready([],data);s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await finish(s,true);const choice=structuredClone(s.profile!.choice!);
   assert.equal(new Set(choice.candidateIds).size,3);assert.equal(choice.candidateIds.filter(id=>CARDS[id].kind==='active').length,0);assert.equal(choice.candidateIds.filter(id=>CARDS[id].kind==='passive').length,3);assert.ok(choice.candidateIds.every(id=>choice.unlockSnapshot.includes(id)));
-  await s.load();assert.equal(s.page,'result');assert.deepEqual(s.profile!.choice,choice);await s.acknowledge('choice');await s.acknowledge('home');
-  const restored=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>NOW,random:()=>{throw new Error('must not redraw persisted candidates');},notify:()=>{},events:()=>{}});await restored.load();assert.equal(restored.page,'home');assert.deepEqual(restored.profile!.choice,choice);assert.equal(restored.profile!.rankPoints,30);assert.equal(restored.profile!.qualifiedArenaWins,1);await restored.acknowledge('choice');await restored.claim(choice.candidateIds[0]!);assert.equal(restored.profile!.choice!.state,'claimed');assert.equal(restored.error,'');
+  await s.load();assert.equal(s.page,'result');assert.deepEqual(s.profile!.choice,choice);await s.acknowledge('result');await s.acknowledge('home');
+  const restored=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>NOW,random:()=>{throw new Error('must not redraw persisted candidates');},notify:()=>{},events:()=>{}});await restored.load();assert.equal(restored.page,'home');assert.deepEqual(restored.profile!.choice,choice);assert.equal(restored.profile!.rankPoints,30);assert.equal(restored.profile!.qualifiedArenaWins,1);await restored.acknowledge('result');await restored.claim(choice.candidateIds[0]!);assert.equal(restored.profile!.choice!.state,'claimed');assert.equal(restored.error,'');
 });
 test('G02: a deadline champion with a successful dispatch and no enemy capture still receives the normal reward',async()=>{
   const s=await ready();await deadlineFixture(s,[40,30,20,10]);assert.equal(s.match!.battle.camps.filter(c=>c.owner==='P').length,1);assert.equal(s.match!.battle.camps.find(c=>c.id==='A01-E1')!.owner,'E1');s.tick(1);await idle(s);
@@ -125,7 +125,7 @@ test('G06 G07 G08 G10 G18 K21: thirteen persisted wins grant one strategy each a
     assert.equal(choice.kind,'passive');assert.equal(choice.grantQuantity,1);assert.equal(choice.state,'pending');assert.equal(p.qualifiedArenaWins,win);assert.equal(p.rankPoints,points);assert.equal(p.formalCompleted,completed);
     assert.equal(choices.has(choice.choiceId),false);choices.add(choice.choiceId);assert.equal(choice.candidateIds.filter(id=>CARDS[id].kind==='active').length,0);assert.equal(choice.candidateIds.filter(id=>CARDS[id].kind==='passive').length,3);
     const unitsBefore=Object.values(p.passiveLevels).reduce((a,n)=>a+n,0);assert.equal(unitsBefore,win-1);
-    await s.acknowledge('choice');await s.claim(win<=3?'logistics':'farming');assert.equal(s.page,'home');
+    await s.acknowledge('result');await s.claim(win<=3?'logistics':'farming');assert.equal(s.page,'home');
     assert.equal(s.profile!.passiveLevels.logistics,Math.min(win,3));assert.equal(s.profile!.passiveLevels.farming,Math.max(win-3,0));assert.equal(s.profile!.rankPoints,points);
     if(win>=4)assert.ok(compare(passiveBonus(20,win-3),passiveBonus(20,win-4))>0);
     if(win===7)assert.deepEqual(passiveBonus(20,s.profile!.passiveLevels.farming),fraction(4,25));
@@ -183,7 +183,7 @@ test('K26: a Monday rollover preserves the running passive snapshot while the ne
 });
 test('G13: abandoning a fixed reward survives reload and cannot reissue strategy or undo rank points',async()=>{
   const s=await ready();await finish(s,true);const choiceId=s.profile!.choice!.choiceId,matchId=s.profile!.latestResult!.matchId;
-  await s.acknowledge('choice');await s.abandonChoice();const saved=JSON.stringify(s.profile);await s.load();assert.equal(JSON.stringify(s.profile),saved);
+  await s.acknowledge('result');await s.abandonChoice();const saved=JSON.stringify(s.profile);await s.load();assert.equal(JSON.stringify(s.profile),saved);
   assert.equal(s.profile!.choice!.state,'abandoned');assert.equal(s.profile!.rankPoints,30);assert.equal(s.profile!.qualifiedArenaWins,1);
   assert.ok(!('activeInventory' in s.profile!));assert.ok(Object.values(s.profile!.passiveLevels).every(n=>n===0));
   assert.equal(claimChoice(s.profile!,choiceId,'supply',NOW),false);settleMatch(s.profile!,matchId,NOW,'natural',()=>.9);assert.equal(JSON.stringify(s.profile),saved);
@@ -192,7 +192,7 @@ test('G13: abandoning a fixed reward survives reload and cannot reissue strategy
 test('W03 W10: a rejected old reward claim still persists the current week and expires stale assets',async()=>{
   for(const weeks of [1,4]){
     let now=Date.parse('2026-09-13T23:59:59+08:00');const data=new Map<string,string>(),s=harness(()=>now,[],data);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.profile!.passiveLevels.farming=1;
-    await finish(s,true);await s.acknowledge('choice');const p=s.profile!,permanent={points:p.rankPoints,highest:p.highestRankPoints,lessons:p.tutorialFirstWins,unlocked:p.unlockedCardIds,completed:p.formalCompleted,settings:p.settings},choiceId=p.choice!.choiceId;
+    await finish(s,true);await s.acknowledge('result');const p=s.profile!,permanent={points:p.rankPoints,highest:p.highestRankPoints,lessons:p.tutorialFirstWins,unlocked:p.unlockedCardIds,completed:p.formalCompleted,settings:p.settings},choiceId=p.choice!.choiceId;
     now=Date.parse('2026-09-14T00:00:00+08:00')+(weeks-1)*7*86400000;await s.claim('farming');assert.equal(s.profile!.weekId,weeks===1?'2026-09-14':'2026-10-05');assert.equal(s.profile!.choice!.state,'expired');assert.equal(s.profile!.choice!.choiceId,choiceId);assert.equal(s.profile!.qualifiedArenaWins,0);
     assert.ok(!('activeInventory' in s.profile!));assert.ok(Object.values(s.profile!.passiveLevels).every(n=>n===0));const current=s.profile!;assert.deepEqual({points:current.rankPoints,highest:current.highestRankPoints,lessons:current.tutorialFirstWins,unlocked:current.unlockedCardIds,completed:current.formalCompleted,settings:current.settings},{...permanent,points:permanent.points+8,highest:permanent.highest+8});assert.equal(current.weeklyHonors!.appliedMerit,8);
     const restored=harness(()=>now,[],data);await restored.load();assert.equal(restored.profile!.choice!.state,'expired');assert.equal(restored.profile!.rankPoints,38);assert.equal(restored.profile!.qualifiedArenaWins,0);assert.equal(restored.error,'');assert.equal(await (restored.selectDuration(240000),restored.start('A01')),true);
@@ -208,4 +208,22 @@ test('W09: a Sunday match ending Monday records that week once and Tuesday claim
   const monday=Date.parse('2026-09-14T00:00:00+08:00');let now=monday-1;const data=new Map<string,string>(),s=harness(()=>now,[],data);await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];await deadlineFixture(s,[40,30,20,10]);
   now=monday;s.tick(1);await idle(s);s.tick(1);await idle(s);const r=s.profile!.latestResult!,choice=structuredClone(s.profile!.choice!);assert.equal(r.settledAt,monday);assert.equal(r.settlementWeek,'2026-09-14');assert.equal(choice.weekId,'2026-09-14');assert.equal(s.profile!.qualifiedArenaWins,1);assert.equal(s.profile!.rankPoints,30);
   now=monday+86400000;const restored=harness(()=>now,[],data);await restored.load();assert.deepEqual(restored.profile!.choice,choice);await restored.claim('farming');assert.equal(restored.profile!.passiveLevels.farming,1);assert.equal(restored.profile!.qualifiedArenaWins,1);assert.equal(restored.profile!.latestResult!.settledAt,monday);assert.equal(restored.profile!.latestResult!.settlementWeek,'2026-09-14');assert.equal(restored.profile!.rankPoints,30);
+});
+
+for(const next of ['again','atlas'] as const)test(`claim and go to ${next}: save failure, reload and retry award the passive exactly once`,async()=>{
+  const data=new Map<string,string>(),s=await ready([],data);
+  s.profile!.conquest!.inherited=3;
+  await finish(s,true);
+  const sequence=s.profile!.nextMatchSequence,bytes=[...data],set=data.set.bind(data);
+  data.set=()=>{throw Error('cannot save claim');};
+  await s.claim('farming',next);data.set=set;
+  assert.equal(s.page,'recovery');assert.deepEqual([...data],bytes);assert.equal(s.match,null);
+  await s.load();assert.equal(s.page,'result');assert.equal(s.profile!.choice!.state,'pending');
+  await s.claim('farming',next);
+  assert.equal(s.profile!.passiveLevels.farming,1);assert.equal(s.profile!.latestResult!.resultAcknowledged,true);
+  assert.equal(s.page,next==='atlas'?'atlas':'battle');
+  assert.equal(s.profile!.nextMatchSequence,sequence+(next==='again'?1:0));
+  if(next==='atlas'){assert.equal(s.returnPage,'home');assert.equal(s.match,null);}
+  else assert.equal(factionOf(s.match!.battle,'P')!.passives.farming,1);
+  await s.load();assert.equal(s.profile!.passiveLevels.farming,1);assert.equal(s.profile!.choice!.state,'claimed');
 });

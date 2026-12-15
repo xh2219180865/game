@@ -146,10 +146,10 @@ test('failed sync can retry without blocking a result, duplicating a request or 
 
 test('an open local weekly page rolls over without navigating away or polling the cloud',async()=>{
   const {s,nextWeek}=await setup();
-  s.page='leaderboard';s.profile!.qualifiedArenaWins=2;
+  s.page='ranks';s.profile!.qualifiedArenaWins=2;
   nextWeek();s.tick(16);await flush();
   assert.equal(s.profile!.weekId,'2026-12-14');assert.equal(s.profile!.qualifiedArenaWins,0);
-  assert.equal(s.page,'leaderboard');assert.equal(s.error,'');
+  assert.equal(s.page,'ranks');assert.equal(s.error,'');
 });
 test('a late prior-week success cannot acknowledge the next week or replace its queued score',async()=>{
   const pending:{score:WeeklyScore;finish:(ok:boolean)=>void}[]=[];

@@ -61,7 +61,7 @@ for(const [width,height]of [[320,568],[375,812],[390,844],[430,932]] as const){
     const h=await harness(width,height,'pause');if(!h.s.profile!.settings.sound){await h.s.setting('sound');h.draw();}
     const before=h.snapshot(),preview=h.seek('test-sound');assert.ok(preview.w>=44&&preview.h>=44);h.tapRegion(preview);h.draw();
     assert.equal(h.previews(),1);assert.equal(h.s.profile!.settings.sound,true);assert.deepEqual(h.snapshot(),before);
-    h.tapRegion(h.seek('about'));h.draw();assert.equal(h.s.page,'about');h.tap('back');h.draw();assert.equal(h.s.page,'settings');assert.equal(h.s.returnPage,'pause');h.find('back');
+    h.tapRegion(h.seek('about'));h.draw();h.find('about-guide');assert.equal(h.s.page,'settings');h.tap('back');h.draw();assert.ok(!h.v.regions.some(r=>r.id==='about-guide'));assert.equal(h.s.page,'settings');assert.equal(h.s.returnPage,'pause');h.find('back');
     h.tapRegion(h.seek('reset'));h.draw();assert.ok(h.v.modal);assert.deepEqual(h.snapshot(),before);h.tap('modal-cancel');h.draw();assert.equal(h.v.modal,null);assert.deepEqual(h.snapshot(),before);
     h.tap('back');h.draw();assert.equal(h.s.page,'pause');assert.equal(h.s.match!.battle.status,'paused');assert.deepEqual(h.snapshot(),before);
   });
@@ -70,7 +70,7 @@ for(const [width,height]of [[320,568],[375,812],[390,844],[430,932]] as const){
 test('settings sheet reduced motion: scenery does not expose hidden home controls or change a saved preference',async()=>{
   const h=await harness(320,568);await h.s.setting('reducedMotion');h.draw();const before=h.snapshot();
   for(let i=0;i<10;i++)h.draw();assert.deepEqual(h.snapshot(),before);assert.equal(h.s.profile!.settings.reducedMotion,true);
-  assert.ok(!h.v.regions.some(r=>['primary','lessons','library','leaderboard','rank-card'].includes(r.id)));h.tap('back');assert.equal(h.s.page,'home');
+  assert.ok(!h.v.regions.some(r=>['primary','home-atlas','library','mansion','home-daily'].includes(r.id)));h.tap('back');assert.equal(h.s.page,'home');
 });
 
 test('row labels toggle all three preferences, rebuild accessible names and survive a full storage reload',async()=>{

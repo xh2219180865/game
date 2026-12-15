@@ -16,13 +16,13 @@ function harness(random=.2){
 }
 for(const [id,random]of [['farming',.2],['logistics',.5],['fortification',.9]] as const)test(`G4.2: ${id} claim committed across Monday clears old-week layers without publishing a stale reward`,async()=>{
   const h=harness(random),s=h.s,monday=Date.parse('2026-09-14T00:00:00+08:00');h.setTime(monday-1);await s.load();const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels[id]=3;
-  await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('choice');h.presentations.length=0;h.setWriteTime(monday);await s.claim(id);
+  await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('result');h.presentations.length=0;h.setWriteTime(monday);await s.claim(id);
   assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.weekId,'2026-09-14');assert.equal(s.profile!.passiveLevels[id],0);assert.deepEqual(h.presentations,[]);
   const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels[id],0);assert.equal(restored.profile!.rankPoints,47);assert.equal(restored.profile!.weeklyHonors!.appliedMerit,17);assert.equal(restored.profile!.weeklyHonors!.passiveLevels[id],4);assert.equal(restored.profile!.qualifiedArenaWins,0);assert.deepEqual(h.presentations,[]);
 });
 for(const [id,random]of [['farming',.2],['logistics',.5],['fortification',.9]] as const)for(const failure of [null,'before','after','unknown'] as const)test(`G4.2: ${id} claim ${failure??'successful'} publishes feedback only after confirmed storage and never on repeat or reload`,async()=>{
   const h=harness(random),s=h.s;await s.load();const p=s.profile!;p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels[id]=3;
-  await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('choice');assert.ok(s.profile!.choice!.candidateIds.includes(id));const choiceId=s.profile!.choice!.choiceId;
+  await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('result');assert.ok(s.profile!.choice!.candidateIds.includes(id));const choiceId=s.profile!.choice!.choiceId;
   h.presentations.length=0;if(failure)h.arm(failure);await s.claim(id);
   if(failure==='before'||failure==='unknown')assert.deepEqual(h.presentations,[]);
   else assert.deepEqual(h.presentations,[{kind:'passive-claim',choiceId,cardId:id,before:3,after:4}]);
@@ -37,7 +37,7 @@ for(const failure of [null,'before','unknown'] as const)test(`G4.2: ${failure??'
 });
 for(const operation of ['start','claim'] as const)test(`G4.2: suspension during pending ${operation} suppresses late presentation without cancelling the committed record`,async()=>{
   const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.profile!.passiveLevels.farming=3;
-  if(operation==='claim'){await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('choice');}
+  if(operation==='claim'){await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('result');}
   h.presentations.length=0;const committing=operation==='start'?s.start('A01'):s.claim('farming');await s.suspend();await committing;await idle(s);assert.deepEqual(h.presentations,[]);
   if(operation==='claim'){assert.equal(s.profile!.passiveLevels.farming,4);assert.equal(s.profile!.choice!.state,'claimed');}
   else{assert.ok(s.match);assert.equal(s.match.battle.status,'paused');assert.equal(s.page,'pause');}
@@ -70,7 +70,7 @@ for(const kind of actions)for(const failure of ['before','after','unknown'] as c
     if(kind==='start'){await s.setting('vibration');s.page='prepare';}
     else{await (s.selectDuration(240000),s.start('A01'));s.match!.battle.camps.find(c=>c.owner==='P')!.garrison=30;await s.pause();await s.resume();}
     if(['settlement','claim','abandon-choice'].includes(kind))await nearFormalEnd(s);
-    if(kind==='claim'||kind==='abandon-choice'){await finish(s);await s.acknowledge('choice');}
+    if(kind==='claim'||kind==='abandon-choice'){await finish(s);await s.acknowledge('result');}
   }
   const perform=async(target:GameSession)=>{
     const own=target.match?.battle.camps.find(c=>c.owner==='P'),enemy=target.match?.battle.camps.find(c=>c.owner&&c.owner!=='P');
@@ -122,7 +122,7 @@ for(const kind of actions)for(const failure of ['before','after','unknown'] as c
   }
 });
 for(const failure of ['after','unknown'] as const)for(const card of ['logistics','farming'] as const)test(`S06: ${card} claiming with a ${failure}-write lost callback restores exactly one grant and rejects repeated claims`,async()=>{
-  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.profile!.passiveLevels.farming=2;await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('choice');const id=s.profile!.choice!.choiceId;
+  const h=harness(),s=h.s;await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];s.profile!.passiveLevels.farming=2;await (s.selectDuration(240000),s.start('A01'));await nearFormalEnd(s);await finish(s);await s.acknowledge('result');const id=s.profile!.choice!.choiceId;
   h.arm(failure);await s.claim(card);if(failure==='unknown'){assert.equal(s.page,'recovery');assert.equal(s.profile!.choice!.state,'pending');assert.equal(s.profile!.passiveLevels.logistics,0);assert.equal(s.profile!.passiveLevels.farming,2);}else assert.equal(s.error,'');
   h.allowReads();const restored=h.make();await restored.load();assert.equal(restored.profile!.choice!.state,'claimed');assert.equal(restored.profile!.choice!.choiceId,id);assert.equal(restored.profile!.choice!.selected,card);assert.equal(restored.profile!.passiveLevels.logistics,card==='logistics'?1:0);assert.equal(restored.profile!.passiveLevels.farming,card==='farming'?3:2);assert.equal(restored.profile!.rankPoints,30);assert.equal(restored.profile!.qualifiedArenaWins,1);
   const before=JSON.stringify(restored.profile),bytes=[...h.data];await Promise.all([restored.claim(card),restored.claim(card)]);assert.equal(JSON.stringify(restored.profile),before);assert.deepEqual([...h.data],bytes);await restored.load();assert.equal(JSON.stringify(restored.profile),before);assert.equal(restored.page,'home');
