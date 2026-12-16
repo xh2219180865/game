@@ -3,12 +3,12 @@ import { sampleBezier } from '../core/topology.ts';
 import { drawArt } from './assets.ts';
 import type { SceneryPoint, SceneryRoute } from './battlefield-scenery.ts';
 
-export interface MapGeography {river:readonly SceneryPoint[];scale:number}
+export interface MapGeography {river:readonly SceneryPoint[];scale:number;ford?:number}
 export interface MountainLandform {x:number;y:number;width:number;height:number;seed:number}
 export interface RiverLandform {points:readonly SceneryPoint[];width:number;bank:number}
 export interface BridgeLandform {x:number;y:number;angle:number;length:number;width:number;routeIndex:number}
 export interface AmbientLandform {x:number;y:number;radius:number;kind:'grove'|'rock'|'grass';seed:number}
-export interface BattlefieldLandforms {river:RiverLandform|null;bridges:readonly BridgeLandform[];mountains:readonly MountainLandform[];details:readonly AmbientLandform[];scale:number;climate:'plains'|'snow'|'desert'}
+export interface BattlefieldLandforms {ford?:BridgeLandform;river:RiverLandform|null;bridges:readonly BridgeLandform[];mountains:readonly MountainLandform[];details:readonly AmbientLandform[];scale:number;climate:'plains'|'snow'|'desert'}
 const empty=():BattlefieldLandforms=>({river:null,bridges:[],mountains:[],details:[],scale:1,climate:'plains'});
 const finite=(p:SceneryPoint)=>Number.isFinite(p.x)&&Number.isFinite(p.y);
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
@@ -64,9 +64,10 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
   if((!routes.length&&!geography)||camps.length<2)return empty();
   const scale=geography?.scale??Math.min(1.2,width/375,height/540),seed=Array.from(mapId).reduce((n,c)=>n+c.charCodeAt(0),0);
   const climate=mapId==='A02'||mapId==='L02'?'snow':mapId==='A03'||mapId==='L03'?'desert':'plains';
+  if(mapId==='A05'&&geography)return {...empty(),scale,river:{points:sampleBezier(geography.river),width:112*scale,bank:6*scale}};
   const riverWidth=(climate==='desert'?14:20)*scale,bank=4*scale;
   const minY=Math.min(...camps.map(c=>c.y)),maxY=Math.max(...camps.map(c=>c.y));
-  let river:RiverLandform|null=null,bridges:BridgeLandform[]=[],best=-Infinity;
+  let river:RiverLandform|null=null,ford:BridgeLandform|undefined,bridges:BridgeLandform[]=[],best=-Infinity;
   for(const f of geography?[]:[.34,.66,.27,.73,.42,.58,.2,.8])for(const amplitude of [12,28])for(const phase of [0,Math.PI]){
     const center=minY+(maxY-minY)*f,control=[{x:-20*scale,y:center},{x:width*.28,y:center+Math.cos(phase)*amplitude*scale*2},{x:width*.72,y:center-Math.cos(phase)*amplitude*scale*2},{x:width+20*scale,y:center}],points=sampleBezier(control,64);
     if(points.some(p=>p.y<65*scale||p.y>height-22*scale))continue;
@@ -97,10 +98,11 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     const extend=(a:SceneryPoint,b:SceneryPoint)=>{const length=Math.hypot(a.x-b.x,a.y-b.y);return{x:a.x+(a.x-b.x)/length*reach,y:a.y+(a.y-b.y)/length*reach};};
     points.unshift(extend(first,second));points.push(extend(last,penultimate));
     const crossings=routes.flatMap((r,routeIndex)=>bridgeCrossings(r,geography.river).map(at=>crossingDeck(at,r,routeIndex,water,shore,scale)));
-    if(crossings.length<=2&&crossings.every(c=>{
+    const decks=crossings.filter(c=>c.routeIndex!==geography.ford);
+    if(decks.length<=2&&crossings.every(c=>{
       const {from,to}=routes[c.routeIndex]!;
       return Number.isFinite(c.length)&&Number.isFinite(c.width)&&c.length/2<=Math.min(Math.hypot(c.x-from.x,c.y-from.y),Math.hypot(c.x-to.x,c.y-to.y));
-    })){river={points,width:water,bank:shore};bridges=crossings;}
+    })){river={points,width:water,bank:shore};bridges=decks;ford=crossings.find(c=>c.routeIndex===geography.ford);}
   }
   const mountains:MountainLandform[]=[];
   // Large clear pockets between roads become ridges; tiny residual slivers stay as open soil.
@@ -127,7 +129,7 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     if(details.some(d=>Math.hypot(d.x-x,d.y-y)<d.radius+radius+9*scale))continue;
     details.push({x,y,radius,kind:(['grove','rock','grass'] as const)[details.length%3]!,seed:Math.floor(random()*1000)});
   }
-  return {river,bridges,mountains,details,scale,climate};
+  return {river,bridges,ford,mountains,details,scale,climate};
 }
 
 // Fixed-size cache: geometry only, no army, ownership, clock or stored game state.

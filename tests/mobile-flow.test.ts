@@ -120,7 +120,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
   });
   test(`mobile home ${width}: departure starts with all orders and duplicate taps cannot create a second match`,async()=>{
     const h=await harness(width,height);await art();h.draw();
-    for(const id of ['settings','home-atlas','library','mansion']){const r=h.find(id);assert.ok(r.h>=44&&r.w>=44&&r.x>=0&&r.x+r.w<=width&&r.y>=16&&r.y+r.h<=height-12,'usable home entry within safe bounds');}
+    for(const id of ['settings','home-atlas','home-prepare','mansion']){const r=h.find(id);assert.ok(r.h>=44&&r.w>=44&&r.x>=0&&r.x+r.w<=width&&r.y>=16&&r.y+r.h<=height-12,'usable home entry within safe bounds');}
     h.tap('primary');h.tap('primary');await idle(h.session);h.draw();assert.equal(h.session.page,'battle');assert.equal(h.session.match!.battle.ruleRevision,'1.8');assert.equal(h.session.profile!.nextMatchSequence,2);
   });
   test(`mobile card ${width}: card drag never targets; tapping supply then its city commits once`,async()=>{

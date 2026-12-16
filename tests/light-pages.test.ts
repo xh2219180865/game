@@ -49,13 +49,15 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`strate
 for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`preparation ${width}: map controls expand independently of the selected strategy`,()=>{
   const {session,view,find,writes}=harness(width,height);session.profile!.tutorialFirstWins=['L01'];session.profile!.unlockedActiveManeuvers.push('recall');session.page='prepare';view.draw(0);
   const before=JSON.stringify(session.profile);
-  view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
+  find('prepare-deck').run();view.draw(0);view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
   assert.match(find('reserve-recall').label,/已选/);
   view.wheel(-10000);view.draw(0);
   find('prepare-options').run();view.draw(1);
+  assert.deepEqual(view.regions.map(r=>r.id),['campaign-copy','campaign-fair','campaign-advanced','prepare-options']);
+  find('campaign-advanced').run();view.draw(2);
   view.wheel(10);view.draw(2);
   assert.ok(view.regions.every(r=>r.h>=44&&r.w>=44),'the original 320 px regression left four 6 px card strips clickable');
-  assert.deepEqual(view.regions.map(r=>r.id).sort(),['campaign-code','campaign-copy','campaign-import','prepare-options']);
+  assert.deepEqual(view.regions.map(r=>r.id).sort(),['campaign-advanced','campaign-code','campaign-copy','campaign-fair','campaign-import','prepare-options']);
   assert.equal(find('prepare-options').label,'返回布阵');
   find('prepare-options').run();view.draw(3);
   view.wheel(10000);view.draw(4);assert.match(find('reserve-recall').label,/已选/,'closing the friend sheet keeps the selected strategy');
@@ -77,10 +79,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   }
   for(const id of ['map-radial','map-pass','map-poisson','map-reroll','prepare-duration','prepare-difficulty','start-arena'])assert.ok(reached.has(id),id);
   assert.ok(!reached.has('campaign-copy'));
-  seek('prepare-atlas').run();seek('atlas-radial').run();view.draw(215);
+  seek('prepare-atlas').run();seek('atlas-radial').run();seek('atlas-prepare').run();view.draw(215);
   const fixed=session.nextTopology;
   reroll.run();assert.deepEqual(session.nextTopology,fixed,'a stale reroll cannot change a preset');
-  view.wheel(10000);view.draw(216);
+  find('prepare-deck').run();view.draw(215);view.wheel(10000);view.draw(216);
   assert.doesNotMatch(find('reserve-recall').label,/已选/,'changing maps cancels the unfinished swap');
   const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
   assert.ok(!view.regions.some(r=>r.id==='map-mode'));
@@ -112,7 +114,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
   const required={
     pause:['back','resume','save-home','forfeit','pause-settings','pause-details'],
     settings:['back','setting-sound','setting-vibration','setting-reducedMotion','about','reset'],
-    ranks:['back','banner-plain','skin-iron'],
+    ranks:['back','profile-career','profile-rank','profile-appearance','title-rookie','banner-plain','skin-iron'],
     library:['back',...['mobilize','march','supply','feint','farming','logistics','fortification'].map(id=>`library-${id}`)],
   };
   for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const page of ['pause','settings','ranks','library'] as const){
@@ -126,6 +128,9 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
         assert.ok(r.h>=44&&r.w>=44,`${page} ${width}: ${r.id} clipped to ${r.w}×${r.h}`);
         assert.ok(r.y>=16&&r.y+r.h<=height-12,`${page} ${width}: ${r.id} outside safe touch bounds`);
         seen.add(r.id);
+      }
+      if(page==='ranks'&&frame%32===0&&frame<128){
+        find(['profile-rank','profile-appearance','appearance-banner','appearance-skin'][frame/32]!).run();view.draw(frame+2);
       }
       if(page==='pause'&&!opened&&view.regions.some(r=>r.id==='pause-details')){find('pause-details').run();opened=true;view.draw(frame+2);}
       view.wheel(13);view.draw(frame+2);

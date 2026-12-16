@@ -3,7 +3,7 @@ import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadWechatFont } from './fonts.ts';
 import {wechatSharing,type WechatSharingApi} from './wechat-sharing.ts';
 import {wechatLeaderboard,type WechatLeaderboardApi} from './wechat-leaderboard.ts';
-import {challengePlace,launchCampaign} from './sharing.ts';
+import {preparationPayload,reportPayload,launchCampaign} from './sharing.ts';
 import {MockAdService,REWARD_CONFIG} from './ads.ts';
 import { GameSession } from '../app/session.ts';
 import type { StoragePort } from '../app/storage.ts';
@@ -57,20 +57,23 @@ const feedback=feedbackPort({enabled:()=>!hidden&&!!session.profile?.settings.vi
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
 session=new GameSession({storage,leaderboard:wechatLeaderboard(wx),ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
-  view.events(events);audio.play(events,!hidden&&(session.profile?.settings.sound??false),session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
-  battleFeedback.consume(events,session.match?.battle.id??session.profile?.latestResult?.matchId??'',session.restorationVersion);
+  view.events(events);
+  const battle=session.match?.battle,match=battle?.id??session.profile?.latestResult?.matchId??'';
+  // The terminal tick precedes the saved result. Reserve its sound and vibration for that receipt.
+  if(battle?.result&&session.page==='battle')return;
+  audio.play(events,!hidden&&!!session.profile?.settings.sound,match,session.restorationVersion,battle);
+  battleFeedback.consume(events,match,session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
 view.sharing=wechatSharing(wx,()=>{
   const record=session.temporary?null:session.profile?.latestResult;
-  if(session.page==='result'&&record?.campaignCode){
-    const r=record.result,own=r?.stats.find(s=>s.faction==='P');
-    const target=r&&own?` · ${challengePlace(r.playerRank,r.independentWinner==='P')} · ${own.camps} 城／${own.troops} 兵`:'';
-    return {title:`${GAME_TITLE} · 同图挑战${target}`,code:record.campaignCode};
+  if(session.page==='result'&&record){
+    const payload=reportPayload(record,session.today,true);
+    if(payload)return payload;
   }
   const code=session.page==='prepare'&&session.mapMode!=='daily'?session.preparationShareCode():null;
-  return code?{title:`${GAME_TITLE} · 邀友同图一战`,code}:{title:`${GAME_TITLE} · 来试试拖兵夺城`};
+  return code?preparationPayload(code):{title:`${GAME_TITLE} · 来试试拖兵夺城`};
 });
 let loaded=false,incoming:string|null=null,lastIncoming:string|null=null;
 try{incoming=launchCampaign(typeof wx.getLaunchOptionsSync==='function'?wx.getLaunchOptionsSync().query:undefined);}catch{/* Launch metadata is optional on old runtimes. */}
@@ -97,7 +100,7 @@ wx.onTouchStart(e=>{if(hidden)return;if(session.profile?.settings.sound){audio.u
 wx.onTouchMove(e=>{for(const t of e.changedTouches)view.move(t.identifier,t.clientX,t.clientY);});
 wx.onTouchEnd(e=>{for(const t of e.changedTouches)view.up(t.identifier,t.clientX,t.clientY);});
 wx.onTouchCancel(e=>{for(const t of e.changedTouches)view.cancel(t.identifier);});
-let hidden=false,last=Date.now(),previousPage=session.page;
+let hidden=false,last=Date.now(),previousPage:GameSession['page']|null=session.page;
 wx.onHide(()=>{hidden=true;lastIncoming=null;view.cancel();audio.suspend();void session.suspend();});
 wx.onShow(options=>{
   hidden=false;last=Date.now();resize();void retryArt().then(reportArt);
@@ -108,7 +111,10 @@ if(typeof wx.onWindowResize==='function')wx.onWindowResize(resize);
 function frame():void{
   const now=Date.now();if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!hidden)session.tick(Math.min(250,Math.max(0,now-last)),view.aiming);last=now;
   if(!session.profile?.settings.sound)audio.stop();
-  if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
+  // Resizing can pause a resumed match before its first battle frame.
+  const page=view.viewportUsable?session.page:null;
+  if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();
+  previousPage=page;
   view.draw(now);requestAnimationFrame(frame);
 }
 resize();void session.load().then(()=>{loaded=true;receiveCampaign(incoming);});requestAnimationFrame(frame);

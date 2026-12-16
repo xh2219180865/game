@@ -16,10 +16,10 @@ export function drawCampActivity(c:CanvasRenderingContext2D,p:Point,camp:Camp,cl
     cardSymbol(c,corner,1,10+pulse*.5,'feint');
   }else if(mustering&&camp.owner){
     // Keep the order cue distinct from the city's permanent ability.
-    const beat=reduced||crowded?0:Math.sin(clock/110);
+    const beat=reduced||crowded||!acceptingRecruits?0:Math.sin(clock/110);
     cardSymbol(c,-19,4-beat,9,'mobilize');
     if(!crowded&&acceptingRecruits)for(let i=0;i<3;i++){
-      const t=reduced?.5:((clock/1800+i/3)%1+1)%1;
+      const t=reduced?(i+1)/4:((clock/1800+i/3)%1+1)%1;
       c.save();c.globalAlpha*=reduced?.8:Math.min(1,t*5,(1-t)*5);
       marchingSoldier(c,-35+t*29,27-i*4,CAMP_CONFIG[camp.type].troop,camp.owner,1.02,reduced?0:Math.sin(clock/90+i),0,1,reduced?0:Math.floor(clock/90+i)%6);c.restore();
     }

@@ -4,7 +4,7 @@ import {GameSession} from '../src/app/session.ts';
 import {campaignFromBattle,encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {battleMap} from '../src/core/maps.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
-import {PRESET_SEEDS} from '../src/core/topology.ts';
+import {PRESET_SEEDS,randomTopology} from '../src/core/topology.ts';
 import type {Battle,TopologySpec} from '../src/core/types.ts';
 import {CITY_ABILITIES} from '../src/core/city-abilities.ts';
 import {GameView} from '../src/render/game.ts';
@@ -43,7 +43,7 @@ for(const template of ['radial','pass','poisson'] as const){
     s.selectMap(template,'random');
     assert.ok(s.importCampaign('同图挑战\n战役令：'+code));assert.equal(s.mapMode,'preset');
     assert.equal(s.rerollMap(),false);assert.equal(s.preparationCode(),code);
-    assert.deepEqual(s.nextTopology,{version:4,template,seed:PRESET_SEEDS[template]});
+    assert.deepEqual(s.nextTopology,{version:{radial:4,pass:7,poisson:8}[template],template,seed:PRESET_SEEDS[template]});
     s.selectDuration(240000);s.selectDifficulty('normal');
     assert.equal(s.challenge,null);assert.deepEqual(s.formalPreview.camps,fixed.camps);
     assert.deepEqual(s.nextTopology,fixed.topology);await checkStart(s);
@@ -100,7 +100,10 @@ test('manual input, cancellation and a deferred invitation are distinct controls
     assert.fail('unreachable '+id);
   };
   const before=s.preparationCode();
-  await run('prepare-options');
+  await run('prepare-options');v.draw(1);
+  assert.ok(v.regions.some(r=>r.id==='campaign-deferred'));
+  assert.ok(!v.regions.some(r=>r.id==='campaign-import'));
+  await run('campaign-advanced');
   for(input of [null,'','   ','MD1.broken','战役令：'+code+'\n战役令：'+code]){
     await run('campaign-import');
     assert.equal(s.preparationCode(),before);assert.equal(s.deferredChallenge,code);
@@ -108,6 +111,39 @@ test('manual input, cancellation and a deferred invitation are distinct controls
   await run('campaign-deferred');assert.equal(calls,5);assert.equal(s.deferredChallenge,null);
   assert.deepEqual(s.formalPreview.topology,parseCampaign(code)!.topology);
   await checkStart(s);assert.equal(s.match!.challengeCode,code);
+});
+
+test('fixed radial previews explain both routes and the same tower that opens in battle',async()=>{
+  const s=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,s);
+  v.viewport={width:390,height:844,top:47,bottom:34};
+  const route='争中心箭塔（本城产兵 ×2）或沿外圈包抄';
+  const inspect=(id:string)=>{
+    v.draw(0);v.regions.find(r=>r.id==='preview-A01-'+id)!.run();
+    const info=v.modal!;v.escape();return info;
+  };
+  s.selectMap('radial','random');
+  assert.doesNotMatch(inspect('P1').body,/右侧步兵营/);
+  assert.ok(!d.texts.some(t=>t.text===route));
+  s.selectMap('radial','preset');
+  assert.match(inspect('P1').body,/先占右侧步兵营，增援后再争中心/);
+  assert.ok(d.texts.some(t=>t.visible&&t.text===route));
+  assert.ok(v.regions.find(r=>r.id==='prepare-atlas')!.label.includes(route));
+  const first=inspect('N4'),center=inspect('N5');
+  assert.equal(first.title,'步兵营 · 投石车');
+  assert.match(first.body,/相邻，可以尝试先攻/);
+  assert.equal(center.title,'铁卫营 · 箭塔');
+  assert.match(center.body,/占领后.*本城产兵 ×2.*射程 120/);
+  assert.match(center.body,/与主城不相邻/);
+  v.viewport={width:280,height:508,top:16,bottom:12};
+  d.texts.length=0;v.draw(1);
+  assert.ok(!d.texts.some(t=>t.visible&&t.text===route));
+  assert.ok(v.regions.find(r=>r.id==='prepare-atlas')!.label.includes(route));
+  v.regions.find(r=>r.id==='prepare-info')!.run();
+  assert.ok(v.modal!.body.includes(route));v.escape();
+  await checkStart(s);
+  v.draw(100);v.regions.find(r=>r.id==='ability-A01-N5')!.run();
+  d.texts.length=0;v.draw(101);
+  assert.match(d.texts.map(t=>t.text).join(''),/铁卫营 · 箭塔.*占领后.*本城产兵 ×2.*射程 120/);
 });
 
 test('the miniature draws all roads, river and counts without roof labels even on the short board',async()=>{
@@ -138,7 +174,7 @@ test('the miniature draws all roads, river and counts without roof labels even o
   }
 });
 
-test('old preset invitations keep v1 even after editing conditions, then new games use v4',async()=>{
+test('old preset invitations keep v1 even after editing conditions, then new games use the current preset',async()=>{
   for(const template of ['radial','pass','poisson'] as const){
     const s=await setup(),original={version:1 as const,template,seed:PRESET_SEEDS[template]};
     assert.ok(s.importCampaign(invitation(original)));assert.equal(s.mapMode,'preset');
@@ -146,7 +182,7 @@ test('old preset invitations keep v1 even after editing conditions, then new gam
     assert.deepEqual(s.formalPreview.topology,original);
     assert.deepEqual(parseCampaign(s.preparationCode())!.topology,original);
     await checkStart(s);
-    assert.deepEqual(s.nextTopology,{...original,version:4});
+    assert.deepEqual(s.nextTopology,{...original,version:{radial:4,pass:7,poisson:8}[template]});
   }
 });
 
@@ -161,4 +197,57 @@ test('reroll leaves a legacy challenge, even if the random source hits the reser
   assert.ok(friend.importCampaign(s.preparationCode()));
   assert.equal(friend.mapMode,'random');
   assert.deepEqual(friend.formalMap,s.formalMap);
+});
+
+test('fixed pass preview keeps the ford clear and identifies both bridge towers and the first cavalry camp',async()=>{
+  const s=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,s);
+  s.selectMap('pass','preset');
+  for(const [width,height,top,bottom] of [[390,844,47,34],[280,508,16,12]] as const){
+    v.viewport={width,height,top,bottom};d.texts.length=0;v.draw(0);
+    const ford=d.texts.find(t=>t.visible&&t.text==='浅滩')!;
+    assert.ok(ford&&ford.size>=10);
+    const site=(id:string)=>v.regions.find(r=>r.id==='preview-A02-'+id)!;
+    assert.match(v.regions.find(r=>r.id==='prepare-atlas')!.label,/左桥绕后.*中桥箭塔.*右侧浅滩 75%/);
+    assert.match(site('N4').label,/骑兵营.*战鼓/);
+    for(const id of ['N2','N5'])assert.match(site(id).label,/铁卫营.*箭塔/);
+    assert.ok(Math.abs(ford.x-site('N3').x-22)<1);
+    assert.ok(ford.y>site('N3').y+19&&ford.y<site('N8').y+19);
+    site('P1').run();assert.match(v.modal!.body,/先占右侧骑兵营/);v.escape();
+  }
+  s.selectMap('pass','random');d.texts.length=0;v.draw(1);
+  assert.ok(!d.texts.some(t=>t.text.includes('浅滩')));
+  assert.doesNotMatch(v.regions.find(r=>r.id==='prepare-atlas')!.label,/左桥绕后/);
+});
+
+test('only the linked preset advertises a cavalry exit, including after switching invitations',async()=>{
+  const s=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,s);
+  for(const width of [390,280]){
+    v.viewport=width===390?{width,height:844,top:47,bottom:34}:{width,height:508,top:16,bottom:12};
+    for(const spec of [{version:8,template:'poisson',seed:303},{version:4,template:'poisson',seed:303},
+      randomTopology('poisson',12),randomTopology('poisson',42)] as const){
+      assert.ok(s.importCampaign(invitation(spec)));
+      d.texts.length=0;v.draw(0);
+      const label=(id:string)=>v.regions.find(r=>r.id===id)!.label;
+      const cavalry=s.formalPreview.camps.filter(c=>c.type==='relay');
+      assert.equal(cavalry.length,spec.version===8||spec.seed===42?2:0);
+      if(spec.version===8){
+        assert.match(label('preview-A03-N1'),/弓兵营.*箭塔/);
+        assert.match(label('preview-A03-N2'),/骑兵营.*战鼓/);
+        assert.match(label('preview-A03-N3'),/弓兵营.*投石车/);
+        const counts=d.texts.filter(t=>t.visible&&/^\d+$/.test(t.text));
+        assert.deepEqual(counts.map(t=>t.text),s.formalPreview.camps.map(c=>String(c.garrison)));
+        if(width===280){
+          const tower=v.regions.find(r=>r.id==='preview-A03-N6')!;
+          const badge=counts[s.formalPreview.camps.findIndex(c=>c.id==='A03-N6')]!;
+          assert.ok(badge.x>tower.x+32&&badge.y<tower.y+31,'keep the west bridge below the tower clear');
+        }
+      }else if(!cavalry.length){
+        assert.ok(!d.texts.some(t=>t.visible&&t.text.includes('骑兵')));
+      }
+      assert.equal(label('prepare-atlas').includes('向右夺骑兵营'),spec.version===8);
+      v.regions.find(r=>r.id==='preview-A03-P1')!.run();
+      assert.equal(v.modal!.body.includes('骑兵'),spec.version===8);
+      v.escape();
+    }
+  }
 });

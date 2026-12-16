@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>长坂坡 · 坚守试局 · {{GAME_TITLE}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#130e0a;color:#ffe6b6;font:16px/1.45 "Songti SC",serif;text-align:center}
+main{margin:auto;width:min(100%,460px);height:100dvh;max-height:950px;padding:max(6px,env(safe-area-inset-top)) 10px max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;background:#291d14;box-shadow:inset 0 0 56px #120b06}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+header{height:64px}
+h1{font-size:25px;letter-spacing:.08em}
+time{font:600 24px ui-monospace,monospace;color:#ffdd8e}
+button,select{font:inherit;color:inherit;min-height:44px;border:1px solid #886341;border-radius:4px;background:#392619;padding:4px 12px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible{outline:3px solid #ffdc83;outline-offset:1px}
+button[aria-pressed=true],.primary{background:#832f1d;border-color:#e7ad5a;color:#fff1ce}
+button:disabled{color:#c1ab8b;cursor:default}
+#warning{color:#ffc28d;font:12px system-ui}
+#objective{padding:6px 0;color:#ebd7b4;border-top:1px solid #765537;font-size:15px}
+#map{position:relative;min-height:0;flex:1;background:#614934;box-shadow:0 0 0 1px #b38147,0 4px 14px #120d08;touch-action:none}
+#board{display:block;width:100%;height:100%}
+#sites button{position:absolute;width:28%;height:28%;transform:translate(-50%,-50%);border:0;background:transparent;touch-action:none;user-select:none}
+aside{position:absolute;inset:0;background:#160f09aa;display:grid;place-items:center;overflow:auto}
+article{width:88%;padding:20px 6px;background:#251a12f7;border:1px solid #c99651;box-shadow:0 3px 18px #170d08}
+h2,p{margin:0 0 10px}
+#detail{white-space:pre-line;font:14px/1.7 system-ui;color:#edd9b1}
+#hint{min-height:46px;display:grid;place-items:center;font:14px/1.4 system-ui}
+nav button{padding:4px 0;flex:1;min-width:0;font-size:15px}
+nav canvas{display:block;width:100%;max-width:54px;margin:auto}
+nav button:disabled canvas{opacity:.4}
+footer{min-height:64px;color:#ceb896;font-size:14px}
+label{display:flex;align-items:center;min-height:44px}
+[hidden],#small{display:none}
+@media(max-height:620px),(max-width:330px){
+main{padding-left:6px;padding-right:6px}
+header,footer{height:46px;min-height:46px}
+footer{margin-top:5px}
+h1{font-size:20px}time{font-size:19px}button,select{padding:2px 7px;font-size:14px}
+#objective,#hint,footer{font-size:12px}#objective{padding:4px 0}#hint{min-height:36px}
+nav{gap:3px}nav button{font-size:13px}nav canvas{width:30px}
+article{padding:8px 2px;width:96%}h2{font-size:20px}#detail{font-size:13px}
+}
+@media(max-width:279px),(max-height:393px),(orientation:landscape){
+main{display:none}#small{display:grid;height:100dvh;place-items:center}
+}
+</style>
+<main>
+<header><h1>长坂坡</h1><time></time><button id="pause">暂停</button></header>
+<div id="warning" role="alert"></div>
+<div id="objective"></div>
+<div id="map">
+<canvas id="board"></canvas>
+<div id="sites"></div>
+<aside hidden><article><h2></h2><p id="detail"></p><button id="resume" class="primary">继续坚守</button> <button id="quit">结束试局</button></article></aside>
+</div>
+<div id="hint" role="status"></div>
+<nav aria-label="六策"></nav>
+<footer>
+<select aria-label="攻势"><option value="beginner">入门</option><option value="normal">普通</option></select>
+<label><input type="checkbox">减少动态</label>
+<button id="start" class="primary">开始坚守</button>
+</footer>
+</main>
+<div id="small">请竖屏使用或调大窗口</div>
+<script type="module" src="/changban.js"></script>
+</html>

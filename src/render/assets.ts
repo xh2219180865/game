@@ -26,6 +26,7 @@ export const ART_SOURCES = {
   'upgrade-arrow':'assets/art/upgrade-arrow.png',
   bridges:'assets/art/warfront-bridges.png',
   'home-nav':'assets/art/home-nav.png',
+  'capture-flags':'assets/art/capture-flags.png',
 } as const;
 // Transparent PNGs, bottom-centred within each side of the existing city box.
 export const CITY_ART_SLOTS={
@@ -94,15 +95,17 @@ export const LANDFORM_SPRITE_CROPS={
 } as const;
 export type LandformSpriteId=keyof typeof LANDFORM_SPRITE_CROPS;
 const BRIDGE_ROWS={'bridge-plains':0,'bridge-snow':1,'bridge-desert':2} as const;
+const FLAG_COLUMNS={'flag-P':0,'flag-E':1,'flag-E1':1,'flag-E2':2,'flag-E3':3} as const;
 const NAV_COLUMNS={'nav-lessons':0,'nav-library':1,'nav-mansion':2} as const;
 type SourceId=keyof typeof sources;
 type CardKind='mobilize'|'march'|'supply'|'feint'|'farming'|'logistics'|'fortification';
-export type ArtId=SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|'silk-texture';
+export type ArtId=SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|keyof typeof FLAG_COLUMNS|'silk-texture'|'fx-flame';
 export type ArtImage=Pick<HTMLImageElement,'src'|'width'|'height'|'onload'|'onerror'>;
 export type ArtImageFactory=()=>ArtImage;
 type SourceState={image:ArtImage|null;loading:Promise<void>|null;failed:boolean};
 const states=new Map<SourceId,SourceState>(Object.keys(sources).map(id=>[id as SourceId,{image:null,loading:null,failed:false}]));
 const cardKinds:CardKind[]=['mobilize','march','supply','feint','farming','logistics','fortification'];
+const FLAME_CROP=[520/576,0,48/576,36/288] as const; // Lit fuse above the jar, clear of the rim.
 // Optical bounds in the 320px release sheet, including transparent gutters for interpolation.
 const ORDER_CROPS={
   'card-barrage':[21/320,10/320,136/320,147/320],
@@ -242,6 +245,7 @@ export function drawCityAttachment(ctx:CanvasRenderingContext2D,kind:CampType|Ci
 
 function region(id:ArtId):{source:SourceId;column:number;row:number;columns:number;rows:number}|null{
   if(states.has(id as SourceId))return {source:id as SourceId,column:0,row:0,columns:1,rows:1};
+  if(Object.prototype.hasOwnProperty.call(FLAG_COLUMNS,id))return {source:'capture-flags',column:FLAG_COLUMNS[id as keyof typeof FLAG_COLUMNS],row:0,columns:4,rows:1};
   if(Object.prototype.hasOwnProperty.call(NAV_COLUMNS,id))return {source:'home-nav',column:NAV_COLUMNS[id as keyof typeof NAV_COLUMNS],row:0,columns:3,rows:1};
   if(Object.prototype.hasOwnProperty.call(BRIDGE_ROWS,id))return {source:'bridges',column:0,row:BRIDGE_ROWS[id as keyof typeof BRIDGE_ROWS],columns:1,rows:3};
   if(id.startsWith('card-')){
@@ -259,8 +263,8 @@ export function drawArt(ctx:CanvasRenderingContext2D,id:ArtId,x:number,y:number,
   const order=Object.prototype.hasOwnProperty.call(ORDER_CROPS,id)?ORDER_CROPS[id as keyof typeof ORDER_CROPS]:undefined;
   // Reuse the unmarked centre of the silk map; no extra bitmap or baked text.
   const silk=id==='silk-texture';
-  const sprite=silk?[.16,.25,.60,.43]:order??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
-  const crop=sprite?{source:silk?'war-table' as const:order?'orders' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
+  const sprite=id==='fx-flame'?FLAME_CROP:silk?[.16,.25,.60,.43]:order??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
+  const crop=sprite?{source:id==='fx-flame'?'cards' as const:silk?'war-table' as const:order?'orders' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
   const state=states.get(crop.source),image=state?.image;if(!image)return false;
   let sw=image.width/crop.columns,sh=image.height/crop.rows,sx=crop.column*sw,sy=crop.row*sh;
   if(sprite){[sx,sy,sw,sh]=[sprite[0]*image.width,sprite[1]*image.height,sprite[2]*image.width,sprite[3]*image.height];}

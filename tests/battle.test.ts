@@ -43,14 +43,15 @@ function incoming(b: Battle, target: Camp, faction: FactionId, n: number, at = 1
   b.armies.push(a); return a;
 }
 
-test('all 44 map nodes match the authoritative Markdown tables and geometry', () => {
+test('all 74 map nodes match the authoritative Markdown tables and geometry', () => {
   const doc = readFileSync(new URL('../docs/02-地图与电脑设计.md', import.meta.url), 'utf8');
-  const rows = [...doc.matchAll(/^\| ([LA]0[1234]-[PNE][12345]?) \| (\d+(?:\.\d+)?) \| (\d+(?:\.\d+)?) \| (P|E[123]?|N) \| (\w+) \| (\d) \| (\d+) \|$/gm)];
+  const rows = [...doc.matchAll(/^\| ([LA]0[123456]-[PNE][12345678]?) \| (\d+(?:\.\d+)?) \| (\d+(?:\.\d+)?) \| (P|E[123]?|N) \| (\w+) \| (\d) \| (\d+) \|$/gm)];
   const nodes = Object.values(MAPS).flatMap(m => m.camps);
-  assert.equal(rows.length, 44); assert.equal(nodes.length, 44);
-  assert.equal(new Set(nodes.map(c=>c.id)).size,44);
+  assert.equal(rows.length, 74); assert.equal(nodes.length, 74);
+  assert.equal(new Set(rows.map(row=>row[1])).size,74);
+  assert.equal(new Set(nodes.map(c=>c.id)).size,74);
   for(const map of Object.values(MAPS))for(const c of createBattle(map.id,{id:'map-capacity'}).camps){
-    assert.ok(['barracks','archery','relay','fort'].includes(c.type));assert.ok([1,2].includes(c.tier));assert.ok(c.x>=40&&c.x<=320&&c.y>=55&&c.y<=485);assert.ok(c.garrison>=0&&c.garrison<=campCapacity(c));
+    assert.ok(['barracks','archery','relay','fort'].includes(c.type));assert.ok(c.id==='A06-E3'?c.tier===3:[1,2].includes(c.tier));assert.ok(c.x>=40&&c.x<=320&&c.y>=55&&c.y<=485);assert.ok(c.garrison>=0&&c.garrison<=campCapacity(c));
   }
   for (const [,id,x,y,owner,type,tier,garrison] of rows) assert.deepEqual(nodes.find(c => c.id === id), { id, x:+x!, y:+y!, owner: owner === 'N' ? null : owner, type, tier:+tier!, garrison:+garrison! });
   for (const m of Object.values(MAPS)) for (const a of m.camps) for (const z of m.camps) if (a !== z) {
@@ -70,7 +71,7 @@ test('formal map rotation uses completed matches, including losses', () => {
 });
 test('T11 T14: formal layouts mirror both map axes and A03 starts with thirty soldiers in each ninety-capacity tower',()=>{
   const horizontal={P:'E1',E1:'P',E2:'E3',E3:'E2'},vertical={P:'E2',E2:'P',E1:'E3',E3:'E1'};
-  for(const id of ['A01','A02','A03'] as const){const b=createBattle(id,{id:'mirror'});
+  for(const id of ['A01','A02','A03','A04','A05'] as const){const b=createBattle(id,{id:'mirror'});
     const aligned=b.camps.map(c=>{
       if(id!=='A01')return c;
       const cos=Math.cos(Math.PI/20),sin=Math.sin(Math.PI/20),scale=1-Number.EPSILON;

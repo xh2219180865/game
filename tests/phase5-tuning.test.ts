@@ -331,11 +331,16 @@ test('L01 gives three real choices. First title and second trail can be equipped
   const d=canvasRecorder(),view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};
   view.draw(2000);assert.ok(d.texts.some(t=>t.visible&&t.text.includes('新外观')));
   view.regions.find(r=>r.id==='result-details')!.run();view.draw(2001);
-  for(let i=0;i<30&&!view.regions.some(r=>r.id==='equip-ember');i++){view.wheel(24);view.draw(2002+i);}
-  const equip=view.regions.find(r=>r.id==='equip-ember')!;assert.ok(equip&&equip.h>=44);
+  const pending=structuredClone(s.profile!.choice);
+  for(let i=0;i<30&&!view.regions.some(r=>r.id==='wardrobe-ember');i++){view.wheel(24);view.draw(2002+i);}
+  view.regions.find(r=>r.id==='wardrobe-ember')!.run();view.draw(2050);
+  assert.equal(s.page,'ranks');assert.equal(s.profile!.cosmetics.skin,'iron');assert.deepEqual(s.profile!.choice,pending);
+  const equip=view.regions.find(r=>r.id==='skin-ember')!;assert.ok(equip&&equip.h>=44);
   view.down(1,equip.x+20,equip.y+20);view.up(1,equip.x+20,equip.y+20);
   for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));
   assert.equal(s.profile!.cosmetics!.skin,'ember');assert.equal(s.profile!.choice!.state,'pending');
+  view.draw(2060);view.escape();view.draw(2070);assert.equal(s.page,'result');
+  assert.deepEqual(s.profile!.choice,pending);assert.equal(s.profile!.latestResult!.resultAcknowledged,false);
   await s.load();assert.equal(s.profile!.cosmetics!.skin,'ember');view.draw(2100);
   view.regions.find(r=>r.id==='result-rewards')!.run();assert.equal(s.page,'result');
   assert.equal(d.depth(),0);

@@ -129,6 +129,13 @@ test('midnight invalidates queued starts, never changes a resumed battle or awar
   await resumed.resume();const r=await finish(resumed,33);
   assert.deepEqual(r.daily,{date:'2026-12-12',merit:0});
   assert.equal(r.rankDeltaApplied,TIERED_MERIT.champion);assert.equal(resumed.profile!.dailyChallenge,null);
+  const report=view(resumed);
+  assert.match(report.text(),/跨过北京零点/);
+  report.find('choice-'+resumed.profile!.choice!.candidateIds[0]).run();report.draw();
+  assert.equal(report.find('again').label,'领赏看今日图');
+  report.find('again').run();await idle(resumed);
+  assert.equal(resumed.profile!.choice!.state,'claimed');assert.equal(resumed.page,'prepare');
+  assert.equal(resumed.formalPreview.dailyAffix,'strategy');assert.equal(resumed.match,null);
 });
 
 test('no dispatch, failed save, malformed snapshots and ad doubling cannot award extra daily merit',async()=>{
@@ -190,7 +197,7 @@ test('a narrow screen keeps the entire daily switch and description reachable af
   h.find('map-daily').run();h.draw();assert.equal(h.find('map-daily').label,'每日一图');
 });
 
-test('daily cooldowns stacked with stratagem fit beside the details button without rounding',async()=>{
+test('daily cooldowns use approximate previews and exact details with stratagem',async()=>{
   const {s}=await setup(midnight);
   s.profile!.extraPassiveLevels.stratagem=8;s.profile!.unlockedPassives=['stratagem'];
   s.profile!.highestRankPoints=s.profile!.rankPoints=480;
@@ -201,9 +208,14 @@ test('daily cooldowns stacked with stratagem fit beside the details button witho
     const ui=view(s,w,h);ui.v.wheel(10000);ui.draw();
     const card=ui.find('equipped-mobilize');
     assert.ok(card.label.includes('冷却 '+seconds+' 秒'));
-    const caption=ui.d.texts.find(t=>t.visible&&t.text.endsWith(seconds+'s')&&
+    const caption=ui.d.texts.find(t=>t.visible&&t.text.endsWith('约 22 秒')&&
       t.x>=card.x&&t.x<card.x+card.w&&t.y>=card.y&&t.y<card.y+card.h);
-    assert.ok(caption&&caption.right<=card.x+card.w-2,`cooldown overlaps details at ${w}px`);
+    assert.ok(caption&&caption.right<=card.x+card.w-2,`cooldown overflows at ${w}px`);
+    for(const from of ['prepare-deck','prepare-library']){
+      const pane=view(s,w,h);pane.find(from).run();pane.draw();
+      pane.find(from==='prepare-deck'?'strategy-detail-mobilize':'library-mobilize').run();pane.draw();
+      assert.ok(pane.text().includes('冷却 '+seconds+' 秒'));assert.equal(tacticCooldown(s.formalPreview,'mobilize'),22108);
+    }
   }
 });
 

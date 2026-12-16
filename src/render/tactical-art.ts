@@ -1,5 +1,6 @@
 import type { Battle, BattleEvent, FactionId, Point, TroopType } from '../core/types.ts';
 import type { Rect } from './battle-presentation.ts';
+import {linkedShips} from '../core/chibi.ts';
 import { battleMap } from '../core/maps.ts';
 import { arrow, factionColor, marchingSoldier } from './art.ts';
 
@@ -42,7 +43,7 @@ function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:n
   ctx.closePath();ctx.fill();
 }
 
-export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
+export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'|'fireWarnings'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
   if(!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
@@ -77,6 +78,13 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
       ctx.lineTo(x+ux*run*.7+uy*scale,y+uy*run*.7-ux*scale);ctx.lineTo(x+uy*.3*scale,y-ux*.3*scale);ctx.closePath();
     }
     ctx.fill();
+    if(b.mapId==='A05'&&linkedShips(a).includes(z)){
+      const warning=b.fireWarnings?.some(w=>w.sourceId===a&&w.targetId===z||w.sourceId===z&&w.targetId===a);
+      ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);
+      ctx.lineWidth=10*scale;ctx.strokeStyle='#3a2114';ctx.stroke();
+      ctx.lineWidth=7*scale;ctx.strokeStyle=warning?'#ff642e':'#ffcb63';ctx.stroke();
+      ctx.lineWidth=2*scale;ctx.strokeStyle=warning?'#fff6c0':'#673616';ctx.stroke();
+    }
     if(active){
       const start=a===selectedId?from:to,end=a===selectedId?to:from;
       const mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
@@ -115,25 +123,33 @@ export function drawMarchGuide(c:CanvasRenderingContext2D,head:Point,target:Poin
 }
 
 /** Formation direction stays visible without animation or additional simulated soldiers. */
-export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,faction:FactionId,clock:number,reduced:boolean,crowded:boolean,hastened=false,showArrow=true):void {
+export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,faction:FactionId,walked:number,reduced:boolean,crowded:boolean,hastened=false,showArrow=true,rear=0):void {
+  if(!Number.isFinite(rear)||rear<0||!Number.isFinite(walked)||walked<0||!Number.isFinite(angle)||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(angle);ctx.lineCap='round';
   if(showArrow){ctx.strokeStyle='#FCF1D8';ctx.lineWidth=3.5;ctx.beginPath();
   for(let i=0;i<(hastened?2:1);i++){const x=8+i*6;ctx.moveTo(x,-4);ctx.lineTo(x+5,0);ctx.lineTo(x,4);}ctx.stroke();
   ctx.strokeStyle=factionColor(faction);ctx.lineWidth=1.5;ctx.stroke();}
   if(!reduced&&!crowded){
+    // Advance by displacement, including capped speeds and mid-road replans.
+    const cycle=walked/(hastened?12:16);
     if(hastened){
       ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;const base=ctx.globalAlpha;
       for(let i=0;i<3;i++){
-        const t=((clock/370+i/3)%1+1)%1;
-        ctx.globalAlpha=base*Math.sin(t*Math.PI);ctx.beginPath();
-        ctx.moveTo(-7-t*18,(i-1)*11);ctx.lineTo(-21-t*27,(i-1)*13);ctx.stroke();
+        const t=(cycle+i/3)%1;
+        ctx.globalAlpha=base*.7*Math.sin(t*Math.PI);ctx.beginPath();
+        ctx.moveTo(-7-t*18,(i-1)*13);ctx.lineTo(-21-rear*.65-t*27,(i-1)*17);ctx.stroke();
       }
       ctx.restore();
     }
-    ctx.fillStyle='#F5D9A3';
+    ctx.fillStyle=hastened?'#FFE9BD':'#F5D9A3';
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
-      const t=((clock/(hastened?380:650)+i/3)%1+1)%1;ctx.globalAlpha=opacity*(hastened?.54:.42)*(1-t);ctx.beginPath();ctx.ellipse(-14-t*(hastened?30:18),(i%2?1:-1)*(3+t*3),1.2+t*1.8,1+t*.8,0,0,Math.PI*2);ctx.fill();
+      const t=(cycle+i/3)%1;
+      ctx.globalAlpha=opacity*(hastened?.62:.42)*(1-t);
+      ctx.beginPath();
+      ctx.ellipse(-10-rear-t*(hastened?34:20),(i%2?1:-1)*(3+t*5),
+        hastened?3+t*6:1.2+t*1.8,hastened?1.5+t*3:1+t*.8,0,0,Math.PI*2);
+      ctx.fill();
     }
   }
   ctx.restore();
@@ -154,7 +170,7 @@ export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,s
   ctx.restore();
 }
 
-export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {
+export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;charged?:boolean;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {
   const duration=tacticalDuration(kind);if(age<0||age>=duration)return;
   const t=age/duration,phase=reduced?.5:t,angle=other?Math.atan2(p.y-other.y,p.x-other.x):0;
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.globalAlpha*=reduced?1:Math.min(1,(1-t)*3);
@@ -171,7 +187,7 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
     if(kind==='arrival'&&assault&&!reduced&&!crowded&&age<550&&Number.isSafeInteger(assault.count)&&assault.count>0){
       // One resolved exchange: approach, recoil or enter. No extra combat ticks or simulated units.
       ctx.save();ctx.globalAlpha*=Math.min(1,(550-age)/140);
-      const approach=age<120?(1-age/120)*14:age<280?Math.sin((age-120)/160*Math.PI)*-4:assault.captured?-(age-280)/270*17:(age-280)/270*10;
+      const approach=assault.charged&&age<120?-5*Math.sin(age/120*Math.PI):age<120?(1-age/120)*14:age<280?Math.sin((age-120)/160*Math.PI)*-4:assault.captured?-(age-280)/270*17:(age-280)/270*10;
       const people=assault.captured&&age>=280&&assault.survivors!==undefined?Math.min(assault.count,assault.survivors):assault.count;
       for(let i=0;i<Math.min(3,people);i++){
         const side=(i-1)*17,back=approach+(i===1?0:8);
@@ -187,6 +203,20 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
     ctx.translate(x,y);ctx.rotate(direction);ctx.lineWidth=2.5;
     if(kind==='dispatch'){
       for(const i of [0,1]){const offset=i*8+phase*7;ctx.beginPath();ctx.moveTo(offset-4,-6);ctx.lineTo(offset+2,0);ctx.lineTo(offset-4,6);ctx.stroke();}
+    }else if(assault?.charged){
+      // Contact starts on the resolved arrival. Reuse the ground wave and impact pool.
+      const still=reduced||crowded,u=still?.52:Math.min(1,age/220);
+      if(u===1){ctx.restore();return;}
+      ctx.globalAlpha*=still?.9:1-u*u;
+      ctx.strokeStyle='#FFE5A1';ctx.lineWidth=still?2:4-3*u;
+      ctx.beginPath();ctx.ellipse(0,0,5+u*13,12+u*17,0,0,Math.PI*2);ctx.stroke();
+      if(!still){
+        ctx.fillStyle='#F8D79E';
+        for(let i=0;i<4;i++){
+          const side=i%2?1:-1;
+          ctx.beginPath();ctx.ellipse(3+u*(i<2?22:12),side*(6+u*(i<2?10:22)),3+u*6,2+u*3,side*.45,0,Math.PI*2);ctx.fill();
+        }
+      }
     }else{
       // A directional impact silhouette reads at phone size; the real resolution has already happened.
       ctx.scale(assault?1:1.35,assault?1:1.35);
@@ -211,7 +241,7 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
         }
       }
     }
-    if(kind==='arrival'&&age>=120&&!reduced&&!crowded){const settle=(age-120)/430;ctx.fillStyle='#C2AA7B';ctx.globalAlpha*=.48*(1-settle);for(let i=0;i<2;i++){ctx.beginPath();ctx.arc(-7-settle*10,(-1+i*2)*(5+settle*6),2+settle*4,0,Math.PI*2);ctx.fill();}}
+    if(kind==='arrival'&&!assault?.charged&&age>=120&&!reduced&&!crowded){const settle=(age-120)/430;ctx.fillStyle='#C2AA7B';ctx.globalAlpha*=.48*(1-settle);for(let i=0;i<2;i++){ctx.beginPath();ctx.arc(-7-settle*10,(-1+i*2)*(5+settle*6),2+settle*4,0,Math.PI*2);ctx.fill();}}
   }
   ctx.restore();
 }

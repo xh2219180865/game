@@ -100,7 +100,7 @@ test('390px radial grid keeps both bridges and road progress without city tags a
   assert.deepEqual([army.sourceId,army.targetId],['A01-P1','A01-N4']);
 });
 
-for(const template of templates)test(template+' v4 keeps each ambush midpoint out of tier-three art and padded drag targets',async()=>{
+for(const template of templates)test(template+' current preset and random map keep each ambush midpoint out of tier-three art and padded drag targets',async()=>{
   for(const random of [false,true]){
     const {s,b,v,probe,recorder}=await board(template,random);
     const routes=battleMap(b).roads.map(([a,z])=>midpoint(b.camps.find(c=>c.id===a)!,b.camps.find(c=>c.id===z)!));
@@ -156,7 +156,7 @@ test('a road dwell does not arm relay, a city dwell does, and the army can be re
 
 test('short northbound road keeps a readable count and a tappable recall at compact scale',async()=>{
   const {s,v,probe,recorder}=await board('pass');
-  assert.ok(await s.action({kind:'dispatch',sourceId:'A02-P1',targetId:'A02-N2'}));
+  assert.ok(await s.action({kind:'dispatch',sourceId:'A02-P1',targetId:'A02-N6'}));
   const b=s.match!.battle,a=b.armies[0]!;
   advanceSimulation(b,Math.round(a.arrivalAtMs/2));
   v.viewport={width:320,height:568,top:16,bottom:12};v.draw(0);
@@ -175,4 +175,20 @@ test('v4 radial seed that exhausts the retry budget still produces its ten-city 
   assert.deepEqual(map.camps.map(c=>[c.x,c.y]),[
     [52,77],[303,74],[58,467],[305,467],[52,205],[302,206],[59,336],[302,339],[181,196],[180,371],
   ]);
+});
+
+test('fixed pass: all three crossings stay clear and accept the correct ambush on a short board',async()=>{
+  for(const [from,to] of [['N6','N7'],['N2','N5'],['N8','N3']]){
+    const {s,b,v,probe,recorder}=await board('pass',false,false);
+    const camp=(id:string)=>b.camps.find(c=>c.id==='A02-'+id)!;
+    const a=camp(from!),z=camp(to!);
+    v.viewport={width:280,height:508,top:16,bottom:12};v.draw(0);
+    assert.ok(recorder.texts.some(t=>t.visible&&t.text==='浅滩'));
+    const p=probe.point(midpoint(a,z));
+    assert.equal(probe.campAt(p.x,p.y,8),null);
+    v.card='ambush';v.draw(1);v.down(1,p.x,p.y);v.up(1,p.x,p.y);
+    while(s.busy)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(s.match!.battle.ambushes![0]!.roadId,roadId(a.id,z.id));
+    assert.equal(recorder.depth(),0);
+  }
 });

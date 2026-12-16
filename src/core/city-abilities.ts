@@ -1,6 +1,6 @@
 import {asNumber} from './fraction.ts';
 import {ENGAGEMENT_V1, passiveGain, GRAIN_PERCENT, RAMPART, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
-import { mapTheme, OUTPOST_GARRISON, PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
+import { GATE_ID, mapTheme, OUTPOST_GARRISON, PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
 export const WOOD_PERCENT=20, DRUM_PERCENT=25;
@@ -30,8 +30,22 @@ export function cityAbilityLayout(map: MapDefinition, seed = 0, version:Topology
   if(map.id==='L04')result.set('L04-E1','tower');
   const neutral=map.camps.filter(c=>!c.owner);
   if(!neutral.length)return result;
+  if(map.id==='A06'){
+    result.set(GATE_ID,'wood');
+    for(const c of neutral)result.set(c.id,c.type==='relay'?'drum':c.type==='archery'?'tower':'grain');
+    return result;
+  }
+  if(version===8){
+    for(const c of neutral)result.set(c.id,c.type==='relay'?'drum':c.type==='barracks'?'grain':
+      c.id==='A03-N1'||c.id==='A03-N6'?'tower':'stone');
+    return result;
+  }
+  if(version===7||map.id==='A04'||map.id==='A05'){
+    for(const c of neutral)result.set(c.id,c.type==='fort'?'tower':c.type==='relay'?'drum':'grain');
+    return result;
+  }
   // The v4 fixed layouts move sites without changing the original defences.
-  const preset=version===4&&Object.entries(TEMPLATE_MAPS).some(([template,id])=>id===map.id&&seed===PRESET_SEEDS[template as keyof typeof PRESET_SEEDS]);
+  const preset=(version===4||version===6)&&Object.entries(TEMPLATE_MAPS).some(([template,id])=>id===map.id&&seed===PRESET_SEEDS[template as keyof typeof PRESET_SEEDS]);
   if(version>=2&&!preset){
     const random=seededRandom(seed^0x14587abc),theme=version===5?mapTheme(seed):null;
     const opening=theme?.ability&&random()<.7?theme.ability:(['grain','wood','drum'] as const)[Math.floor(random()*3)]!;

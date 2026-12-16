@@ -133,7 +133,16 @@ test('72 combinations share the 12 original sprite cuts and get distinct, static
     assert.deepEqual(a,render(camp,733));
   }
   assert.equal(cuts.size,12);assert.equal(shapes.size,6);assert.equal(combinations.size,72);
+  for(const ability of CITY_ABILITY_IDS){
+    const d=canvasRecorder();
+    drawCityAbilityBadge(d.ctx,{x:50,y:50},ability);
+    assert.ok(d.images.includes(CITY_ART_SLOTS[ability]+'?v=1'));
+    assert.deepEqual(d.texts,[]);assert.equal(d.depth(),0);
+  }
   await refreshCityArt({});
+  const d=canvasRecorder();
+  drawCityAbilityBadge(d.ctx,{x:50,y:50},'fire',true);
+  assert.deepEqual(d.texts.map(t=>t.text),['火']);assert.equal(d.depth(),0);
 });
 
 test('without props the painted building stays unchanged under suppression and across factions',()=>{

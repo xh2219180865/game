@@ -185,9 +185,9 @@ test('home help opens without changing the return route, daily preview explains 
 test('a clipped strategy row scrolls into full view before selection and ignores drags',async()=>{
   const {s}=await setup();s.page='prepare';s.profile!.passiveLevels.logistics=1;
   const h=ui(s,320,568),before=structuredClone(s.profile);
-  const edge=568-12-108;
+  const edge=h.find('prepare-deck').y-1;
   // Move the first card just above the bottom edge by varying the upper safe inset.
-  h.v.viewport={width:320,height:568,top:48,bottom:12};h.draw();
+  h.v.viewport={width:320,height:568,top:42,bottom:12};h.draw();
   const title=h.d.texts.find(t=>t.text==='鸣鼓征兵')!;
   assert.ok(title.y<edge&&title.y+22>edge);
   assert.ok(!h.v.regions.some(r=>r.id==='equipped-mobilize'));

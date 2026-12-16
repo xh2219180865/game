@@ -1,3 +1,9 @@
+import {GAME_TITLE} from '../game-title.ts';
+import {dailyCode,parseCampaign,scoreOf} from '../core/campaign.ts';
+import {HIGHLIGHTS,highlightTags} from '../core/battle-review.ts';
+import type {Settlement} from '../core/progress.ts';
+import {formatTime} from '../render/challenge-report.ts';
+
 export interface SharePayload {title:string;code?:string}
 export type ShareOutcome='copied'|'opened'|'manual';
 export interface SharingPort {
@@ -8,6 +14,21 @@ export interface SharingPort {
 export function shareText(p:SharePayload):string{return p.title+(p.code?`\n战役令：${p.code}`:'');}
 export function challengePlace(rank:number,won:boolean):string{
   return won?'第 1 名（独胜）':rank===1?'并列第一':`第 ${rank} 名`;
+}
+export function preparationPayload(code:string):SharePayload{
+  return {title:`${GAME_TITLE} · ${parseCampaign(code)?.fair?'公平挑战 · 基础策阵，无周加成':'同图挑战'}`,code};
+}
+export function reportPayload(record:Settlement,today:string,invite:boolean):SharePayload|null{
+  const r=record.result,score=r&&scoreOf(r);
+  if(!r||!score||record.modeId!=='arena-four')return null;
+  const headline=record.highlight?HIGHLIGHTS[record.highlight.id]:highlightTags(r,record.review)[0]?.title;
+  const summary=`${challengePlace(score.rank,score.won)} · ${score.camps} 城 ${score.troops} 兵 · ${formatTime(score.atMs)}`;
+  if(!invite)return {title:`${GAME_TITLE} · ${headline||'我的战绩'} · ${summary}`};
+  if(record.daily&&record.daily.date!==today)return null;
+  const code=record.daily?dailyCode(today):record.campaignCode;
+  if(!code)return null;
+  const mode=record.daily?'每日一图 · 北京当天有效':parseCampaign(code)?.fair?'公平挑战':'同图挑战';
+  return {title:[GAME_TITLE,mode,headline,summary].filter(Boolean).join(' · '),code};
 }
 /** Launch parameters are untrusted; parsing and admission stay in the session. */
 export function launchCampaign(query:unknown):string|null{

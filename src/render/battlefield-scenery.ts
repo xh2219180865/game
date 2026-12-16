@@ -38,6 +38,9 @@ export function planBattlefieldScenery(width:number,height:number,camps:readonly
   add('water',0,.47,30,104);add('water',1,.78,29,88);
   for(const [u,v]of [[.055,.08],[.93,.14],[.055,.25],[.95,.36],[.055,.67],[.935,.57],[.06,.87],[.93,.95]]as const)add('pine',u,v,32,40);
   for(const [u,v]of [[.14,.05],[.91,.27],[.055,.58],[.95,.9]]as const)add('rock',u,v,25,18);
+  // Dense waterfront grids leave the side margins occupied. Try the corners
+  // with exactly the same route and camp clearances.
+  if(result.length<2){add('rock',0,0,25,18);add('rock',1,1,25,18);}
   return result;
 }
 

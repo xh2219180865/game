@@ -1,5 +1,6 @@
 import type {ActiveCardId,Battle,BattleEvent,BattleResult} from './types.ts';
 import {SELECTABLE_ACTIVE_IDS} from './tactics.ts';
+import {COMBOS,type ComboId} from './strategy-combos.ts';
 
 /** Actual outcomes only. Timings count completed trips and elapsed fire, never future effects. */
 export function emptyStrategyStats(){
@@ -12,21 +13,37 @@ export function validStrategyStats(v:unknown):v is StrategyStats{
   const s=v as StrategyStats;
   return statKeys.every(k=>Number.isSafeInteger(s[k])&&s[k]>=0);
 }
-export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[];trailing:boolean;reversed:boolean}
+export interface ComboRecord {id:ComboId;eventId:number;targetId:string;atMs:number}
+export interface BattleReview {version:1;lastEventId:number;peakCamps:number;oneCampAfterExpansion:boolean;casts:number;kinds:ActiveCardId[];trailing:boolean;reversed:boolean;combos?:ComboRecord[]}
 export function newBattleReview(b:Battle):BattleReview{return {version:1,lastEventId:b.nextEventId-1,peakCamps:b.camps.filter(c=>c.owner==='P').length,oneCampAfterExpansion:false,casts:0,kinds:[],trailing:false,reversed:false};}
 /** Fold committed events only. No RNG, simulation clocks or combat state are changed. */
 export function observeReview(review:BattleReview|undefined,owners:Map<string,string|null>,events:readonly BattleEvent[]):void{
   if(!review)return;
   for(const e of events){
     if(e.id<=review.lastEventId)continue;review.lastEventId=e.id;
+    if(e.combo&&e.targetId){
+      // Keep the latest occurrence of each kind, in event order.
+      const combos=review.combos??=[];
+      const previous=combos.findIndex(item=>item.id===e.combo);
+      if(previous>=0)combos.splice(previous,1);
+      combos.push({id:e.combo,eventId:e.id,targetId:e.targetId,atMs:e.atMs});
+    }
     if(e.type==='capture'&&e.targetId){owners.set(e.targetId,e.faction??null);const camps=[...owners.values()].filter(v=>v==='P').length;review.peakCamps=Math.max(review.peakCamps,camps);if(camps===1&&review.peakCamps>=2)review.oneCampAfterExpansion=true;}
     if(e.faction==='P'&&(e.type==='card'||e.type==='dispatch'&&e.reason==='march')&&SELECTABLE_ACTIVE_IDS.includes(e.reason as ActiveCardId)){
       review.casts++;const id=e.reason as ActiveCardId;if(!review.kinds.includes(id))review.kinds.push(id);
     }
   }
 }
-export function validReview(v:unknown):v is BattleReview{
+export function validReview(v:unknown,until=Infinity):v is BattleReview{
   if(!v||typeof v!=='object'||Array.isArray(v))return false;const r=v as BattleReview;
+  if(r.combos!==undefined){
+    const items=r.combos;
+    if(!Array.isArray(items)||items.length>Object.keys(COMBOS).length||!items.every((item,i)=>
+      item&&typeof item.id==='string'&&Object.prototype.hasOwnProperty.call(COMBOS,item.id)&&
+      items.findIndex(x=>x.id===item.id)===i&&typeof item.targetId==='string'&&item.targetId.length>0&&item.targetId.length<=200&&
+      Number.isSafeInteger(item.eventId)&&item.eventId>(items[i-1]?.eventId??0)&&item.eventId<=r.lastEventId&&
+      Number.isSafeInteger(item.atMs)&&item.atMs>=(items[i-1]?.atMs??0)&&item.atMs<=until))return false;
+  }
   if(typeof r.trailing!=='boolean'||typeof r.reversed!=='boolean'||r.reversed&&!r.trailing)return false;
   return r.version===1&&[r.lastEventId,r.peakCamps,r.casts].every(n=>Number.isSafeInteger(n)&&n>=0)&&r.peakCamps<=12&&typeof r.oneCampAfterExpansion==='boolean'&&(!r.oneCampAfterExpansion||r.peakCamps>=2)&&Array.isArray(r.kinds)&&r.kinds.length<=r.casts&&new Set(r.kinds).size===r.kinds.length&&r.kinds.every(k=>SELECTABLE_ACTIVE_IDS.includes(k));
 }
@@ -37,7 +54,7 @@ export const HIGHLIGHTS={
 export type HighlightId=keyof typeof HIGHLIGHTS;
 export type BattleHighlight={id:'ironWall';blocked:number}|{id:'sharpshooter';armies:number}|
   {id:'diversion'|'sweep'|'reversal'|'tiebreak'};
-export const HIGHLIGHT_RULES={blocked:25,armies:2,sweepMs:120000} as const;
+export const HIGHLIGHT_RULES={blocked:25,armies:2,sweepMs:120000,finaleMs:10000} as const;
 
 export function standingHighlight(r:BattleResult,lateReversal:boolean):BattleHighlight|undefined{
   if(r.independentWinner!=='P'||r.playerRank!==1)return;

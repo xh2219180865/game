@@ -148,3 +148,31 @@ test('L04: a completed completion, temporary session or capped balance cannot gr
     }
   }
 });
+
+test('locked lessons preview cavalry and the fire/march sequence without unlocking or starting a battle',async()=>{
+  for(const [id,pattern] of [['L03',/骑兵营/],['L04',/火烧连营.*急行强袭/]] as const){
+    const h=await harness(280,508);h.openLessons();const before=h.snapshot();
+    const row=h.seek('demo-'+id);h.tap(row);h.draw();
+    assert.match(h.scan(),pattern);h.tap(h.find('about-library'));h.draw();
+    h.tap(h.seek('library-march'));h.draw();h.find('card-sheet-close');
+    h.v.escape();h.draw();h.v.escape();h.draw();
+    assert.equal(h.find('demo-'+id).y,row.y);
+    h.tap(h.find('lesson-'+id));h.draw();assert.equal(h.s.match,null);assert.deepEqual(h.snapshot(),before);
+  }
+});
+
+for(const origin of ['formal','pending-choice'] as const)test(`temporary practice help leaves ${origin} intact on return and on exit`,async()=>{
+  const p=origin==='pending-choice'?createWechatAuditProfile('reward',NOW):completedProfile();
+  const h=await harness(390,844,p),{s,v,draw,find,tap,snapshot}=h;
+  if(origin==='formal'){assert.ok(await s.startFormal());await s.pause('home');}else await s.acknowledge('home');
+  const before=snapshot();h.openLessons();tap(h.seek('lesson-L02'));await idle(s);draw();
+  await s.pause();draw();const practice=s.temporary;
+  assert.ok(practice);tap(find('pause-help'));draw();assert.ok(h.scan().includes('金箭头'));
+  v.escape();draw();assert.equal(s.temporary,practice);assert.equal(practice.battle.status,'paused');
+  tap(find('pause-help'));draw();assert.match(find('about-lessons').label,/退出练兵/);
+  tap(find('about-lessons'));draw();assert.equal(s.temporary,null);assert.equal(s.page,'atlas');
+  tap(find('back'));draw();assert.equal(s.page,origin==='formal'?'pause':'home');assert.deepEqual(snapshot(),before);
+  if(origin==='formal'){find('resume');assert.equal(s.match!.battle.status,'paused');}
+  else{s.primary();draw();assert.equal(s.page,'result');assert.equal(s.profile!.choice!.state,'pending');}
+  assert.deepEqual(snapshot(),before);
+});

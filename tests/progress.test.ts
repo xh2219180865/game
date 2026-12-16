@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createBattle } from '../src/core/battle.ts';
-import { CARD_IDS, claimChoice, freshProfile, observeTime, rankName, settleMatch, weekIdAt } from '../src/core/progress.ts';
+import { CARD_IDS, claimChoice, freshProfile, observeTime, rankProgress, rankName, settleMatch, weekIdAt } from '../src/core/progress.ts';
 import type { Profile } from '../src/core/progress.ts';
 import type { MapId } from '../src/core/types.ts';
 
@@ -83,6 +83,14 @@ test('Q04: every rank boundary matches the documented title before, at and after
   }
   for(const [points,title]of [[1079,'骠骑将军 · 5 级'],[1080,'大将军 · 1 级'],[1081,'大将军 · 1 级'],[1229,'大将军 · 5 级'],[1230,'大将军 · 6 级'],[1231,'大将军 · 6 级'],[31050,'大将军 · 1000 级']] as const)assert.equal(rankName(points),title);
 });
+test('major promotion progress keeps the current grade and never promises an unreachable level',()=>{
+  for(const [points,grade,remaining,next] of [[0,0,30,30],[29,0,1,30],[30,1,30,180],[149,4,1,180],[150,5,30,180],[179,5,1,180],[180,1,30,330],[1079,5,1,1080],[1080,1,30,undefined],[1230,6,30,undefined],[Number.MAX_SAFE_INTEGER,Math.floor(Number.MAX_SAFE_INTEGER/30)-35,null,undefined]] as const){
+    const rank=rankProgress(points);
+    assert.deepEqual([rank.grade,rank.remaining,rank.next?.points],[grade,remaining,next]);
+    assert.equal(rank.current.name,rankName(points).split(' · ')[0]);
+  }
+});
+
 test('W01 W02: Beijing Monday remains the same instant under UTC, Shanghai and Los Angeles display time zones',()=>{
   const moduleUrl=new URL('../src/core/progress.ts',import.meta.url).href;
   const script=`import {weekIdAt} from ${JSON.stringify(moduleUrl)}; const before=Date.parse('2026-09-13T15:59:59Z'),after=Date.parse('2026-09-13T16:00:00Z'); console.log(JSON.stringify({offset:new Date(before).getTimezoneOffset(),weeks:[weekIdAt(before),weekIdAt(after)]}));`;

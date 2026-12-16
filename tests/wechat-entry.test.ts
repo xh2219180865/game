@@ -178,13 +178,16 @@ test('WeChat entry: action committed after hide stays silent even if native susp
 
 test('WeChat entry: normal pause suspends audio on the next frame and real victory retains its result sound',async()=>{
   const paused=await harness();await paused.start();await paused.dispatch();await paused.s.pause();assert.equal(paused.s.page,'pause');paused.frame();assert.ok(paused.oscillators.every(o=>o.disconnected));assert.equal(paused.stats().suspends,1);
-  const win=await harness();await win.start();await win.dispatch();
+  const win=await harness();await win.start();await win.dispatch();await win.s.setting('vibration');
   for(let i=0;i<30&&win.s.match!.battle.camps.find(c=>c.id==='L01-N1')!.owner!=='P';i++){win.frame(250);await idle(win.s);}
   const b=win.s.match!.battle,from=b.camps.find(c=>c.id==='L01-N1')!,target=b.camps.find(c=>c.owner!==null&&c.owner!=='P')!;assert.equal(from.owner,'P');
   from.garrison=40;target.garrison=0;for(const faction of b.factions)faction.nextAiAtMs=100000;
   await win.s.pause();await win.s.resume();assert.equal(await win.s.action({kind:'dispatch',sourceId:from.id,targetId:target.id}),true);
+  const prior=win.stats().vibrations;
   for(let i=0;i<60&&win.s.page==='battle';i++){win.frame(250);await idle(win.s);}
   assert.equal(win.s.page,'result');assert.equal(win.s.profile!.latestResult!.result!.playerRank,1);assert.equal(win.stats().suspends,0);
+  assert.equal(win.stats().vibrations-prior,1,'the final capture and committed victory share a single vibration');
+  assert.equal(win.oscillators.filter(o=>!o.disconnected).length,1,'the final capture leaves room for the result alone');
   const sounded=win.oscillators.length;assert.ok(win.oscillators.some(o=>o.started&&!o.disconnected));win.frame(16);assert.equal(win.oscillators.length,sounded);assert.equal(win.stats().suspends,0,'battle to result preserves the committed result sound');
 });
 
@@ -307,7 +310,7 @@ test('preparation share and menu share contain identical valid encoded campaign'
  const h=await harness();h.s.profile!.tutorialFirstWins=['L01'];h.s.page='prepare';h.frame();
  let clipboard='';
  h.vm.wx.setClipboardData=(o:{data:string;success():void})=>{clipboard=o.data;o.success();};
- await h.tap('prepare-options');for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-code');i++){h.v.wheel(20);h.frame();}
+ await h.tap('prepare-options');await h.tap('campaign-advanced');for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-code');i++){h.v.wheel(20);h.frame();}
  assert.equal(h.v.regions.find(r=>r.id==='campaign-import')!.label,'输入战役令');
  await h.tap('campaign-code');assert.equal(h.shares.length,0);assert.equal(clipboard,`战役令：${h.s.preparationShareCode()}`);
  for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='campaign-copy');i++){h.v.wheel(20);h.frame();}await h.tap('campaign-copy');assert.equal(h.shares.length,1);const card=h.shares[0]!,menu=h.shareMenu()!;
@@ -321,30 +324,37 @@ test('a foreground challenge during the initial save pauses the new battle befor
   assert.equal(h.s.page,'pause');assert.equal(h.s.match!.battle.status,'paused');
   assert.equal(h.v.modal?.label,'保留挑战');assert.equal(h.s.deferredChallenge,invitationCode());
 });
-test('the mansion offers local standings without open data, and sync needs an explicit confirmation on WeChat',async()=>{
+test('career hides new sync offers, keeps existing users’ retry and opt-out even after platform fallback',async()=>{
   const local=await harness();await local.tap('mansion');local.frame();
   assert.ok(local.texts.some(t=>t.includes('本周独胜')));
   assert.ok(!local.v.regions.some(r=>r.id==='leaderboard-sync'));
+  local.s.profile!.leaderboard.optedIn=true;local.s.profile!.leaderboard.syncStatus='error';local.frame();
+  assert.ok(local.texts.some(t=>t.includes('当前设备无法同步')));
+  assert.ok(!local.v.regions.some(r=>r.id==='leaderboard-retry'));
+  await local.tap('leaderboard-sync');assert.equal(local.s.profile!.leaderboard.optedIn,false);
   local.v.escape();assert.equal(local.s.page,'home');
   const writes:string[]=[],messages:unknown[]=[];
   const h=await harness('available','success',{width:390,height:844},undefined,{
     getOpenDataContext:()=>({postMessage:message=>messages.push(message)}),
-    setUserCloudStorage(o){writes.push(o.KVDataList[0]!.value);if(writes.length===1)o.fail();else o.success();},
+    setUserCloudStorage(o){writes.push(o.KVDataList[0]!.value);if(writes.length<=2)o.fail();else o.success();},
   });
   await h.tap('mansion');h.texts.length=0;h.frame();
   const intro=h.texts.join('');assert.match(intro,/主帅资料.*本周独胜/);
-  assert.match(intro,/只上传本周独胜数和当前军功/);assert.doesNotMatch(intro,/同分并列/);
-  await h.tap('leaderboard-sync');
-  assert.equal(h.v.modal?.title,'开启微信同步？');assert.match(h.v.modal!.body,/好友排名暂未开放/);
-  assert.match(h.v.modal!.body,/不能恢复存档/);assert.match(h.v.modal!.body,/覆盖其他设备/);
-  h.v.escape();assert.equal(writes.length,0);
-  await h.tap('leaderboard-sync');await h.tap('modal-confirm');
+  assert.doesNotMatch(intro,/只上传|开启微信同步|好友榜|好友排名|同分并列/);
+  assert.ok(!h.v.regions.some(r=>r.id.startsWith('leaderboard-')));assert.equal(writes.length,0);
+  // Seed an existing opt-in through the session, then drive the real touch controls.
+  assert.ok(await h.s.setLeaderboardSync(true));await idle(h.s);h.frame();
+  assert.match(h.texts.join(''),/同步未完成.*不能恢复存档/);
   assert.equal(h.s.profile!.leaderboard.syncStatus,'error');assert.equal(messages.length,0);
   h.listeners.hide!();h.listeners.show!();await idle(h.s);h.frame();
-  assert.equal(h.s.profile!.leaderboard.syncStatus,'synced');assert.equal(writes.length,2);
+  assert.equal(writes.length,2);assert.equal(h.s.profile!.leaderboard.syncStatus,'error');
+  await h.tap('leaderboard-retry');h.frame();
+  assert.equal(h.s.profile!.leaderboard.syncStatus,'synced');assert.equal(writes.length,3);
+  assert.ok(!h.v.regions.some(r=>r.id==='leaderboard-retry'));
   assert.equal(messages.length,1);assert.ok(h.texts.some(t=>t.includes('成绩已同步到微信')));
   await h.tap('leaderboard-sync');assert.equal(h.s.profile!.leaderboard.optedIn,false);
-  h.listeners.show!();await idle(h.s);assert.equal(writes.length,2);
+  h.listeners.show!();await idle(h.s);h.frame();assert.equal(writes.length,3);
+  assert.ok(!h.v.regions.some(r=>r.id.startsWith('leaderboard-')));
 });
 
 function unlockArena(s:GameSession){
@@ -453,4 +463,69 @@ test('pending reward keeps its exact contents when an incoming challenge is ackn
  const before=JSON.stringify(p),bytes=[...h.data];h.listeners.show!({query:{campaign:invitationCode()}});h.frame();assert.equal(h.v.modal?.label,'保留挑战');await h.tap('modal-confirm');
  assert.equal(h.s.canContinueChallenge,false);assert.equal(await h.s.continueChallenge(),false);
  assert.equal(JSON.stringify(h.s.profile),before);assert.deepEqual([...h.data],bytes);assert.equal(h.s.deferredChallenge,invitationCode());
+});
+
+test('FX-09: muted play still vibrates, then an enabled sound works without vibration',async()=>{
+  const h=await harness();await h.start();await h.s.setting('sound');await h.s.setting('vibration');h.frame();
+  const emit=(h.s as unknown as {options:{events:(events:BattleEvent[])=>void}}).options.events;
+  const capture:BattleEvent={id:10000,type:'capture',faction:'P',targetId:'L01-N1',atMs:0};
+  const initial=h.oscillators.length;
+  emit([capture]);assert.equal(h.stats().vibrations,1);assert.equal(h.oscillators.length,initial);
+  await h.s.setting('vibration');await h.s.setting('sound');h.frame(600);
+  emit([capture]);assert.equal(h.oscillators.length,initial);
+  emit([{...capture,id:10001}]);assert.equal(h.oscillators.length,initial+2);assert.equal(h.stats().vibrations,1);
+});
+
+test('FX-09: a small viewport pauses audio even before the first resumed battle frame',async()=>{
+  const h=await harness();await h.start();await h.s.pause();h.frame(200);
+  assert.equal(h.sound.state,'suspended');
+  await h.tap('resume');assert.equal(h.sound.state,'running');
+  h.setWindow({width:240,height:400});h.listeners.resize!();h.frame();await idle(h.s);
+  assert.equal(h.s.page,'pause');assert.equal(h.sound.state,'suspended');
+  assert.ok(h.oscillators.every(o=>o.disconnected));
+});
+
+test('fair invites from preparation and the report use the native menu payload, with no automatic send',async()=>{
+  const sender=await harness();unlockArena(sender.s);
+  await sender.tap('home-prepare');await sender.tap('prepare-options');await sender.tap('campaign-fair');
+  sender.frame();assert.equal(sender.s.challenge?.fair,true);
+  assert.ok(!sender.v.regions.some(r=>r.id==='prepare-deck'));
+  assert.equal(sender.shares.length,0);
+  await sender.tap('prepare-options');await sender.tap('campaign-copy');
+  const first=sender.shares[0]!;
+  assert.match(first.title,/公平挑战/);assert.equal(first.query,sender.shareMenu()!.query);
+  const cold=await harness('available','success',{},Object.fromEntries(new URLSearchParams(first.query)));
+  cold.frame();assert.equal(cold.v.modal?.title,'公平挑战帖');assert.match(cold.v.modal!.body,/无周加成/);
+  await cold.tap('modal-confirm');assert.equal(cold.s.match,null);assert.ok(cold.s.deferredChallenge);
+  await sender.tap('prepare-options');await sender.tap('start-arena');
+  const b=sender.s.match!.battle;
+  b.hasPlayerDispatch=true;b.gameMs=b.deadlineMs!-1;
+  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1;
+  for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=b.deadlineMs!+1;
+  sender.frame(1);await idle(sender.s);sender.frame();assert.equal(sender.s.page,'result',sender.s.error);
+  const before=JSON.stringify(sender.s.profile);
+  await sender.tap('result-invite');
+  assert.equal(sender.shares.length,2);assert.equal(JSON.stringify(sender.s.profile),before);
+  const card=sender.shares[1]!,menu=sender.shareMenu()!;
+  assert.equal(menu.query,card.query);assert.equal(menu.title,card.title);assert.match(card.title,/公平挑战/);
+  const query=Object.fromEntries(new URLSearchParams(card.query)),own=parseCampaign(query.campaign)!;
+  assert.ok(own.fair);assert.deepEqual(own.score,scoreOf(sender.s.profile!.latestResult!.result!));
+  assert.ok(sender.texts.includes('兵法计入本周，公平场再战不生效'));
+  const reward=sender.s.profile!.choice!.candidateIds[0]!;
+  await sender.tap('choice-'+reward);await sender.tap('again');await idle(sender.s);
+  assert.equal(sender.s.profile!.choice!.state,'claimed');
+  assert.ok(sameCampaign(own,sender.s.match!.battle));
+  assert.equal(sender.s.match!.challengeCode,new URLSearchParams(first.query).get('campaign'));
+  const hot=await harness();unlockArena(hot.s);hot.s.profile!.passiveLevels.logistics=3;
+  hot.listeners.show!({query});hot.frame();assert.equal(hot.v.modal?.title,'公平挑战帖');
+  await hot.tap('modal-confirm');assert.ok(sameCampaign(own,hot.s.match!.battle));
+  assert.equal(hot.s.profile!.passiveLevels.logistics,3);assert.equal(hot.shares.length,0);
+});
+test('report shortcut preserves the scored invitation and prioritizes the recorded highlight',async()=>{
+  const h=await finishedChallenge(),record=h.s.profile!.latestResult!;
+  record.highlight={id:'sharpshooter',armies:2};
+  const before=JSON.stringify(h.s.profile);
+  await h.tap('result-invite');assert.equal(JSON.stringify(h.s.profile),before);
+  assert.match(h.shares[0]!.title,/箭无虚发/);assert.equal(h.shares[0]!.title,h.shareMenu()!.title);
+  assert.equal(new URLSearchParams(h.shares[0]!.query).get('campaign'),record.campaignCode);
 });

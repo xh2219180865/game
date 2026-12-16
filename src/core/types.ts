@@ -2,13 +2,14 @@ import type { AiPolicy } from './ai-config.ts';
 import type { DailyAffix } from './daily.ts';
 import type { Fraction } from './fraction.ts';
 import type { StrategyStats } from './battle-review.ts';
+import type { ComboId } from './strategy-combos.ts';
 
 export type FactionId = 'P' | 'E' | 'E1' | 'E2' | 'E3';
 export type CampType = 'barracks' | 'archery' | 'relay' | 'fort';
 export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
-export type MapId = 'L01' | 'L02' | 'L03' | 'L04' | 'A01' | 'A02' | 'A03';
+export type MapId = 'L01' | 'L02' | 'L03' | 'L04' | 'A01' | 'A02' | 'A03' | 'A04' | 'A05' | 'A06';
 export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint' | 'barrage' | 'rampart' | 'recall' | 'ambush';
 export type BasePassiveId = 'farming' | 'logistics' | 'fortification';
 export type RankedPassiveId = 'stratagem' | 'bulwark' | 'spoils';
@@ -17,9 +18,9 @@ export type CardId = ActiveCardId | PassiveCardId;
 export type PassiveLevels = Record<BasePassiveId, number> & Partial<Record<RankedPassiveId, number>>;
 export interface Point { x: number; y: number }
 
-export type TopologyTemplate = 'radial' | 'pass' | 'poisson';
+export type TopologyTemplate = 'radial' | 'pass' | 'poisson' | 'guandu' | 'chibi' | 'hulao';
 export interface TopologySpec {
-  version: 1 | 2 | 3 | 4 | 5; template: TopologyTemplate; seed: number;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11; template: TopologyTemplate; seed: number;
   /** MD4 metadata. In v5 the seed fixes the theme and any upgraded neutral N-number. */
   themeId?:number;
   specialNeutralCityId?:number;
@@ -41,8 +42,12 @@ export interface Camp extends CampSeed {
   defenseCredit?: number;
   rampartUntil?: number;
   recallUntil?: number;
+  spreadUntil?:number;
   /** Start times of player-owned segments of chained fire, in cast order. */
   playerFire?: number[];
+  /** First real loss in the current player fire segment. */
+  fireHit?: {kind:'burn'|'arrows'|'both';eventId:number};
+  returnEvent?:number;
   credit: Fraction;
   mobilizeUntil: number;
   bonusBudget: Fraction;
@@ -77,6 +82,10 @@ export interface Faction {
 }
 
 export interface Army {
+  /** Evidence follows the attacking column, never a later wave on the same road. */
+  suppliedAgainst?:number;
+  rushedAgainst?:number;
+  targetChanged?:true;
   maneuver?: { homeId:string; returning:boolean; segments:MotionSegment[] };
   /** One queued dispatch after friendly arrival; never a through-moving army. */
   relayTargetId?: string;
@@ -113,7 +122,15 @@ export interface BattlePace { version:1; durationMs:180000|240000 }
 
 export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
 export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number; triggered?:true }
+export interface FireWarning {
+  sourceId:string;
+  targetId:string;
+  owner:FactionId;
+  faction:FactionId;
+  atMs:number;
+}
 export interface Battle {
+  fireWarnings?:FireWarning[];
   strategyVersion?:1;
   strategyStats?:StrategyStats;
   highlights?:{blocked:number;barrageArmies:number;diversion:boolean};
@@ -146,6 +163,7 @@ export interface Battle {
 }
 
 export interface BattleEvent {
+  combo?:ComboId;
   ability?: CityAbility;
   /** Transient impact metadata, including hits completely absorbed by armour. */
   protection?: 'wood' | 'guard';
@@ -153,13 +171,15 @@ export interface BattleEvent {
   splash?: true;
   id: number;
   atMs: number;
-  type: 'dispatch' | 'arrival' | 'capture' | 'tower-shot' | 'volley' | 'volley-skipped' | 'upgrade' | 'card' | 'eliminated' | 'result' | 'production' | 'garrison-loss' | 'army-loss' | 'garrison-change' | 'overflow';
+  type: 'fire-spread' | 'dispatch' | 'arrival' | 'capture' | 'tower-shot' | 'volley' | 'volley-skipped' | 'upgrade' | 'card' | 'eliminated' | 'result' | 'production' | 'garrison-loss' | 'army-loss' | 'garrison-change' | 'overflow';
   sourceId?: string;
   targetId?: string;
   faction?: FactionId;
   amount?: number;
   /** Actual defending-pool loss, once per simultaneous arrival group; presentation metadata only. */
   defenderLoss?: number;
+  /** Extra defenders saved by rampart alone, once per damage pool. Never persisted. */
+  rampartBlocked?: number;
   /** Largest actual cooldown reduction granted by this capture, in game milliseconds. */
   cooldownRefundMs?: number;
   /** Actual reductions for each cooling order, including the shortest-order bonus. */

@@ -3,27 +3,29 @@ import {observeFinale} from './finale-review.ts';
 import {acknowledgeHonors} from '../core/weekly-honors.ts';
 import { AIM_SPEED_PERCENT, DEFAULT_MATCH_DURATION, type MatchDuration } from '../core/pace.ts';
 import { DAILY_DIFFICULTY, DAILY_DURATION, dailyChallenge, type DailyAffix } from '../core/daily.ts';
-import {campaignFromBattle,encodeCampaign,parseCampaign,sameCampaign,type Campaign} from '../core/campaign.ts';
+import {campaignFromBattle,encodeCampaign,parseCampaign,parseInvitation,sameCampaign,type Campaign} from '../core/campaign.ts';
 import {newBattleReview,observeReview} from '../core/battle-review.ts';
 import {BANNERS,bannerOpen,syncResultUnlocks,type BannerId,bonusAvailable,syncCosmetics,type TitleId,type SkinId} from '../core/cosmetics.ts';
 import type {AdService,AdPlacement} from '../platform/ads.ts';
 import {localLeaderboard,type LeaderboardProvider} from '../platform/leaderboard.ts';
-import { AI_CONFIG, type AiDifficulty } from '../core/ai-config.ts';
+import { AI_DIFFICULTIES, type AiDifficulty } from '../core/ai-config.ts';
 import { strategyLoadoutOf, validStrategyLoadout } from '../core/tactics.ts';
 import type { ActiveCardId } from '../core/types.ts';
-import { copyTopology, randomTopology, generateTopology, isPreset, PRESET_SEEDS, PRESET_TOPOLOGY, sameTopology, TEMPLATE_MAPS } from '../core/topology.ts';
-import { advanceSimulation } from '../core/ai.ts';
+import {CHIBI} from '../core/chibi.ts';
+import { GUANDU, HULAO, copyTopology, randomTopology, generateTopology, isPreset, PRESET_SEEDS, PRESET_TOPOLOGY, sameTopology, TEMPLATE_MAPS } from '../core/topology.ts';
+import {dailyPuzzle,preparePuzzle,puzzleCleared,type PuzzleRun,type PlayerOrder} from '../core/puzzles.ts';
+import { advanceSimulation,cloneBattle } from '../core/ai.ts';
 import { applyBattleAction, createBattle, factionOf } from '../core/battle.ts';
 import { battleMap, MAPS, nextFormalMap } from '../core/maps.ts';
-import { emptyPassives, weeklyPassives } from '../core/config.ts';
+import { BASE_ACTIVE_IDS, emptyPassives, weeklyPassives } from '../core/config.ts';
 import { CARDS, canRefreshChoice, refreshChoice, passiveLevel, claimChoice, syncManeuverUnlocks, syncUnlocks, freshProfile, lessonOpen, observeTime, settleMatch, weekIdAt } from '../core/progress.ts';
 import { beijingDateAt, nextWeekAt, type Match, type Profile } from '../core/progress.ts';
 import type { Battle, BattleAction, BattleEvent, CardId, MapId, PassiveCardId, TopologySpec, TopologyTemplate } from '../core/types.ts';
 import { RecoveryError, SaveStore } from './storage.ts';
 import type { Envelope, StoragePort } from './storage.ts';
 
-export type Page='loading'|'home'|'battle'|'pause'|'result'|'atlas'|'prepare'|'library'|'ranks'|'settings'|'recovery';
-export type PlayerAction=BattleAction extends infer A ? A extends BattleAction ? Omit<A,'faction'|'sequence'> : never : never;
+export type Page='loading'|'home'|'battle'|'pause'|'result'|'atlas'|'puzzle'|'prepare'|'library'|'ranks'|'settings'|'recovery';
+export type PlayerAction=PlayerOrder;
 export type SessionPresentation={kind:'passive-start';matchId:string}|{kind:'passive-claim';choiceId:string;cardId:PassiveCardId;before:number;after:number};
 export interface SessionOptions {storage:StoragePort;now:()=>number;random:()=>number;notify:(message:string)=>void;events:(events:BattleEvent[])=>void;present?:(event:SessionPresentation)=>void;ads?:AdService;rewardsEnabled?:boolean;leaderboard?:LeaderboardProvider}
 class ActionRejected extends Error {}
@@ -40,9 +42,17 @@ export class GameSession {
   challenge:Campaign|null=null;
   deferredChallenge:string|null=null;
   challengeInvitation:string|null=null;
+  private invitedDay?:string;
+  private expiredInvitation(code:string):boolean{
+    if(this.deferredChallenge===code)this.deferredChallenge=null;
+    if(this.challengeInvitation===code)this.challengeInvitation=null;
+    this.options.notify('每日邀请仅限北京时间当天，请重新邀战');
+    return false;
+  }
   receiveChallenge(input:unknown):boolean{
-    const campaign=parseCampaign(input);if(!campaign){this.options.notify('好友战役令无效，请好友重新分享');return false;}
-    const code=encodeCampaign(campaign);
+    const campaign=parseInvitation(input);if(!campaign){this.options.notify('好友战役令无效，请好友重新分享');return false;}
+    if('date' in campaign&&campaign.date!==this.today)return this.expiredInvitation(campaign.code);
+    const code='date' in campaign?campaign.code:encodeCampaign(campaign);
     if(code===this.challengeInvitation||code===this.profile?.activeMatch?.challengeCode)return false;
     this.challengeInvitation=code;
     // Keep an earlier saved invite until the player accepts or saves this one.
@@ -69,13 +79,15 @@ export class GameSession {
   async continueChallenge():Promise<boolean>{
     const code=this.deferredChallenge;
     if(!code||!this.canContinueChallenge)return false;
+    const invite=parseInvitation(code);
+    if(invite&&'date' in invite&&invite.date!==this.today)return this.expiredInvitation(code);
     if(this.page==='result'&&!this.profile!.latestResult?.resultAcknowledged){
       await this.acknowledge('prepare');
       if(this.deferredChallenge!==code||!this.canContinueChallenge)return false;
     }
     return this.importCampaign(code);
   }
-  get challengeBlocked():boolean{return !this.profile||!!this.error||!!this.match||this.busy>0||this.profile.choice?.state==='pending'||!!(this.profile.latestResult&&!this.profile.latestResult.resultAcknowledged);}
+  get challengeBlocked():boolean{return !this.profile||!!this.error||!!this.match||this.busy>0||this.rewardBusy||this.profile.choice?.state==='pending'||!!(this.profile.latestResult&&!this.profile.latestResult.resultAcknowledged);}
   async acceptChallenge(code:string):Promise<boolean>{
     if(this.challengeInvitation!==code)return false;
     if(this.challengeBlocked||!this.profile!.tutorialFirstWins.includes('L01')){this.keepChallenge(code);return false;}
@@ -135,14 +147,28 @@ export class GameSession {
     }catch{this.options.notify('激励未完成，未发放奖励');return false;}finally{this.rewardBusy=false;}
   }
   importCampaign(input:unknown):boolean{
-    const campaign=parseCampaign(input);if(!campaign){this.options.notify('战役令无效或版本不支持，请检查完整口令');return false;}
-    if(this.challengeBlocked){this.deferredChallenge=encodeCampaign(campaign);this.options.notify('战役令已暂存，请先处理当前对局或战赏');return true;}
+    const campaign=parseInvitation(input);if(!campaign){this.options.notify('战役令无效或版本不支持，请检查完整口令');return false;}
+    if('date' in campaign&&campaign.date!==this.today)return this.expiredInvitation(campaign.code);
+    if(this.challengeBlocked){this.deferredChallenge='date' in campaign?campaign.code:encodeCampaign(campaign);this.options.notify('战役令已暂存，请先处理当前对局或战赏');return true;}
     if(!this.profile!.tutorialFirstWins.includes('L01'))return this.receiveChallenge(input);
-    this.configureChallenge(campaign);this.deferredChallenge=null;this.page='prepare';
-    this.options.notify('同图挑战已载入');return true;
+    if('date' in campaign){
+      this.selectDaily();
+      this.invitedDay=campaign.date;
+      this.options.notify('每日一图已载入');
+    }else{
+      this.configureChallenge(campaign);
+      this.options.notify(campaign.fair?'公平场已载入，基础策阵，无周加成':'同图挑战已载入');
+    }
+    this.deferredChallenge=null;this.page='prepare';return true;
+  }
+  toggleFairChallenge():void{
+    if(this.page!=='prepare'||this.dailySelected||this.challengeBlocked)return;
+    if(this.challenge?.fair){this.leaveInvitation();return;}
+    const campaign=campaignFromBattle(this.formalPreview);
+    if(campaign)this.configureChallenge({...campaign,fair:true,passives:emptyPassives()});
   }
   private configureChallenge(campaign:Campaign):void{
-    this.challenge=campaign;this.mapTemplate=campaign.topology.template;
+    this.invitedDay=undefined;this.challenge=campaign;this.mapTemplate=campaign.topology.template;
     this.dailySelected=false;
     this.regularMode=isPreset(campaign.topology)?'preset':'random';
     // Editing the match conditions leaves the imported map (including old generators) intact.
@@ -151,24 +177,26 @@ export class GameSession {
   }
   preparationCode():string|null{
     if(!this.profile||this.match)return null;
-    const campaign=campaignFromBattle(this.formalPreview);
+    const campaign=campaignFromBattle(this.formalPreview,this.challenge?.fair);
     return campaign?encodeCampaign(campaign):null;
   }
   preparationShareCode():string|null{
     if(!this.profile||this.match)return null;
     // Never forward the inviter's score or attach a result from a different ruleset.
     const latest=this.profile.latestResult?.campaignCode,own=parseCampaign(latest);
-    return own?.score&&sameCampaign(own,this.formalPreview)?latest!:this.preparationCode();
+    return own?.score&&own.fair===this.challenge?.fair&&sameCampaign(own,this.formalPreview)?latest!:this.preparationCode();
   }
   /** An invitation grants access to this exact match, never to a subsequent regular game. */
   private leaveInvitation():void{
+    this.invitedDay=undefined;
+    if(this.selectedTopology?.version===6)this.selectedTopology=null;
     this.challenge=null;
     if(this.profile&&this.regularMode==='preset'&&this.mapTemplate&&lockReason(this.profile,this.mapTemplate)){
       this.mapTemplate=null;this.selectedTopology=null;
     }
   }
   selectDuration(value:MatchDuration):void{if(!this.dailySelected&&(value===180000||value===240000)&&!this.busy&&!this.match){this.leaveInvitation();this.regularDuration=value;}}
-  selectDifficulty(value:AiDifficulty):void{if(!this.dailySelected&&Object.prototype.hasOwnProperty.call(AI_CONFIG,value)&&!this.busy&&!this.match){this.leaveInvitation();this.regularDifficulty=value;}}
+  selectDifficulty(value:AiDifficulty):void{if(!this.dailySelected&&AI_DIFFICULTIES.includes(value)&&!this.busy&&!this.match){this.leaveInvitation();this.regularDifficulty=value;}}
   selectDaily(enabled=true):void{
     if(this.busy||this.match||this.rewardBusy||enabled===this.dailySelected)return;
     this.leaveInvitation();this.dailySelected=enabled;
@@ -197,7 +225,10 @@ export class GameSession {
     if(daily)return copyTopology(daily.topology);
     const template=this.selectedTemplate;
     if(this.selectedTopology?.template===template&&isPreset(this.selectedTopology)===(this.mapMode==='preset'))return copyTopology(this.selectedTopology);
-    if(this.mapMode==='preset')return {version:PRESET_TOPOLOGY,template,seed:PRESET_SEEDS[template]};
+    if(template==='hulao')return {...HULAO};
+    if(template==='chibi')return {...CHIBI};
+    if(template==='guandu')return {...GUANDU};
+    if(this.mapMode==='preset')return {version:template==='poisson'?8:template==='pass'?7:PRESET_TOPOLOGY,template,seed:PRESET_SEEDS[template]};
     const seed=Math.floor(this.options.random()*0x100000000)>>>0;
     this.selectedTopology=randomTopology(template,seed===PRESET_SEEDS[template]?seed+1:seed);
     const date=this.today;
@@ -207,8 +238,8 @@ export class GameSession {
   private formalOptions(p:Profile,topology:TopologySpec|undefined,campaign:Campaign|null,dailyAffix?:DailyAffix){
     return {
       dailyAffix,
-      topology,firstDragCompleted:p.firstDragCompleted,passives:weeklyPassives(p),
-      strategyLoadout:strategyLoadoutOf(p),
+      topology,firstDragCompleted:p.firstDragCompleted,passives:campaign?.fair?emptyPassives():weeklyPassives(p),
+      strategyLoadout:campaign?.fair?BASE_ACTIVE_IDS:strategyLoadoutOf(p),
       ai:{version:campaign?.aiVersion??2 as const,difficulty:this.aiDifficulty},
       pace:{version:1 as const,durationMs:this.matchDuration},
     };
@@ -227,11 +258,11 @@ export class GameSession {
   }
   get formalMap(){return battleMap(this.formalPreview);}
   selectMap(template:TopologyTemplate,mode:'preset'|'random'=this.regularMode):boolean{
-    if(!Object.prototype.hasOwnProperty.call(TEMPLATE_MAPS,template)||!['preset','random'].includes(mode)||this.busy||this.match||!this.profile)return false;
+    if(mode==='random'&&(template==='guandu'||template==='chibi'||template==='hulao')||!Object.prototype.hasOwnProperty.call(TEMPLATE_MAPS,template)||!['preset','random'].includes(mode)||this.busy||this.match||!this.profile)return false;
     const reason=lockReason(this.profile,mode==='preset'?template:'radial');
     if(reason){this.options.notify(reason+'后解锁');return false;}
     if(!this.challenge&&this.selectedTemplate===template&&this.mapMode===mode)return true;
-    this.challenge=null;this.dailySelected=false;this.mapTemplate=template;this.regularMode=mode;this.selectedTopology=null;return true;
+    this.invitedDay=undefined;this.challenge=null;this.dailySelected=false;this.mapTemplate=template;this.regularMode=mode;this.selectedTopology=null;return true;
   }
   rerollMap():boolean{
     if(!this.replaceRandomMap())return false;
@@ -260,6 +291,9 @@ export class GameSession {
   async startFormal():Promise<boolean>{
     if(this.savingReroll&&!await this.savingReroll)return false;
     if(this.busy)return false;
+    if(this.invitedDay&&this.invitedDay!==this.today){
+      this.invitedDay=undefined;this.options.notify('昨日邀请已过期，请查看今日地图');return false;
+    }
     const topology=this.nextTopology,code=this.challenge?encodeCampaign(this.challenge):undefined;
     const ok=await this.start(TEMPLATE_MAPS[topology.template],false,topology,code);
     if(ok){if(!this.dailySelected)this.selectedTopology=null;this.leaveInvitation();this.preview=null;}
@@ -290,13 +324,16 @@ export class GameSession {
     }
     return this.startFormal();
   }
-  get strategyLoadout():ActiveCardId[]{return strategyLoadoutOf(this.profile??{});}
-  async selectStrategies(ids:ActiveCardId[]):Promise<boolean>{
-    if(!validStrategyLoadout(ids)||this.match||this.busy)return false;
+  get strategyLoadout():ActiveCardId[]{return this.challenge?.fair?[...BASE_ACTIVE_IDS]:strategyLoadoutOf(this.profile??{});}
+  async selectStrategies(ids:ActiveCardId[],recommended=false):Promise<boolean>{
+    if(this.challenge?.fair||!validStrategyLoadout(ids)||this.match||this.busy)return false;
     const deck=[...ids];
     return this.transaction(p=>{
       if(p.activeMatch)throw new ActionRejected('对局已开始');
       if(deck.some(id=>!p.unlockedActiveManeuvers.includes(id)))throw new ActionRejected('策略尚未解锁');
+      const manual=p.manualLoadout??strategyLoadoutOf(p);
+      if(recommended&&deck.some((id,i)=>id!==manual[i]))p.manualLoadout=manual;
+      else delete p.manualLoadout;
       p.strategyLoadout=deck;
     });
   }
@@ -314,7 +351,41 @@ export class GameSession {
     }
   }
   backup:Envelope|null=null;
-  temporary:Match|null=null;
+  temporary:(Match & {puzzle?:PuzzleRun})|null=null;
+  get puzzleRun(){return this.temporary?.puzzle;}
+  private puzzlePreview?:{date:string;puzzle:PuzzleRun['puzzle'];opening:Battle|null};
+  get todayPuzzle(){
+    const date=this.today;
+    if(this.puzzlePreview?.date!==date){
+      const puzzle=dailyPuzzle(date);
+      let opening:Battle|null=null;
+      try{opening=preparePuzzle(puzzle);}catch{/* Do not offer a puzzle without a proven solution. */}
+      this.puzzlePreview={date,puzzle,opening};
+    }
+    const {puzzle,opening}=this.puzzlePreview,best=this.profile?.puzzleBest;
+    return {date,puzzle,opening,best:best?.date===date&&best.id===puzzle.id?best:null};
+  }
+  openPuzzle():boolean{
+    if(this.page!=='atlas'||this.challengeBlocked||this.rewardBusy||!this.profile?.tutorialFirstWins.includes('L01'))return false;
+    this.page='puzzle';return true;
+  }
+  startPuzzle(date:string,practice:boolean):boolean{
+    const prior=this.puzzleRun;
+    if(this.busy||this.rewardBusy||this.error||typeof practice!=='boolean'||!this.profile?.tutorialFirstWins.includes('L01'))return false;
+    if(prior){
+      if(!['pause','result'].includes(this.page)||prior.date!==date||prior.practice!==practice)return false;
+    }else if(this.page!=='puzzle'||this.challengeBlocked)return false;
+    const today=this.todayPuzzle;
+    if(date!==today.date){
+      this.temporary=null;this.page='puzzle';this.options.notify('今日残局已更新，请重新查看题面');return false;
+    }
+    if(!today.opening)return false;
+    const now=this.options.now(),battle=cloneBattle(today.opening);
+    battle.id+='/'+(++this.practiceVersion);
+    this.temporary={battle,modeId:'tutorial',rankedCommitment:false,realStartedAt:now,startWeekId:weekIdAt(now),
+      puzzle:{date,puzzle:today.puzzle,practice,steps:[]}};
+    this.inputSequence=0;this.aimRemainder=0;this.page='battle';return true;
+  }
   weekNotice=false;
   get hasWeeklyActivity():boolean{
     const r=this.profile?.weeklyHonors;
@@ -403,6 +474,7 @@ export class GameSession {
     this.replayAfterClaim=null;
     if(this.resetting)return;
     this.presentationVersion++;
+    if(this.puzzleRun)this.temporary=null;
     const version=this.practiceVersion,done=this.trackMaintenance();
     this.busy++;this.error='';this.backup=null;
     try{
@@ -413,8 +485,8 @@ export class GameSession {
       }else{this.profile=loaded.envelope.data;this.savedAt=loaded.envelope.writtenAt;}
       const p=JSON.parse(JSON.stringify(this.profile!)) as Profile;
       const cosmeticsChanged=syncCosmetics(p),unlocksChanged=syncUnlocks(p);
-      const daily=p.dailyChallenge,changed=observeTime(p,this.options.now());
-      const changedProgress=restoreConquest(p)||cosmeticsChanged||unlocksChanged||daily!==p.dailyChallenge;
+      const daily=p.dailyChallenge,puzzle=p.puzzleBest,changed=observeTime(p,this.options.now());
+      const changedProgress=restoreConquest(p)||cosmeticsChanged||unlocksChanged||daily!==p.dailyChallenge||puzzle!==p.puzzleBest;
       if(changed==='backward')throw new RecoveryError('clock','设备时间早于已记录周，请校准时间后重试。原记录已保留。');
       this.leaveInvitation();
       this.dailySelected=!!p.activeMatch?.battle.dailyAffix;
@@ -477,24 +549,39 @@ export class GameSession {
   lessonsExpanded=false;
   openLessons():void{
     // Leaving via Help must end the same temporary session as the pause menu exit.
-    if(this.temporary)this.temporary=null;
-    this.lessonsExpanded=true;this.returnPage='home';
+    const canReturn=!this.temporary||!!this.profile?.activeMatch;
+    this.returnPage=canReturn&&(this.page==='settings'||this.page==='pause')?this.page:'home';
+    this.temporary=null;this.lessonsExpanded=true;
     this.page=this.profile&&!this.error?'atlas':'recovery';
   }
+  get primaryAction(){
+    const p=this.profile;
+    if(this.busy||this.rewardBusy)return 'busy';
+    if(this.error||!p)return 'recovery';
+    if(p.latestResult&&!p.latestResult.resultAcknowledged)return 'report';
+    if(p.choice?.state==='pending')return 'reward';
+    if(p.activeMatch)return this.expired?'expired':'resume';
+    if(!p.tutorialFirstWins.includes('L01'))return 'lesson';
+    if(this.page==='home'&&this.canContinueChallenge)return 'invitation';
+    if(this.challenge)return 'friend';
+    return this.dailySelected?'daily':'formal';
+  }
   primary():void {
-    if(this.busy)return;
-    if(this.error){this.page='recovery';return;}
-    const p=this.profile;if(!p)return;
-    if(p.latestResult&&!p.latestResult.resultAcknowledged){this.page='result';return;}
-    if(p.choice?.state==='pending'){this.page='result';return;}
-    if(p.activeMatch){this.page='pause';return;}
-    if(!p.tutorialFirstWins.includes('L01')){void this.start('L01');return;}
-    void this.startFormal();
+    switch(this.primaryAction){
+      case 'busy':return;
+      case 'recovery':this.page='recovery';return;
+      case 'report':case 'reward':this.page='result';return;
+      case 'expired':case 'resume':this.page='pause';return;
+      case 'lesson':void this.start('L01');return;
+      case 'invitation':void this.continueChallenge();return;
+      case 'friend':case 'daily':case 'formal':void this.startFormal();return;
+    }
   }
   async start(mapId:MapId,temporary=false,topology?:TopologySpec,challengeCode?:string):Promise<boolean>{
-    if(this.resetting||!Object.prototype.hasOwnProperty.call(MAPS,mapId)||temporary&&!MAPS[mapId].tutorial)return false;
+    if(this.puzzleRun||this.resetting||!Object.prototype.hasOwnProperty.call(MAPS,mapId)||temporary&&!MAPS[mapId].tutorial)return false;
     if(topology&&TEMPLATE_MAPS[topology.template]!==mapId)return false;
     const campaign=challengeCode===undefined?null:parseCampaign(challengeCode);
+    if(topology?.version===6&&!campaign)return false;
     if(challengeCode!==undefined&&(!campaign||temporary||MAPS[mapId].tutorial||mapId!==TEMPLATE_MAPS[campaign.topology.template]||!sameTopology(campaign.topology,topology)||this.matchDuration!==campaign.durationMs||this.aiDifficulty!==campaign.difficulty)){this.options.notify('战役令与当前赛制不符，请重新载入');return false;}
     const p=this.profile,map=MAPS[mapId];
     if(!p&&!temporary)return false;
@@ -517,7 +604,7 @@ export class GameSession {
       const id=`${d.generation}:${d.nextMatchSequence++}`,now=d.maxObservedTime;
       // Midnight can fall between the tap and the queued save. Never mix two days.
       const daily=!map.tutorial&&this.dailySelected?dailyChallenge(beijingDateAt(now)):undefined;
-      if(daily&&(campaign||!sameTopology(daily.topology,topology)))throw new ActionRejected('每日一图已更新，请查看新地图后再出征');
+      if(daily&&(campaign||this.invitedDay&&this.invitedDay!==daily.date||!sameTopology(daily.topology,topology)))throw new ActionRejected('每日一图已更新，请查看新地图后再出征');
       const options=map.tutorial?{firstDragCompleted:d.firstDragCompleted}:this.formalOptions(d,topology,campaign,daily?.affix);
       d.activeMatch={battle:createBattle(mapId,{id,...options}),
         modeId:map.tutorial?'tutorial':'arena-four',rankedCommitment:!map.tutorial,realStartedAt:now,startWeekId:d.weekId};
@@ -537,7 +624,12 @@ export class GameSession {
   async action(input:PlayerAction):Promise<boolean>{
     const match=this.match;if(!match||this.page!=='battle')return false;
     const action={...input,faction:'P' as const,sequence:(this.inputSequence=Math.max(this.inputSequence,factionOf(match.battle,'P')!.lastActionSequence)+1)} as BattleAction;
-    if(this.temporary){const r=applyBattleAction(match.battle,action);if(r.ok)this.options.events(r.events);else this.options.notify(r.reason);return r.ok;}
+    if(this.temporary){
+      const r=applyBattleAction(match.battle,action);
+      if(!r.ok){this.options.notify(r.reason);return false;}
+      this.puzzleRun?.steps.push({atMs:match.battle.gameMs,move:{...input}});
+      this.options.events(r.events);return true;
+    }
     const id=match.battle.id,version=this.practiceVersion;let events:BattleEvent[]=[];
     const ok=await this.transaction(p=>{
       if(p.activeMatch?.battle.id!==id)throw new ActionRejected('对局已变化');
@@ -566,14 +658,35 @@ export class GameSession {
       const scaled=aiming&&b.deadlineMs!==null?elapsed*AIM_SPEED_PERCENT+this.aimRemainder:elapsed*100;
       this.aimRemainder=scaled%100;
       const events=advanceSimulation(b,b.gameMs+Math.floor(scaled/100));observeReview(this.match.review,owners,events);observeFinale(b,this.match.review);this.options.events(events.filter(e=>e.type!=='result'));
-      if(b.deadlineMs!==null&&before<b.deadlineMs-30000&&b.gameMs>=b.deadlineMs-30000)this.options.notify('还剩 30 秒：到时城多者胜，同城数比兵力');
+      if(!this.puzzleRun&&b.deadlineMs!==null&&before<b.deadlineMs-30000&&b.gameMs>=b.deadlineMs-30000)this.options.notify('还剩 30 秒：到时城多者胜，同城数比兵力');
       if(b.result){void this.finish(events.filter(e=>e.type==='result'));return;}
       if(!this.temporary&&b.gameMs-this.checkpoint>=5000){this.checkpoint=b.gameMs;void this.transaction(()=>{});}
     }catch(e){this.fail(e,this.match);}
   }
   private async finish(events:BattleEvent[]=[],match:Match|null=this.match):Promise<void>{
     if(!match)return;
-    if(match===this.temporary){this.page='result';this.options.events(events);return;}
+    if(match===this.temporary){
+      const run=this.puzzleRun;
+      if(run){
+        if(run.outcome)return;
+        const won=puzzleCleared(match.battle,run.puzzle),moves=run.steps.length;
+        run.outcome=run.date!==this.today?'expired':won?'cleared':'failed';
+        if(!run.practice&&run.outcome==='cleared'){
+          const best=this.todayPuzzle.best;
+          if(!best||moves<best.moves){
+            const saved=await this.transaction(p=>{
+              if(run.date!==beijingDateAt(p.maxObservedTime)){run.outcome='expired';return;}
+              p.puzzleBest={date:run.date,id:run.puzzle.id,moves};
+            });
+            if(this.temporary!==match)return;
+            if(!saved){this.temporary=null;this.page='recovery';return;}
+          }
+        }
+        // The normal four-way rank must not determine puzzle victory feedback.
+        events=events.map(e=>({...e,faction:won?'P':undefined,amount:won?1:2}));
+      }
+      this.page='result';this.options.events(events);return;
+    }
     const id=match.battle.id,version=this.practiceVersion;
     const settledAt=this.options.now();
     if(await this.transaction(p=>{settleMatch(p,id,settledAt,'natural',this.options.random);},settledAt)&&version===this.practiceVersion&&!this.temporary){
@@ -584,6 +697,8 @@ export class GameSession {
   async pause(destination:Page='pause'):Promise<void>{
     this.aimRemainder=0;
     if(this.temporary){
+      if(this.puzzleRun&&destination==='recovery'){this.temporary=null;this.page=destination;return;}
+      if(this.puzzleRun?.outcome)return;
       if(this.match?.battle.status==='running')this.match.battle.status='paused';
       if(destination==='home'){this.temporary=null;this.page=this.profile?'home':'recovery';}else this.page=destination;
       return;
@@ -601,7 +716,7 @@ export class GameSession {
   }
   async suspend():Promise<void>{this.presentationVersion++;if(this.page==='battle'||this.enteringBattle>0)await this.pause();}
   async resume():Promise<void>{
-    if(!this.match)return;
+    if(!this.match||this.puzzleRun&&this.match.battle.status!=='paused')return;
     if(this.expired&&!this.temporary){this.options.notify('超过 24 小时不能续战，请确认放弃或保留待处理');return;}
     if(this.temporary){this.match.battle.status='running';this.page='battle';return;}
     const version=this.practiceVersion,id=this.match.battle.id;
@@ -646,6 +761,7 @@ export class GameSession {
   }
   async abandonChoice():Promise<void>{this.replayAfterClaim=null;const version=this.practiceVersion;if(await this.transaction(p=>{if(p.choice?.state==='pending')p.choice.state='abandoned';if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary)this.page='home';}
   async forfeit():Promise<void>{
+    if(this.puzzleRun){await this.acknowledge('puzzle');return;}
     if(this.temporary){this.openLessons();return;}
     const id=this.match?.battle.id,version=this.practiceVersion;if(!id)return;
     let showResult=false;

@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {advanceBattle,applyBattleAction,createBattle} from '../src/core/battle.ts';
 import {selectHighlight} from '../src/core/battle-review.ts';
-import {freshProfile,settleMatch,syncUnlocks,tieredMerit} from '../src/core/progress.ts';
-import {decodeEnvelope,envelopeFor} from '../src/app/storage.ts';
+import {freshProfile,observeTime,settleMatch,syncUnlocks,tieredMerit} from '../src/core/progress.ts';
+import {decodeEnvelope,envelopeFor,SLOT_KEYS} from '../src/app/storage.ts';
 import {validateBattle,validateProfile} from '../src/app/validation.ts';
 import {GameSession} from '../src/app/session.ts';
 import {GameView} from '../src/render/game.ts';
@@ -48,6 +48,59 @@ test('sweep requires a solo last-camp win strictly before 120 seconds; standing 
   assert.equal(selectHighlight(r,undefined,true)?.id,'reversal');
   r.independentWinner=null;assert.equal(selectHighlight(r,undefined,true),undefined);
 });
+test('chronicle follows settlement priority and records only the first natural award across weeks',()=>{
+  for(const id of ['diversion','sharpshooter','ironWall','sweep','reversal','tiebreak'] as const){
+    const b=field(),p=profile(b),deadline=id==='reversal'||id==='tiebreak';
+    b.status='finished';b.result=report(deadline?180000:119999);
+    if(deadline){b.result.reason='deadline';b.result.stats[1]!.camps=2;}
+    b.highlights={diversion:id==='diversion',barrageArmies:['diversion','sharpshooter'].includes(id)?2:0,
+      blocked:deadline||id==='sweep'?0:25};
+    if(id!=='tiebreak')Object.assign(p.activeMatch!.review!,{trailing:true,reversed:true});
+    const match=structuredClone(p.activeMatch!),first=now+12345;
+    assert.equal(settleMatch(p,b.id,first,'natural',()=>0).highlight?.id,id);
+    const q=decodeEnvelope(JSON.stringify(envelopeFor(p,1,first))).data;
+    assert.deepEqual(q.firstHighlightAt,{[id]:first});
+    assert.equal(settleMatch(q,b.id,first+1,'natural',()=>0),q.latestResult);
+    const before=structuredClone(q);draw(q);draw(q,true);assert.deepEqual(q,before);
+    const later=first+7*86400000;
+    assert.equal(observeTime(q,later),'changed');
+    match.realStartedAt=later;match.startWeekId=q.weekId;match.battle.id='second';
+    q.activeMatch=match;settleMatch(q,'second',later+1,'natural',()=>0);
+    validateProfile(q);
+    assert.deepEqual(q.firstHighlightAt,{[id]:first});
+    assert.equal(q.highlightCounts[id],2);assert.deepEqual(q.medals,[id]);
+  }
+});
+test('failed settlement leaves no first date, then retry and reload commit exactly once',async()=>{
+  const b=field(),p=profile(b);
+  b.highlights={diversion:false,barrageArmies:2,blocked:0};
+  b.gameMs=b.deadlineMs!-1;
+  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1;
+  const data=new Map([[SLOT_KEYS[1],JSON.stringify(envelopeFor(p,1,now))]]);
+  let clock=now,fail=false;
+  const session=new GameSession({now:()=>clock,random:()=>.1,notify(){},events(){},storage:{
+    async read(key){return data.get(key)??null;},async remove(){assert.fail();},
+    async write(key,value){if(fail)throw Error('write failed');data.set(key,value);},
+  }});
+  for(const attempt of [1,2]){
+    fail=false;await session.load();await session.resume();assert.equal(session.page,'battle',session.error);
+    fail=attempt===1;clock+=1000;session.tick(1);
+    for(let i=0;i<50&&session.busy;i++)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(session.page,fail?'recovery':'result');
+    assert.equal(session.profile!.firstHighlightAt?.sharpshooter,fail?undefined:clock);
+  }
+  clock+=1000;await session.load();
+  assert.deepEqual(session.profile!.firstHighlightAt,{sharpshooter:now+2000});
+  assert.equal(session.profile!.highlightCounts.sharpshooter,1);
+});
+test('chronicle rejects invalid, unearned and future dates in saved profiles',()=>{
+  const p=profile(field());p.activeMatch=null;p.medals=['sweep'];p.highlightCounts.sweep=1;
+  for(const first of [null,[],{unknown:now},{constructor:now},{ironWall:now},{sweep:-1},{sweep:now+1},{sweep:0.5},{sweep:'today'}]){
+    assert.throws(()=>envelopeFor({...p,firstHighlightAt:first as never},1,now),/高光首次/);
+  }
+  p.firstHighlightAt={sweep:now};p.highlightCounts.sweep=0;
+  assert.throws(()=>validateProfile(p),/高光首次/);
+});
 test('the selected highlight survives a reload and only that career counter advances',()=>{
   for(const [id,title] of [['sweep','秋风扫落叶'],['ironWall','铜墙铁壁'],['sharpshooter','箭无虚发'],['reversal','逆势夺冠'],['tiebreak','兵力险胜']] as const){
     const b=field(),p=profile(b),deadline=id==='reversal'||id==='tiebreak';
@@ -60,6 +113,7 @@ test('the selected highlight survives a reload and only that career counter adva
     assert.equal(r.highlight?.id,id);assert.equal(r.rankDeltaApplied,30);
     const saved=decodeEnvelope(JSON.stringify(envelopeFor(p,1,now))).data;
     assert.equal(saved.highlightCounts[id],2);assert.deepEqual(saved.medals,[id]);
+    assert.equal(saved.firstHighlightAt,undefined,'an earlier undated award stays undated');
     assert.equal(Object.values(saved.highlightCounts).reduce((s,n)=>s+n,0),2);
     const text=draw(saved);assert.ok(text.includes(title));assert.match(text,/生涯达成 2 次/);
     if(id==='ironWall')assert.match(text,/抵挡 25 点伤害/);
@@ -149,6 +203,7 @@ test('malformed highlight evidence and forged rewards are rejected, forfeits are
   const b=field();b.highlights={blocked:-1,barrageArmies:0,diversion:false};assert.throws(()=>validateBattle(b),/高光/);
   b.highlights={blocked:0,barrageArmies:4,diversion:false};assert.throws(()=>validateBattle(b),/高光/);
   b.highlights.barrageArmies=2;const p=profile(b);settleMatch(p,b.id,now,'forfeit',()=>0);
+  assert.equal(p.firstHighlightAt,undefined);
   assert.deepEqual(p.medals,[]);p.latestResult!.highlight={id:'sweep'};assert.throws(()=>validateProfile(p),/高光/);
 });
 for(const [duration,min] of [[180000,35000],[240000,60000]] as const)test(`${duration}: merit at exact cutoff, legacy receipt and report explanation`,()=>{

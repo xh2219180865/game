@@ -54,7 +54,7 @@ function battlefieldAudit(view:GameView):()=>boolean{
   subject.battleCards=y=>{orders=true;try{draw(y);}finally{orders=false;}};
   return()=>!orders;
 }
-test('H02: the collapsed preparation deck and the independent library both use full strategy names',async()=>{
+test('H02: the expanded preparation deck and the independent library both use full strategy names',async()=>{
   const {s,v,d,data}=harness();await s.load();const p=s.profile!;
   p.firstDragCompleted=true;p.tutorialFirstWins=['L01','L02','L03'];p.unlockedCardIds=[...CARD_IDS];p.passiveLevels={farming:4,logistics:5,fortification:6};
   const expected=[['mobilize','鸣鼓征兵','征兵'],['march','急行强袭','急行'],['supply','奇兵驰援','驰援'],['feint','火烧连营','火攻'],['farming','屯田积谷','屯田'],['logistics','兵贵神速','神速'],['fortification','扩军屯兵','扩军']] as const;
@@ -64,7 +64,7 @@ test('H02: the collapsed preparation deck and the independent library both use f
     s.page='prepare';v.viewport={width:width!,height:height!,top:16,bottom:12};d.labels.length=0;d.statuses.length=0;v.draw(0);
     assert.ok(!v.regions.some(r=>r.id.startsWith('prepare-card-')));assert.ok(!v.regions.some(r=>r.id==='prepare-rules'));assert.ok(!d.labels.some(t=>t.includes('电脑各有驰援')));
     const start=v.regions.find(r=>r.id==='start-arena')!;assert.ok(start.h>=44&&start.y+start.h<=height!-12);
-    v.wheel(10000);v.draw(1);
+    v.regions.find(r=>r.id==='prepare-deck')!.run();v.draw(1);v.wheel(10000);v.draw(2);
     assert.ok(!v.regions.some(r=>r.id==='map-mode'));
     const deck=v.regions.filter(r=>/^(equipped|reserve)-/.test(r.id));
     assert.equal(deck.length,8);
@@ -1754,6 +1754,8 @@ test('U04 N39: commander profile cannot change equipment or spend cooldowns whil
     const before=JSON.stringify(s.profile),bytes=[...data];d.labels.length=0;v.draw(0);
     assert.ok(d.labels.some(t=>t.startsWith('下一级还需')));assert.ok(d.labels.includes('历史最高'));assert.ok(d.labels.includes('本周独胜'));
     assert.ok(d.labels.join('').includes('本局进行中，结束后可更换外观'));
+    v.regions.find(r=>r.id==='profile-appearance')!.run();v.draw(.2);
+    v.regions.find(r=>r.id==='appearance-skin')!.run();v.draw(.4);
     v.wheel(10000);v.draw(1);const skin=v.regions.find(r=>r.id.startsWith('skin-'))!;assert.ok(skin.w>=44&&skin.h>=44);skin.run();v.draw(2);
     assert.ok(!v.regions.some(r=>r.id==='rank-rules'));
     assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...data],bytes);v.regions.find(r=>r.id==='back')!.run();assert.equal(s.page,'pause');assert.equal(s.match!.battle.status,'paused');

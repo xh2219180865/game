@@ -1,7 +1,8 @@
 import { defenseMultiplier, drumBonus, weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { orderReady } from '../core/tactics.ts';
-import { barrageVictims, battleStats, drillStep, factionOf } from '../core/battle.ts';
+import { barrageVictims, battleStats, drillStep, factionOf, planDeparture } from '../core/battle.ts';
 import { barrageLoss, chargeDamage, MOBILIZE, RAMPART, FEINT, SUPPLY_CAP, CAMP_CONFIG, CAMP_RADIUS, campCapacity, mobilizeCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
+import { ambushEntry, ambushRadius, roadId } from '../core/maneuvers.ts';
 import { connected } from '../core/maps.ts';
 import { asNumber } from '../core/fraction.ts';
 import { distance, travelTime } from '../core/geometry.ts';
@@ -18,11 +19,25 @@ export function standingSummary(b:Battle):string {
   return `${player.camps}城 · ${tied?'并列':''}第${ahead+1}`;
 }
 
-export function incomingSummary(b:Battle,target:Camp):{faction:Army['faction'];count:number;etaMs:number;teams:number}|null {
-  const incoming=b.armies.filter(a=>a.targetId===target.id&&a.remainingCount>0&&!factionOf(b,a.faction)?.eliminated)
-    .sort((a,z)=>a.arrivalAtMs-z.arrivalAtMs||a.id.localeCompare(z.id));
-  const first=incoming[0];
-  return first?{faction:first.faction,count:first.remainingCount,etaMs:Math.max(0,first.arrivalAtMs-b.gameMs),teams:incoming.length}:null;
+export function incomingSummary(b:Battle,target:Camp) {
+  let first:Army|undefined,reinforcement:Army|undefined,attacker:Army|undefined,teams=0;
+  const earlier=(a:Army,z?:Army)=>!z||a.arrivalAtMs<z.arrivalAtMs||a.arrivalAtMs===z.arrivalAtMs&&a.id.localeCompare(z.id)<0;
+  for(const a of b.armies){
+    if(a.targetId!==target.id||a.remainingCount<=0||a.arrivalAtMs<b.gameMs||a.arrivalAtMs>(b.deadlineMs??Infinity)||factionOf(b,a.faction)?.eliminated)continue;
+    teams++;
+    if(earlier(a,first))first=a;
+    if(a.faction==='P')continue;
+    if(a.faction===target.owner){
+      if(earlier(a,reinforcement))reinforcement=a;
+    }else if(earlier(a,attacker))attacker=a;
+  }
+  return first?{faction:first.faction,count:first.remainingCount,etaMs:first.arrivalAtMs-b.gameMs,teams,reinforcement,attacker}:null;
+}
+
+export function arrivalComparison(deltaMs:number):string {
+  if(!deltaMs)return '预计同时抵达';
+  const gap=Math.abs(deltaMs);
+  return `预计我方${deltaMs>0?'早':'晚'}到 ${gap<100?gap+' 毫秒':(Math.round(gap/100)/10).toFixed(1)+' 秒'}`;
 }
 
 export function resultTitle(r:BattleResult):string {
@@ -47,7 +62,7 @@ export function resultExplanation(r:BattleResult):string {
 
 export interface DispatchPreview {
   valid:boolean; reason:string; sent:number; retained:number; normalMs:number; travelMs:number;
-  conversion:string; chargeBonus:number|null; volleyDamage:number|null; towerIds:string[];
+  conversion:string; chargeBonus:number|null; volleyDamage:number|null; towerIds:string[]; ambushed:boolean;
 }
 function segmentDistance(point:Point,start:Point,end:Point):number {
   const dx=end.x-start.x,dy=end.y-start.y,length=dx*dx+dy*dy;
@@ -56,9 +71,10 @@ function segmentDistance(point:Point,start:Point,end:Point):number {
 }
 export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:boolean):DispatchPreview {
   const actor=factionOf(b,'P')!,sent=Math.floor(source.garrison/2),step=drillStep(b);
-  const normalMs=target?travelTime(source,target,movementSpeed(b,source,actor)):0;
-  const travelMs=target?travelTime(source,target,movementSpeed(b,source,actor,march)):0;
-  const reason=b.status!=='running'?'当前不能派兵':source.owner!=='P'?'源营已易主':sent<1?'至少需要 2 兵':
+  const ordinary=movementSpeed(b,source,actor,false,target?.id),speed=march?movementSpeed(b,source,actor,true,target?.id):ordinary;
+  let normalMs=target?travelTime(source,target,ordinary):0;
+  let travelMs=march&&target?travelTime(source,target,speed):normalMs;
+  const reason=b.status!=='running'||actor.eliminated?'当前不能派兵':source.owner!=='P'?'源营已易主':sent<1?'至少需要 2 兵':
     !target?'移到目标营地，松手派兵':source.id===target.id?'拖回源营，松手取消':
     step==='feint'?'先用火烧连营压制敌城':
     step==='march'&&!march?'先点急行强袭，再拖兵出征':
@@ -66,6 +82,17 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     b.mapId==='L01'&&b.awaitingFirstDispatch&&(source.id!=='L01-P1'||target.id!=='L01-N1')?'请先拖到提示的营地':
     !connected(b,source.id,target.id)?'道路不相连，请先到相邻城池':
     march&&!orderReady(b,actor,'march')?'急行未上阵或正在冷却':march&&travelMs>=normalMs?'这条路线无法再加速，松手取消':'';
+  // March eligibility uses base travel time. The actual route may cross a slowing zone.
+  let ambushed=false;
+  if(!reason&&target&&b.ambushes?.length){
+    const army=planDeparture(b,source,target,actor,sent,speed,travelMs,march);
+    if(army.maneuver){
+      travelMs=army.arrivalAtMs-b.gameMs;
+      normalMs=march?planDeparture(b,source,target,actor,sent,ordinary,normalMs,false).arrivalAtMs-b.gameMs:travelMs;
+      const entry=ambushEntry(army);
+      ambushed=b.ambushes.some(z=>z.faction!==actor.id&&z.roadId===roadId(source.id,target.id)&&z.untilMs>entry);
+    }
+  }
   let towerIds:string[]=[];
   if(target&&source.id!==target.id&&connected(b,source.id,target.id)){
     const d=distance(source,target),dx=(target.x-source.x)/d,dy=(target.y-source.y)/d;
@@ -78,7 +105,7 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
   }
   const chargeBonus=!reason&&march&&b.tuningVersion===1&&target?.owner&&target.owner!=='P'
     ?chargeDamage(sent,sent,drumBonus(source.ability==='drum'&&source.feintUntil<=b.gameMs?sent:0)):null;
-  return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,chargeBonus,
+  return {valid:!reason,reason,sent,retained:source.garrison-sent,normalMs,travelMs,towerIds,chargeBonus,ambushed,
     conversion:target?`${CAMP_CONFIG[source.type].troopName} → ${CAMP_CONFIG[target.type].troopName}（${target.owner==='P'?'到达后':'占领后'}）`:'',
     volleyDamage:source.type==='archery'?volleyDamage(sent,actor):null};
 }
@@ -109,8 +136,23 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
 }
 export function isMarching(b:Battle,a:Army):boolean {
   if(a.maneuver?.returning)return false;
+  if(a.charging)return true;
   const source=b.camps.find(c=>c.id===a.sourceId),f=factionOf(b,a.faction);
-  return !!source&&!!f&&a.speed>movementSpeed(b,source,f)+1e-8;
+  return !!source&&!!f&&a.speed>movementSpeed(b,source,f,false,a.targetId)+1e-8;
+}
+/** Legs split at entry, exit and expiry. A one-millisecond leg has no reliable measured speed. */
+export function slowedOnRoad(a:Army,b:Battle):boolean {
+  if(!a.maneuver||!b.ambushes?.length)return false;
+  const leg=a.maneuver.segments.find(s=>s.atMs<=b.gameMs&&b.gameMs<s.untilMs);
+  if(!leg)return false;
+  const length=distance(a.from,a.to),offset=distance(a.from,leg.from)-length/2+1e-9,r=ambushRadius(length);
+  if(offset< -r||offset>=r)return false;
+  const id=roadId(a.sourceId,a.targetId);
+  return b.ambushes.some(z=>z.roadId===id&&z.faction!==a.faction&&z.untilMs>b.gameMs);
+}
+
+export function chargeImpact(e:BattleEvent):boolean {
+  return e.type==='arrival'&&e.reason==='enemy'&&Number.isSafeInteger(e.chargeBonus)&&e.chargeBonus!>0;
 }
 /** Presentation-only edge detection; loading an already threatened save is silent. */
 export class LastCampAlerts {
@@ -147,7 +189,7 @@ export function battleAccentCost(e:BattleEvent):number{
 }
 /** One accent per destination and one projectile per firing city. */
 export function selectBattleAccents(events:BattleEvent[],budget:number=VFX_LIMITS.field):Set<number>{
-  const priority=(e:BattleEvent)=>e.type==='capture'?10:e.type==='arrival'?9:e.type==='upgrade'?8:e.type==='card'?6:e.type==='volley'||e.type==='tower-shot'?5:e.type==='dispatch'?4:0;
+  const priority=(e:BattleEvent)=>e.type==='capture'?10:chargeImpact(e)?9.5:e.type==='arrival'?9:e.type==='upgrade'?8:e.type==='card'?6:e.type==='volley'||e.type==='tower-shot'?5:e.type==='dispatch'?4:0;
   const selected=new Map<string,BattleEvent>();
   for(const e of events){
     if(e.splash)continue;
@@ -232,12 +274,18 @@ export function separateMarchCounts(labels:Map<string,Rect>,bounds:Rect,protecte
   if(labels.size<3&&!protectedAreas.length)return;
   const placed:Rect[]=[];
   const collides=(a:Rect,b:Rect)=>a.x<b.x+b.w+2&&a.x+a.w+2>b.x&&a.y<b.y+b.h-5&&a.y+a.h-5>b.y;
-  for(const r of labels.values()){
+  // Only the row pinned against the standings needs priority. Preserve formation order below it.
+  const priority=(r:Rect)=>Math.min(r.y,bounds.y+ROW_GAP);
+  for(const r of [...labels.values()].sort((a,b)=>priority(a)-priority(b))){
     const blocked=(candidate:Rect)=>protectedAreas.some(o=>overlaps(candidate,o))||placed.some(o=>collides(candidate,o));
     if(blocked(r)){
-      for(const dy of [-ROW_GAP,ROW_GAP,-2*ROW_GAP,2*ROW_GAP]){
-        const y=r.y+dy;
-        if(y>=bounds.y&&y+r.h<=bounds.y+bounds.h&&!blocked({...r,y})){r.y=y;break;}
+      // At the edge of a short board a row can be boxed in by city counts.
+      const candidate={...r};
+      search:for(const dx of [0,14,-14,28,-28])for(const dy of [0,-ROW_GAP,ROW_GAP,-2*ROW_GAP,2*ROW_GAP]){
+        candidate.x=r.x+dx;candidate.y=r.y+dy;
+        if(candidate.x<bounds.x||candidate.x+r.w>bounds.x+bounds.w||
+          candidate.y<bounds.y||candidate.y+r.h>bounds.y+bounds.h||blocked(candidate))continue;
+        r.x=candidate.x;r.y=candidate.y;break search;
       }
     }
     placed.push(r);
@@ -255,13 +303,17 @@ export function placeUpgradeCost(campId:string,x:number,roof:number,width:number
 }
 
 /** Important armies are passed first. Omitted labels never imply merged forces. */
-export function placeArmyLabels(items:{id:string;point:Point;width:number}[],bounds:Rect,obstacles:Rect[],searchBoard=false):Map<string,Rect> {
+export function placeArmyLabels(items:{id:string;point:Point;width:number;below?:number}[],bounds:Rect,obstacles:Rect[],searchBoard=false):Map<string,Rect> {
   const placed=new Map<string,Rect>(),occupied=[...obstacles,...items.map(i=>({x:i.point.x-10,y:i.point.y-22,w:20,h:32}))];
   const boardSlots=new Map<number,Rect[]>();
   for(const item of items){
     if(item.width>bounds.w)continue;
     // Camp receipts can share the roof line without competing with the approaching army's badge.
     const candidates=searchBoard?[[-item.width/2,-69],[14,-69],[-item.width-14,-69]]:[];
+    if(item.below!==undefined){
+      const x=-item.width/2,y=item.below-item.point.y;
+      candidates.unshift([x,y],[x-10,y],[x+10,y]);
+    }
     candidates.push(...[[14,-12],[-item.width-14,-12],[42,-12],[-item.width-42,-12],[8,-50],[8,26],[-item.width-8,26],[-item.width-8,-50],[8,54],[-item.width-8,54],[8,-62],[-item.width-8,-62]]);
     for(const [dx,dy]of candidates){
       const r={x:Math.max(bounds.x,Math.min(bounds.x+bounds.w-item.width,item.point.x+dx!)),y:item.point.y+dy!,w:item.width,h:24};

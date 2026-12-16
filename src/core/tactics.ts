@@ -20,6 +20,20 @@ export const TACTICS: Record<ActiveCardId, { cooldown: number; role: string; des
 };
 export const ALL_ACTIVE_IDS=BASE_ACTIVE_IDS;
 export const SELECTABLE_ACTIVE_IDS:ActiveCardId[]=[...ALL_ACTIVE_IDS,...MANEUVER_UNLOCKS.map(rule=>rule.id)];
+export const STRATEGY_PRESETS=[
+  {name:'均衡征战',hint:'逐鹿中原 · 抢占重城',cards:ALL_ACTIVE_IDS},
+  {name:'疾风突袭',hint:'群雄连营 · 火攻接急行',cards:['march','feint','barrage','supply','ambush','recall']},
+  {name:'坚城反击',hint:'渡江争锋 · 守桥再反击',cards:['rampart','mobilize','supply','barrage','ambush','recall']},
+] as const;
+
+/** Keep shared cards in their manual slots. Fill gaps in priority order, never from a previous preset. */
+export function recommendedDeck<T extends string>(priority:readonly T[],manual:readonly T[],owned:readonly T[]):T[]{
+  const chosen=[...new Set([...priority,...manual].filter(id=>owned.includes(id)))].slice(0,ALL_ACTIVE_IDS.length);
+  if(chosen.length!==ALL_ACTIVE_IDS.length||manual.length!==chosen.length||new Set(manual).size!==manual.length)
+    throw new RangeError('策阵配置异常');
+  const incoming=chosen.filter(id=>!manual.includes(id));
+  return manual.map(id=>chosen.includes(id)?id:incoming.shift()!);
+}
 export function validStrategyLoadout(v:unknown):v is ActiveCardId[]{return Array.isArray(v)&&v.length===6&&new Set(v).size===6&&v.every(id=>SELECTABLE_ACTIVE_IDS.includes(id));}
 /** Previews and starts keep the player's slot order, replacing only unavailable cards. */
 export function strategyLoadoutOf(p:{strategyLoadout?:ActiveCardId[];unlockedActiveManeuvers?:ActiveCardId[]}):ActiveCardId[]{

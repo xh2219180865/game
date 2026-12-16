@@ -31,8 +31,11 @@ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,20,16],[375,812,
   const before=JSON.stringify(h.s.profile),bytes=[...h.data],start={...h.find('start-arena')};
   assert.equal(start.label,'快速开始');assert.equal(h.s.matchDuration,180000);assert.ok(start.h>=56&&start.y+start.h<=height!-bottom!);
   assert.ok(!h.v.regions.some(r=>['map-mode','campaign-copy','prepare-card-supply'].includes(r.id)));
-  h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,240000);
-  h.tap('prepare-options');h.seek('campaign-copy');assert.ok(h.find('campaign-import'));h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
+  h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,180000);h.tap('modal-confirm');assert.equal(h.s.matchDuration,240000);
+  h.tap('prepare-options');h.seek('campaign-copy');h.tap('campaign-advanced');const stale=h.find('campaign-import');
+  h.tap('campaign-advanced');assert.ok(!h.v.regions.some(r=>r.id==='campaign-import'||r.id==='campaign-code'));
+  stale.run();h.draw();assert.ok(!h.d.texts.some(t=>t.text.includes('未连接输入接口')));
+  h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
   assert.ok(!h.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));
   const end=h.find('start-arena');assert.deepEqual([end.x,end.y,end.w,end.h],[start.x,start.y,start.w,start.h]);
   assert.deepEqual([...h.data],bytes);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.s.match,null);

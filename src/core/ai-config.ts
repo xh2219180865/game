@@ -1,6 +1,13 @@
-import type { Battle, Camp, FactionId } from './types.ts';
+import type { ActiveCardId, Battle, Camp, FactionId } from './types.ts';
 
-export type AiDifficulty = 'beginner' | 'normal';
+// The order is also the MD3/MD4 difficulty field. Append only.
+export const AI_DIFFICULTIES=['beginner','normal','elite'] as const;
+export type AiDifficulty=typeof AI_DIFFICULTIES[number];
+export const AI_NAMES={beginner:'入门',normal:'普通',elite:'精锐'} as const;
+export const ELITE_ORDERS:readonly ActiveCardId[]=['mobilize','march','supply','feint','ambush','rampart'];
+export function validAi(version:unknown,difficulty:unknown):boolean{
+  return (version===1||version===2)&&AI_DIFFICULTIES.some(d=>d===difficulty)&&(difficulty!=='elite'||version===2);
+}
 export interface AiPolicy { version: 1 | 2; difficulty: AiDifficulty }
 // Version 1 is part of saved battle behaviour. Future tuning must use a new version.
 export const AI_CONFIG = {
@@ -10,8 +17,8 @@ export const AI_CONFIG = {
     mobilizeAt:0, attackMarchAt:0, tier2At:0, tier3At:0, upgradeGap:0, strongNeutralAt:0 },
 } as const;
 // Version 2 brings the first neutral expansion forward; subsequent safety gates are unchanged.
-export const AI_CONFIG_V2={...AI_CONFIG,beginner:{...AI_CONFIG.beginner,firstAt:5000,stagger:500}} as const;
-export function policyConfig(policy:AiPolicy){return (policy.version===2?AI_CONFIG_V2:AI_CONFIG)[policy.difficulty];}
+export const AI_CONFIG_V2={...AI_CONFIG,elite:AI_CONFIG.normal,beginner:{...AI_CONFIG.beginner,firstAt:5000,stagger:500}} as const;
+export function policyConfig(policy:AiPolicy){return policy.version===1&&policy.difficulty==='beginner'?AI_CONFIG.beginner:AI_CONFIG_V2[policy.difficulty];}
 export const BALANCE_WEIGHTS = { campShare:.4, campLead:2, troopShare:.45, troopRatio:1.5, leaderBonus:60, weakPenalty:40, finishBonus:20, preferredAttackFloor:0 } as const;
 export function aiConfig(b:Battle){return b.ai?policyConfig(b.ai):null;}
 export function aiInterval(b:Battle,at=b.gameMs):number {

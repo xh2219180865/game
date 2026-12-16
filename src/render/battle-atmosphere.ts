@@ -7,7 +7,7 @@ import { DECISIVE_PRODUCTION, DECISIVE_SPEED, decisiveStart, isDecisive } from '
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
 
 const CAPACITY=VFX_LIMITS.impacts;
-type ParticleKind='smoke'|'stone'|'spark'|'dot'|'ember';
+type ParticleKind='smoke'|'stone'|'spark'|'dot'|'ember'|'dust';
 type Particle={x:number;y:number;vx:number;vy:number;start:number;life:number;radius:number;color:string;kind:ParticleKind};
 /** Fixed storage, numeric snapshots only. No gameplay RNG, per-frame particle allocations or catch-up bursts. */
 export class BattleParticles {
@@ -23,6 +23,10 @@ export class BattleParticles {
       const angle=(seed%37)*.31+i*2.39996,speed=(spark?18:10)+(i*7+seed)%24;
       p.x=x;p.y=y;p.start=at;p.life=smoke?1100:650+(i%3)*100;p.radius=smoke?3: .8+(i%3)*.4;p.kind=kind;p.color=color;
       p.vx=Math.cos(angle)*speed;p.vy=smoke?-14-i*2:spark?Math.sin(angle)*speed-5:Math.sin(angle)*speed*.45-20;
+      if(kind==='dust'){
+        p.life=300+i%3*50;p.radius=2+i%3;
+        p.vx=Math.cos(angle)*speed*2;p.vy=Math.sin(angle)*speed*.9;
+      }
       if(kind==='ember'){p.vx*=1.45;p.vy=-24-(i%4)*9;p.life=450+(i%3)*95;}
       if(kind==='stone'){p.vx*=1.4;p.vy-=12;p.life=430+(i%3)*80;}
     }
@@ -37,8 +41,14 @@ export class BattleParticles {
         const angle=from?Math.atan2(from.y-p.y,from.x-p.x):0;
         this.burst(p.x+Math.cos(angle)*39,p.y+Math.sin(angle)*39,e.atMs,6,e.id,'#FFD574','spark');
       }else if((e.type==='army-loss'||e.type==='garrison-loss')&&e.reason==='barrage'&&(e.amount??0)>0){
-        this.burst(p.x,p.y-7,e.atMs+BARRAGE_FLIGHT_MS,5,e.id,'#FFCD58','spark');
-      }else if(e.type==='capture')this.burst(p.x,p.y,e.atMs,12,e.id,factionColor(e.faction??null));
+        this.burst(p.x,e.type==='army-loss'?p.y:p.y-8,e.atMs+BARRAGE_FLIGHT_MS,5,e.id,'#FFCD58','spark');
+      }else if(e.type==='army-loss'&&e.reason==='ambush'&&e.position&&(e.amount??0)>0){
+        this.burst(p.x,p.y,e.atMs,8,e.id,'#E8CF9F','dust');
+      }else if(e.type==='capture'&&camp&&e.faction){
+        const color=factionColor(e.faction);
+        for(const slot of this.pool)if(slot.kind==='dust'&&slot.x===camp.x&&slot.y===camp.y&&slot.color!==color)slot.life=0;
+        if(camp.owner===e.faction)this.burst(camp.x,camp.y,e.atMs,12,e.id,color,'dust');
+      }
       else if(e.type==='volley'||e.type==='tower-shot'){
         if(e.splash)continue;
         if(e.ability==='fire'){
@@ -57,6 +67,11 @@ export class BattleParticles {
       if(!p.life)continue;const age=b.gameMs-p.start;if(age<0)continue;if(age>=p.life){p.life=0;continue;}
       const t=age/1000,fade=1-age/p.life,origin=project?.(p.x,p.y);
       const px=origin?.x??ox+p.x*k,py=origin?.y??oy+p.y*k;
+      if(p.kind==='dust'){
+        const u=1-fade,r=1+u*2;
+        c.globalAlpha=opacity*fade*.64;c.fillStyle='#E8CF9F';c.beginPath();
+        c.ellipse(px+p.vx*(.48+t)*k,py+(8+p.vy*(.48+t)-u*10)*k,p.radius*r*k,p.radius*r*k*.6,0,0,Math.PI*2);c.fill();continue;
+      }
       if(p.kind==='spark'){
         const u=age/p.life,x=px+p.vx*t*1.6*k,y=py+(p.vy*t*1.8+29*t*t)*k;
         c.globalAlpha=opacity*fade*fade;c.strokeStyle=p.color;c.lineWidth=2.6-u*1.5;c.lineCap='round';
@@ -78,6 +93,7 @@ export class BattleParticles {
   }
 }
 
+const BANNER={y:88,height:31},COMPACT_BANNER={y:82,height:18};
 /** Crossing detector is view-local; entering an already decisive save never replays the ceremony. */
 export class DecisiveAtmosphere {
   private previous:number|null=null;private entered:number|null=null;
@@ -88,12 +104,17 @@ export class DecisiveAtmosphere {
     this.previous=b.gameMs;
   }
   bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<2200?clock-this.entered:null;}
-  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean):void{
+  statusTop(clock:number,compact:boolean):number{
+    const box=compact?COMPACT_BANNER:BANNER;
+    return this.bannerAge(clock)===null?COMPACT_BANNER.y:box.y+box.height+1;
+  }
+  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean,compact=false):void{
     if(!isDecisive(b))return;
     const age=this.bannerAge(b.gameMs);if(age===null)return;
-    const fade=reduced?1:Math.min(1,(2200-age)/350),y=top+88-(reduced?0:6*(1-Math.min(1,age/220)));
-    c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,31);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,30);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} · 新出征移速×${DECISIVE_SPEED}`,w/2,y+15.5);c.restore();
+    const fade=reduced?1:Math.min(1,(2200-age)/350),{y:offset,height}=compact?COMPACT_BANNER:BANNER;
+    const y=top+offset-(compact||reduced?0:6*(1-Math.min(1,age/220)));
+    c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,height);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,height-1);
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} · 新出征移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
   }
 }
 

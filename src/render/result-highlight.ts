@@ -1,5 +1,5 @@
 import type {BattleResult} from '../core/types.ts';
-import {HIGHLIGHTS,type BattleHighlight} from '../core/battle-review.ts';
+import {HIGHLIGHTS,highlightTags,type BattleHighlight,type BattleReview} from '../core/battle-review.ts';
 import {drawWarmCard} from './warm-card.ts';
 import {displayFont} from './typography.ts';
 import {factionColor} from './faction-palette.ts';
@@ -16,6 +16,24 @@ export function resultHighlight(r:BattleResult,h?:BattleHighlight):VictoryHighli
     h.id==='ironWall'?`守城累计抵挡 ${h.blocked} 点伤害`:
     h.id==='sweep'?`仅用 ${Math.floor(r.atMs/1000)} 秒全歼对手`:undefined;
   return {title:HIGHLIGHTS[h.id],detail,own,rival};
+}
+export function reportSummary(r:BattleResult,glory:VictoryHighlight|null,review?:BattleReview){
+  const own=r.stats.find(st=>st.faction==='P')!;
+  if(r.independentWinner==='P'){
+    const highlight=glory??highlightTags(r,review)[0]!;
+    const next=r.stats.find(st=>st.rank===2);
+    if(!glory&&r.reason==='deadline'&&next&&own.camps>next.camps){
+      return {title:highlight.title,detail:`比第二名多占 ${own.camps-next.camps} 城`};
+    }
+    return highlight;
+  }
+  const feat=glory?[glory.title,glory.detail].filter(Boolean).join(' · '):null;
+  if(!own.camps)return {title:'最后一城失守',detail:feat??'在途部队已撤离'};
+  if(r.playerRank===1)return {title:'城数与总兵力相同',detail:feat??'并列第一，不计独胜'};
+  const leader=r.stats.find(st=>st.rank===1);
+  if(!leader)return highlightTags(r,review)[0]!;
+  const title=leader.camps>own.camps?`比第一名少 ${leader.camps-own.camps} 城`:`城数相同，少 ${leader.troops-own.troops} 兵`;
+  return {title,detail:feat??`第一名占 ${leader.camps} 城，余 ${leader.troops} 兵`};
 }
 export function highlightProgress(elapsed:number,reduced:boolean):number{return reduced?1:1-Math.pow(1-Math.max(0,Math.min(1,elapsed/900)),3);}
 /** Two paired bars use the same scale per metric; exact numbers stay visible throughout. */

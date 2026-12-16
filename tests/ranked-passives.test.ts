@@ -58,6 +58,7 @@ test('capture refunds use the equipped order to break ties, skip ready cards and
     assert.equal(combatCaption(capture,b,[capture]),owner?'破城 · 4 张最多减 6.5 秒':'破城 · 4 张最多减 5 秒');
     const fx=new StrategyFeedback(),d=canvasRecorder();
     fx.observe(b);fx.consume(b,capture,true);fx.draw(d.ctx,b,8,100,1,390,730,true,100);
+    p.orders!.equipped.forEach((id,i)=>fx.drawSlot(d.ctx,id,b.gameMs,8+i*62,730,62,54,true));
     assert.deepEqual(d.texts.filter(item=>item.text.endsWith('s')).map(item=>item.text).sort(),['-2s','-5s','-5s',owner?'-6.5s':'-5s']);
     assert.equal(d.depth(),0);
     assert.equal(rewardCapture(b,p,true),4000);assert.equal(rewardCapture(b,p,true),0);

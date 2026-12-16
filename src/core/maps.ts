@@ -1,8 +1,9 @@
-import { generateTopology } from './topology.ts';
+import {CHIBI} from './chibi.ts';
+import { generateTopology, GUANDU, HULAO } from './topology.ts';
 import type { Battle, CampSeed, CampType, FactionId, MapDefinition, MapId, Tier } from './types.ts';
 
 type NodeRow = [string, number, number, FactionId | null, CampType, Tier, number];
-const roadRows: Record<MapId, readonly (readonly [string,string])[]> = {
+const roadRows: Record<Exclude<MapId,'A04'|'A05'|'A06'>, readonly (readonly [string,string])[]> = {
   L01: [['P1','N1'],['N1','E1']],
   L02: [['P1','N1'],['N1','E1'],['E1','N2'],['N2','P1'],['N1','N3'],['N3','N2']],
   L03: [['P1','P2'],['P2','N2'],['N2','E1'],['E1','E2'],['E2','N1'],['N1','P1'],['N1','N3'],['N3','N2']],
@@ -11,7 +12,7 @@ const roadRows: Record<MapId, readonly (readonly [string,string])[]> = {
   A02: [['P1','N2'],['N2','E1'],['E1','N4'],['N4','E3'],['E3','N1'],['N1','E2'],['E2','N3'],['N3','P1'],['N5','N1'],['N5','N2'],['N5','N3'],['N5','N4']],
   A03: [['P1','N4'],['N4','E1'],['E1','N3'],['N3','E3'],['E3','N1'],['N1','E2'],['E2','N2'],['N2','P1'],['N5','N1'],['N5','N2'],['N5','N3'],['N5','N4']],
 };
-function map(id: MapId, name: string, description: string, rows: NodeRow[], timing = [3000, 1500, 12, 2]): MapDefinition {
+function map(id: keyof typeof roadRows, name: string, description: string, rows: NodeRow[], timing = [3000, 1500, 12, 2]): MapDefinition {
   return { id, name, description, tutorial: id.startsWith('L'), aiFirstAt: timing[0]!, aiInterval: timing[1]!, aiMinimum: timing[2]!, aiMargin: timing[3]!,
     roads: roadRows[id].map(([a,z])=>[`${id}-${a}`,`${id}-${z}`] as const),
     camps: rows.map(([suffix, x, y, owner, type, tier, garrison]): CampSeed => ({ id: `${id}-${suffix}`, x, y, owner, type, tier, garrison })) };
@@ -27,6 +28,9 @@ const a01Cos = Math.cos(Math.PI / 20) * (1 - Number.EPSILON);
 const a01Sin = Math.sin(Math.PI / 20) * (1 - Number.EPSILON);
 
 export const MAPS: Record<MapId, MapDefinition> = {
+  A04: generateTopology(GUANDU),
+  A05: generateTopology(CHIBI),
+  A06: generateTopology(HULAO),
   L01: map('L01', '第一次夺城', '拖动派出一半兵，抢下营地，守住自己的城。', [
     ['P1',180,430,'P','barracks',1,24], ['N1',110,285,null,'barracks',1,6], ['E1',225,110,'E','barracks',1,8],
   ], [8000,2500,16,4]),

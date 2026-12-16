@@ -9,8 +9,8 @@ import {makeWeeklyHonors} from '../src/core/weekly-honors.ts';
 import {ART_SOURCES,drawArt,loadArt,type ArtImage} from '../src/render/assets.ts';
 
 const NOW=Date.parse('2026-09-19T12:00:00+08:00');
-const SIZES=[[280,508],[320,568],[375,812],[430,932]] as const;
-const ENTRIES=['settings','primary','home-prepare','home-atlas','library','mansion','home-daily'] as const;
+const SIZES=[[280,508],[320,568],[375,812],[390,844],[430,932]] as const;
+const ENTRIES=['settings','primary','home-prepare','home-atlas','mansion','home-daily'] as const;
 type Rect={x:number;y:number;w:number;h:number};
 type Mark={text:string;visible:boolean};
 
@@ -47,22 +47,23 @@ async function harness(width=375,height=812,top=16,random=()=>.3){
 }
 async function idle(s:GameSession){for(let i=0;i<50&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
 function ready(s:GameSession){s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];}
+function invitation(s:GameSession){return encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:998},durationMs:240000,difficulty:'normal',aiVersion:2,passives:s.profile!.passiveLevels});}
 function overlap(a:Rect,b:Rect){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
 test('home follows preparation settings without rolling a random map or changing the saved profile',async()=>{
   let rolls=0;
   const h=await harness(390,844,93,()=>{rolls++;return .3;}),s=h.session;
   const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
-  assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+  assert.ok(visible('8 策 · 6 兵法'));assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   s.profile!.tutorialFirstWins=['L01'];h.draw();
-  assert.ok(visible('主线 1/3'));assert.ok(visible('战前布阵 · 逐鹿中原'));
-  assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(visible('调整 ›'));
+  assert.ok(visible('主线 1/6'));assert.ok(visible('主线战役 · 逐鹿中原'));
+  assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(!h.view.regions.some(r=>r.id==='library'));
   ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
   const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
   assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
-  for(const text of ['战前布阵 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','征战舆图','兵法图鉴','8 策 · 6 兵法','每日一图'])assert.ok(visible(text),text);
+  for(const text of ['随机生成 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','战役','布阵','挑战','每日首胜 +20 军功'])assert.ok(visible(text),text);
   const card=h.find('home-prepare'),button=h.find('primary');
-  assert.equal(card.w,button.w);assert.equal(card.x,button.x);assert.match(card.label,/群雄连营.*普通电脑.*调整/);
+  assert.equal(card.x+card.w/2,button.x+button.w/2);assert.match(card.label,/布阵.*群雄连营.*普通电脑/);
   const x=card.x+card.w-18,y=card.y+card.h/2;
   h.view.down(1,x,y);h.view.up(1,x,y);h.draw();
   assert.equal(s.page,'prepare');assert.equal(s.formalMap.name,'群雄连营');assert.deepEqual(before,h.snapshot());
@@ -70,10 +71,10 @@ test('home follows preparation settings without rolling a random map or changing
 
 test('returning home from an imported campaign keeps the challenge until the conditions change',async()=>{
   const h=await harness(280,508,60),s=h.session;ready(s);
-  const code=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:3,template:'pass',seed:998},durationMs:240000,difficulty:'normal',aiVersion:2,passives:s.profile!.passiveLevels});
+  const code=invitation(s);
   assert.ok(s.importCampaign(code));h.draw();h.tap('back');h.draw();
-  assert.match(h.find('home-prepare').label,/渡江争锋.*4 分钟.*普通电脑.*好友同图挑战/);
-  assert.ok(h.d.marks.some(m=>m.visible&&m.text==='同图挑战'));
+  assert.match(h.find('home-prepare').label,/同图挑战.*渡江争锋.*4 分钟.*普通电脑/);
+  assert.ok(h.d.marks.some(m=>m.visible&&m.text==='同图挑战 · 渡江争锋'));
   h.tap('home-prepare');h.draw();assert.equal(s.page,'prepare');assert.equal(s.challenge?.topology.seed,998);
   s.selectDuration(180000);h.tap('back');h.draw();
   assert.doesNotMatch(h.find('home-prepare').label,/挑战/);assert.match(h.find('home-prepare').label,/3 分钟/);
@@ -83,7 +84,7 @@ test('returning home from an imported campaign keeps the challenge until the con
   assert.equal(h.find('primary').label,'继续对战');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
 });
 
-for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: seven usable entries never overlap and the three lower entries share a row`,async()=>{
+for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout ${width}, safe top ${top}: six usable entries never overlap and the three lower entries share a row`,async()=>{
   const h=await harness(width,height,top);ready(h.session);h.draw();const before=h.snapshot(),regions=ENTRIES.map(h.find);
   assert.ok(h.d.marks.some(mark=>mark.text===GAME_TITLE&&mark.visible));
   assert.ok(!h.d.marks.some(mark=>mark.text==='四方夺城'));
@@ -92,10 +93,10 @@ for(const [width,height]of SIZES)for(const top of [16,60])test(`courtyard layout
     assert.ok(r.x>=0&&r.x+r.w<=width&&r.y>=top&&r.y+r.h<=height-28,`${r.id} safe bounds`);
     for(const other of regions.slice(i+1))assert.ok(!overlap(r,other),`${r.id} overlaps ${other.id}`);
   }
-  const lessons=h.find('home-atlas'),library=h.find('library'),board=h.find('home-daily');
-  assert.equal(lessons.y,library.y);assert.equal(library.y,board.y);assert.ok(lessons.x<library.x&&library.x<board.x);
+  const lessons=h.find('home-atlas'),prepare=h.find('home-prepare'),board=h.find('home-daily');
+  assert.equal(lessons.y,prepare.y);assert.equal(prepare.y,board.y);assert.ok(lessons.x<prepare.x&&prepare.x<board.x);
   assert.ok(h.find('primary').y+h.find('primary').h<lessons.y,'the main action is above the bottom entries');
-  assert.ok(h.find('home-prepare').y+h.find('home-prepare').h<h.find('primary').y,'optional map entry has its own row above departure');
+  assert.ok(!h.view.regions.some(r=>r.id==='library'),'ready players use the preparation library');
   h.view.wheel(10000);h.draw();assert.deepEqual(h.snapshot(),before);
   for(const r of regions){const now=h.find(r.id);assert.deepEqual([now.x,now.y,now.w,now.h],[r.x,r.y,r.w,r.h],'ordinary scrolling does not move fixed entries');}
 });
@@ -120,7 +121,7 @@ for(const [width,height]of SIZES)for(const maximum of [false,true])test(`courtya
 
 for(const [width,height]of SIZES)test(`courtyard routing ${width}: each secondary entry returns home without saving, and old departure callbacks expire`,async()=>{
   const h=await harness(width,height,60);ready(h.session);h.draw();
-  for(const [id,page]of [['settings','settings'],['home-prepare','prepare'],['home-atlas','atlas'],['library','library'],['mansion','ranks']] as const){
+  for(const [id,page]of [['settings','settings'],['home-prepare','prepare'],['home-atlas','atlas'],['mansion','ranks']] as const){
     const before=h.snapshot(),oldPrimary=h.find('primary');
     h.tap(id);h.draw();assert.equal(h.session.page,page);assert.equal(h.session.returnPage,'home');
     oldPrimary.run();await idle(h.session);h.draw();assert.equal(h.session.page,page);assert.deepEqual(h.snapshot(),before);
@@ -156,6 +157,49 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   h.tap('primary');h.draw();assert.equal(h.session.page,'recovery');assert.deepEqual(h.snapshot(),failureState);
 });
 
+test('an unread report still opens before an expired match, even with a saved invitation',async()=>{
+  const h=await harness(),s=h.session;ready(s);
+  await s.startFormal();await s.pause();await s.forfeit();
+  await s.startFormal();await s.pause('home');
+  const code=invitation(s);
+  assert.ok(s.receiveChallenge(code));h.draw();h.tap('modal-confirm');
+  s.match!.realStartedAt=NOW-86400000;h.draw();
+  const resume=h.find('primary');assert.equal(resume.label,'继续对战');
+  s.match!.realStartedAt--;resume.run();assert.equal(s.page,'home');assert.equal(h.view.modal,null);
+  h.draw();assert.equal(h.find('primary').label,'结束超时对局');
+  const stale=h.find('primary');s.profile!.latestResult!.resultAcknowledged=false;
+  stale.run();assert.equal(h.view.modal,null);h.draw();
+  const before=h.snapshot();assert.equal(h.find('primary').label,'查看战报');
+  h.tap('primary');h.draw();assert.equal(s.page,'result');assert.equal(h.view.modal,null);
+  assert.equal(s.deferredChallenge,code);assert.deepEqual(h.snapshot(),before);
+});
+
+test('a deferred invite previews its own match, then starts that exact campaign from home',async()=>{
+  const h=await harness(280,508,60),s=h.session;ready(s);h.draw();
+  const code=invitation(s);
+  const before=h.snapshot(),old=h.find('primary');
+  assert.ok(s.receiveChallenge(code));old.run();await idle(s);assert.equal(s.match,null);
+  h.draw();h.tap('modal-later');h.draw();
+  assert.equal(s.receiveChallenge('bad code'),false);assert.equal(s.deferredChallenge,code);
+  assert.equal(h.find('primary').label,'继续好友挑战');
+  for(const t of ['好友邀战 · 渡江争锋','4 分钟 · 普通电脑 · 先布阵'])assert.ok(h.d.marks.some(m=>m.visible&&m.text===t));
+  assert.ok(!h.view.regions.some(r=>r.id==='home-daily'));
+  h.tap('primary');h.draw();assert.equal(s.page,'prepare');assert.equal(s.challenge?.topology.seed,998);
+  h.tap('back');h.draw();assert.equal(h.find('primary').label,'迎战好友');assert.deepEqual(h.snapshot(),before);
+  h.tap('primary');h.tap('primary');await idle(s);assert.equal(s.page,'battle');
+  assert.equal(s.match!.challengeCode,code);assert.equal(s.profile!.nextMatchSequence,2);
+});
+
+test('challenge goes straight to daily preparation and the home action starts the selected daily map',async()=>{
+  const h=await harness(390,844,47),s=h.session;ready(s);h.draw();
+  const before=h.snapshot();assert.match(h.find('home-daily').label,/挑战，每日一图，每日首胜/);
+  h.tap('home-daily');h.draw();assert.equal(s.page,'prepare');assert.equal(s.mapMode,'daily');
+  const expected=s.nextTopology;h.tap('back');h.draw();assert.deepEqual(h.snapshot(),before);
+  assert.equal(h.find('primary').label,'挑战每日一图');assert.ok(!h.view.regions.some(r=>r.id==='home-daily'));
+  h.tap('primary');await idle(s);assert.equal(s.page,'battle');assert.ok(s.match!.battle.dailyAffix);
+  assert.deepEqual(s.match!.battle.topology,expected);
+});
+
 test('weekly honors and a report share a fixed row with separate full-size tap targets',async()=>{
   const h=await harness(),s=h.session;ready(s);
   await s.startFormal();await s.pause();await s.forfeit();
@@ -180,9 +224,22 @@ test('courtyard home remains operable after the background fails, and image reco
   for(const id of Object.keys(ART_SOURCES))drawArt(broken,id as keyof typeof ART_SOURCES,0,0,10,10);
   await loadArt(()=>{throw new Error('memory-only unavailable image');});
   const h=await harness(320,568,60);ready(h.session);h.draw();const before=h.snapshot();for(const id of ENTRIES)h.find(id);
-  h.tap('library');h.draw();assert.equal(h.session.page,'library');h.tap('back');h.draw();assert.equal(h.session.page,'home');assert.deepEqual(h.snapshot(),before);
+  h.tap('home-prepare');h.draw();h.tap('prepare-library');h.draw();h.find('library-mobilize');
+  h.tap('back');h.draw();assert.equal(h.session.page,'prepare');h.tap('back');h.draw();assert.equal(h.session.page,'home');assert.deepEqual(h.snapshot(),before);
   const old=h.find('primary');h.view.down(4,old.x+old.w/2,old.y+old.h/2);
   await loadArt(()=>{let src='';const image:ArtImage={width:1024,height:1792,onload:null,onerror:null,get src(){return src;},set src(value){src=value;queueMicrotask(()=>image.onload?.(new Event('load')));}};return image;});
   h.view.up(4,old.x+old.w/2,old.y+old.h/2);old.run();await idle(h.session);h.draw();
   assert.equal(h.session.page,'home');assert.deepEqual(h.snapshot(),before);assert.equal(h.session.match,null);
+});
+
+test('read-only library stays available before the first lesson and with a saved game',async()=>{
+  const h=await harness(280,508,60),s=h.session;
+  for(const saved of [false,true]){
+    if(saved){ready(s);await s.startFormal();await s.pause('home');h.draw();}
+    const before=h.snapshot();
+    assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+    h.tap('library');h.draw();assert.equal(s.page,'library');h.tap('library-mobilize');h.draw();
+    h.view.escape();h.draw();h.tap('back');h.draw();
+    assert.equal(s.page,'home');assert.deepEqual(h.snapshot(),before);
+  }
 });

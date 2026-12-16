@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>三局远征 · {{GAME_TITLE}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;background:#130e0b;color:#fff1cf;font:15px/1.5 system-ui;text-align:center}
+main{position:relative;width:min(100%,480px);height:min(100dvh,1000px);--top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px)}
+#game{outline:none;display:block;width:100%;height:100%;touch-action:none;user-select:none}
+#camp,#small{position:absolute;inset:0;overflow:auto;background:#21150f url('/assets/art/field-tent.jpg') center/cover;box-shadow:inset 0 0 0 1000px #160b058c}
+section{min-height:100%;padding:max(16px,var(--top)) 5% max(12px,var(--bottom));display:flex;flex-direction:column;justify-content:center;gap:16px}
+header{margin:auto 0;text-shadow:0 2px 4px #100805}
+h1,h2,strong{font-family:"Shanhe WenKai","Songti SC",serif}
+h1{font-size:38px;margin:4px 0;letter-spacing:.08em}
+h2{outline:none;font-size:22px;margin:0 0 6px;color:#ffdc92}
+#banner{letter-spacing:.16em;color:#f4ce8c}
+article{margin-bottom:auto;padding:18px 14px;border:1px solid #b28856;background:#1c110bea;box-shadow:0 4px 20px #100804a0}
+p{margin:4px 0;white-space:pre-line;color:#efdabc}
+#choices{display:grid;gap:8px}
+button{min-height:46px;font:inherit;color:inherit;background:#3b271a;border:1px solid #96724a;border-radius:4px;cursor:pointer;touch-action:manipulation;padding:6px 10px}
+#choices button{display:flex;text-align:left;align-items:center;gap:10px;background:#372318}
+#choices canvas{width:54px;height:54px}
+strong{font-size:19px;display:block}
+small{display:block;color:#ecd2a8;font-size:14px}
+button[aria-pressed=true]{border-color:#ffd383!important;background:#693422!important;box-shadow:inset 0 0 0 1px #ffd383}
+button:focus-visible,input:focus-visible{outline:3px solid #ffdb89;outline-offset:1px}
+#actions{display:flex;gap:8px;margin-top:14px}
+#actions button{flex:1}
+#actions button:last-child{background:#8b321e;border-color:#efae62;font-weight:600}
+#actions button:disabled{background:#37251c;color:#bca588;border-color:#674d39}
+footer{font-size:13px;color:#f8ddae;text-shadow:0 1px 3px black}
+label{display:inline-flex;align-items:center;min-height:44px}
+#controls{position:absolute;left:0;top:var(--top);width:1px;height:1px;overflow:hidden}
+#controls:focus-within{width:100%;height:auto;max-height:45%;overflow:auto;background:#21150f;padding:8px;display:flex;gap:6px;flex-wrap:wrap}
+#small{display:grid;place-items:center}
+[hidden]{display:none!important}
+@media(max-height:670px),(max-width:340px){
+body{font-size:13px}section{gap:6px;padding: max(6px,var(--top)) 3% max(4px,var(--bottom))}
+h1{font-size:25px;margin:0}h2{font-size:18px;margin:0}
+article{padding:8px}#choices{gap:5px}#choices button{padding:3px 6px;gap:6px}
+strong{font-size:16px}small,footer{font-size:12px}
+#choices canvas{width:38px;height:38px}#actions{margin-top:8px}
+}
+</style>
+<main>
+<canvas id="game" tabindex="-1" aria-label="远征战场，拖动己城向相邻城派兵"></canvas>
+<nav id="controls" aria-label="战场操作"></nav>
+<div id="camp"><section>
+<header><div id="banner"></div><h1>三局远征</h1><div id="route"></div></header>
+<article>
+<h2 tabindex="-1"></h2>
+<p id="detail"></p>
+<div id="choices"></div>
+<div id="actions"></div>
+</article>
+<footer>本机独立保存 · 不带入周兵法，不发周赏<br><label><input type="checkbox">减少动态</label></footer>
+</section></div>
+<div id="small" hidden>请竖屏使用或调大窗口</div>
+</main>
+<script type="module" src="/expedition.js"></script>
+</html>

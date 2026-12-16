@@ -89,7 +89,7 @@ test('formations keep the true head, grow within the travelled road and stay bou
 test('incoming warnings and capture glows respect expiry, quiet mode and Canvas state',()=>{
   for(const eta of [-1,0,2500,2501,NaN]){const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},eta,100,false);d.balanced();assert.equal(d.calls.length>0,eta>=0&&eta<=2500);}
   const traces=[0,500].map(clock=>{const d=canvas();drawIncomingFront(d.ctx,{x:50,y:60},{x:10,y:10},1000,clock,true);d.balanced();return d.calls;});assert.deepEqual(traces[0],traces[1]);
-  for(const age of [-1,0,1000,1599,1600,NaN]){const d=canvas();drawCaptureGlow(d.ctx,{x:50,y:60},'P',age,false);d.balanced();assert.equal(d.calls.length>0,age>=0&&age<1600);}
+  for(const age of [-1,0,449,450,599,600,1000,1599,1600,NaN]){const d=canvas();drawCaptureGlow(d.ctx,{x:50,y:60},'P',age,false);d.balanced();assert.equal(d.calls.length>0,age>=0&&age<600);}
 });
 test('a bridge narrows only the decorative ranks while keeping the actual head and source bounds',()=>{
   const from={x:0,y:0},head={x:80,y:0},corridors=[{x:50,y:0,radius:25}];

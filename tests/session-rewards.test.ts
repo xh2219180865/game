@@ -213,7 +213,12 @@ test('W09: a Sunday match ending Monday records that week once and Tuesday claim
 for(const next of ['again','atlas'] as const)test(`claim and go to ${next}: save failure, reload and retry award the passive exactly once`,async()=>{
   const data=new Map<string,string>(),s=await ready([],data);
   s.profile!.conquest!.inherited=3;
+  s.profile!.conquest!.best.poisson={rank:1,won:true,camps:6,troops:160,atMs:180000};
+  s.profile!.conquest!.best.guandu={...s.profile!.conquest!.best.poisson};
+  s.profile!.conquest!.best.chibi={...s.profile!.conquest!.best.poisson};
   await finish(s,true);
+  assert.equal(s.profile!.latestResult!.mapId,'A06');
+  assert.equal(s.profile!.latestResult!.openedStage,undefined);
   const sequence=s.profile!.nextMatchSequence,bytes=[...data],set=data.set.bind(data);
   data.set=()=>{throw Error('cannot save claim');};
   await s.claim('farming',next);data.set=set;

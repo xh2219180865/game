@@ -8,6 +8,7 @@ import { advanceBattle, applyBattleAction, createBattle, factionOf } from '../sr
 import { validateBattle } from '../src/app/validation.ts';
 import { CARD_IDS, claimChoice, freshProfile, settleMatch } from '../src/core/progress.ts';
 import { createStatePressure } from './pressure-fixture.ts';
+import { fxSnapshot, prepareFxOverlap } from './fx-pressure-fixture.ts';
 import { createMixedPressure } from './mixed-pressure-fixture.ts';
 import { runBrowserAudioAudit } from './browser-audio.ts';
 import { loadArt } from '../src/render/assets.ts';
@@ -17,7 +18,8 @@ await loadBrowserFont();
 
 const canvas=document.querySelector<HTMLCanvasElement>('canvas')!,ctx=canvas.getContext('2d')!;
 const testWidth=Number(new URLSearchParams(location.search).get('width'));
-if([320,375,430].includes(testWidth)){canvas.style.width=`${testWidth}px`;canvas.style.height=`${testWidth===320?568:testWidth===375?812:932}px`;}
+const heights:Record<number,number>={280:508,320:568,375:812,390:844,430:932};
+if(heights[testWidth]){canvas.style.width=`${testWidth}px`;canvas.style.height=`${heights[testWidth]}px`;}
 const status=document.querySelector<HTMLElement>('#status')!,report=document.querySelector<HTMLElement>('#report')!,button=document.querySelector<HTMLButtonElement>('button')!;
 if(new URLSearchParams(location.search).get('grayscale')==='true')canvas.style.filter='grayscale(1)';
 const session=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:Date.now,random:()=>.3,notify:()=>{},events:()=>{}});
@@ -62,6 +64,55 @@ mixedButton.addEventListener('click',()=>{
   report.textContent=JSON.stringify({phase:'initial',canvas:view.viewport,reducedMotion:profile.settings.reducedMotion,battle,setupEvents:events},null,2);
 });
 mixedRun.addEventListener('click',()=>void mixed());
+const fxButton=document.createElement('button');fxButton.textContent='检查决战动效与反复重开';button.after(fxButton);
+fxButton.addEventListener('click',()=>void runFx());
+async function runFx(){
+  const unlock=lockControls(),runs=[];
+  const trial=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
+  const player=freshProfile(0,'fx');trial.profile=player;
+  const renderer=new GameView(ctx,trial);renderer.viewport=view.viewport;
+  const draw=()=>renderer.draw(performance.now());
+  status.textContent='正在检查两种动态设置下的粒子峰值、暂停和重开…';report.textContent='';
+  try{
+    for(const reduced of [false,true]){
+      player.settings.reducedMotion=reduced;
+      const draws:number[]=[],gaps:number[]=[];
+      let peak=fxSnapshot(renderer,0);
+      for(let i=0;i<10;i++){
+        const battle=createBattle('A01',{id:`fx-${reduced}-${i}`,pace:{version:1,durationMs:180000}});
+        trial.temporary={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:false,realStartedAt:0,startWeekId:player.weekId};
+        trial.page='battle';
+        const {start,events}=prepareFxOverlap(battle,draw);
+        renderer.events(events);
+        let previous=await frame();
+        for(let age=0;age<600;age+=20){
+          const tick=await frame();gaps.push(tick-previous);previous=tick;
+          battle.gameMs=start+age;
+          const before=performance.now();draw();draws.push(performance.now()-before);
+          const sample=fxSnapshot(renderer,battle.gameMs);
+          if(sample.upperBound>100)throw new Error('粒子超出预算');
+          if(sample.fixed>peak.fixed)peak=sample;
+          if(age===120&&sample.fixed!==(reduced?16:68))throw new Error('并发样本未达到预期占用');
+          if(age===300){
+            await trial.suspend();trial.tick(250);draw();
+            if(battle.status!=='paused'||battle.gameMs!==start+age)throw new Error('暂停期间时钟变化');
+            await trial.resume();draw();
+            if(JSON.stringify(fxSnapshot(renderer,battle.gameMs))!==JSON.stringify(sample))throw new Error('恢复后效果计数变化');
+            previous=await frame();
+          }
+        }
+        await trial.pause('home');draw();
+        const exit=fxSnapshot(renderer,battle.gameMs);
+        if(exit.occupied||exit.effects||exit.seen)throw new Error('退出后仍有动效残留');
+      }
+      runs.push({reduced,restarts:10,frames:draws.length,peak,frameP95Ms:quantile(gaps,.95),frameMaxMs:Math.max(...gaps),
+        drawP95Ms:quantile(draws,.95),drawMaxMs:Math.max(...draws)});
+    }
+    report.textContent=JSON.stringify({scope:'A01 合成决战，固定池实测，场地按全额预留。每帧推进 20 游戏毫秒，暂停与重开不计时。',canvas:renderer.viewport,dpr:canvas.width/renderer.viewport.width,runs},null,2);
+    status.textContent='决战动效检查完成，20 次退出均无残留。';
+  }catch(error){status.textContent=`动效检查失败：${String(error)}`;}
+  finally{unlock();}
+}
 async function run(){
   const unlock=lockControls(),runs:Run[]=[];let context:AudioContext|null=null,audio:GameAudio|null=null;
   try{

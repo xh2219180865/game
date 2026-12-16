@@ -175,3 +175,33 @@ test('capture entrance never depicts more surviving figures than the actual new 
     assert.equal(d.calls.filter(c=>c.op==='scale'&&c.args[0]===1.25*.72).length,Math.min(3,survivors));
   }
 });
+
+test('forced dust follows displacement and never draws a detached trail for invalid motion',()=>{
+  const trail=(walked:number,rear=0)=>{
+    const d=drawing();marchTrail(d.ctx,{x:60,y:110},-.6,'P',walked,false,false,true,false,rear);
+    d.balanced();return d.calls;
+  };
+  for(const invalid of [-1,NaN,Infinity])assert.deepEqual(trail(invalid),[]);
+  assert.deepEqual(trail(24,NaN),[]);
+  const dust=trail(24).filter(c=>c.op==='ellipse');
+  assert.equal(dust.length,3);
+  assert.ok(dust.every(c=>Number(c.args[0])<0));
+  const rear=trail(24,22).filter(c=>c.op==='ellipse');
+  assert.ok(rear.every((c,i)=>Number(c.args[0])===Number(dust[i]!.args[0])-22));
+  assert.notDeepEqual(dust,trail(26).filter(c=>c.op==='ellipse'));
+});
+
+test('a resolved charge starts at contact, stays within the arrival budget and is static when quiet',()=>{
+  const impact=(age:number,reduced=false,crowded=false)=>{
+    const d=drawing();
+    tacticalAccent(d.ctx,'arrival',{x:120,y:220},{x:20,y:220},'P',age,reduced,crowded,{count:12,troop:'infantry',charged:true});
+    d.balanced();return d.calls.filter(c=>c.op==='ellipse');
+  };
+  assert.equal(impact(-1).length,0);
+  assert.equal(impact(0).length,5);
+  assert.ok(Number(impact(100)[0]!.args[2])>Number(impact(0)[0]!.args[2]));
+  assert.equal(impact(550).length,0);
+  assert.equal(impact(0,true).length,1);
+  assert.deepEqual(impact(0,true),impact(500,true));
+  assert.deepEqual(impact(0,true),impact(0,false,true));
+});

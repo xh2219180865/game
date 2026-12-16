@@ -1,4 +1,5 @@
-import type { BattleEvent } from '../core/types.ts';
+import { decisiveStart } from '../core/pace.ts';
+import type { Battle, BattleEvent } from '../core/types.ts';
 
 interface AudioParamPort {setValueAtTime(value:number,time:number):unknown;exponentialRampToValueAtTime(value:number,time:number):unknown}
 interface AudioNodePort {connect(destination:AudioNodePort):unknown;disconnect():void}
@@ -9,26 +10,55 @@ export interface AudioContextPort {
   createOscillator():OscillatorPort;createGain():GainPort;
   resume():Promise<unknown>;suspend():Promise<unknown>;
 }
-interface Sound {key:string;frequency:number;end:number;duration:number;priority:number;wave:'sine'|'triangle'}
+interface Sound {key:string;frequency:number;end:number;duration:number;priority:number;wave:'sine'|'triangle';pulses?:number;volume?:number}
+function tone(key:string,priority:number,frequency:number,end:number,duration:number,wave:Sound['wave']='triangle'):Sound {
+  return {key,priority,frequency,end,duration,wave};
+}
 export function eventSound(event:BattleEvent):Sound|null {
-  const common={wave:'sine' as const,duration:.09,priority:2};
+  if((event.rampartBlocked??0)>0)return tone('impact',5,1470,840,.12);
   switch(event.type){
-    case 'result': return {...common,key:'result',frequency:event.faction==='P'?523:event.amount===1?330:220,end:event.faction==='P'?784:event.amount===1?330:165,duration:.32,priority:9};
-    case 'capture': return {...common,key:'capture',frequency:392,end:784,duration:.28,priority:8,wave:'triangle'};
-    case 'upgrade': return {...common,key:'upgrade',frequency:1120,end:1040,duration:.16,priority:6,wave:'triangle'};
-    case 'card': return {...common,key:'command',frequency:event.reason==='mobilize'?110:event.reason==='feint'?170:330,end:event.reason==='mobilize'?70:event.reason==='feint'?80:440,duration:.16,priority:6,wave:'triangle'};
-    case 'dispatch': return {...common,key:'dispatch',frequency:220,end:event.reason==='march'?440:290,priority:4};
-    case 'arrival': return {...common,key:'arrival',frequency:event.reason==='friendly'?330:180,end:event.reason==='friendly'?392:130,wave:'triangle'};
-    case 'tower-shot': return {...common,key:'arrow',frequency:650,end:180,duration:.07,wave:'triangle'};
-    case 'volley': return {...common,key:'arrow',frequency:830,end:240,duration:.1,wave:'triangle'};
+    case 'result':
+      return event.faction==='P'?tone('result',9,523,784,.32,'sine'):
+        event.amount===1?tone('result',9,330,330,.32,'sine'):tone('result',9,220,165,.32,'sine');
+    case 'capture': return tone('capture',8,392,784,.28);
+    case 'upgrade': return tone('upgrade',6,1120,1040,.16);
+    case 'card':
+      switch(event.reason){
+        case 'mobilize': return tone('command',6,110,70,.16);
+        case 'feint': return tone('command',6,170,80,.21);
+        case 'barrage': return {...tone('command',6,1260,135,.24),pulses:4};
+        case 'rampart': return tone('command',6,740,560,.15);
+        case 'recall': return tone('command',6,990,910,.28);
+        case 'ambush': return tone('command',6,205,95,.1);
+        default: return tone('command',6,330,440,.16);
+      }
+    case 'dispatch': return event.reason==='march'?{...tone('command',6,155,435,.2),pulses:2}:tone('dispatch',4,220,290,.09,'sine');
+    case 'arrival':
+      if((event.chargeBonus??0)>0)return tone('impact',5,250,65,.14);
+      return event.reason==='friendly'?tone('arrival',2,330,392,.09):tone('arrival',2,180,130,.09);
+    case 'army-loss': return event.reason==='ambush'&&(event.amount??0)>0?tone('impact',5,195,52,.15):null;
+    case 'garrison-loss': return event.reason==='feint'&&(event.amount??0)>0?{...tone('burn',1,120,75,.12),volume:.012}:null;
+    case 'tower-shot': return tone('arrow',2,650,180,.07);
+    case 'volley': return tone('arrow',2,830,240,.1);
     default:return null;
   }
+}
+
+// Observe crossings only. A restored clock, a repeated frame or a skipped second has no backlog.
+function drum(b:Readonly<Battle>,before:number):Sound|null {
+  if(b.status!=='running'||b.deadlineMs===null||b.gameMs<=before||b.gameMs>=b.deadlineMs)return null;
+  const start=decisiveStart(b);
+  if(start===null||b.gameMs<start)return null;
+  const left=Math.ceil((b.deadlineMs-b.gameMs)/1000);
+  if(left<=10&&b.deadlineMs-before>left*1000)return tone('drum',3,left<=3?190:145,60,.13,'sine');
+  return before<start?tone('drum',7,210,55,.32):null;
 }
 export class GameAudio {
   private context:AudioContextPort|null=null;
   private playedMatch='';
   private restorationVersion=0;
   private lastEvent=0;
+  private previous:number|undefined;
   private lastAt=new Map<string,number>();
   private voices:{osc:OscillatorPort;gain:GainPort;priority:number;end:number}[]=[];
   private createContext:()=>AudioContextPort;
@@ -51,16 +81,18 @@ export class GameAudio {
   }
   click(enabled:boolean):void {
     if(!enabled)return;
-    this.afterResume({key:'click',frequency:420,end:350,duration:.035,priority:1,wave:'sine'});
+    this.afterResume(tone('click',1,420,350,.035,'sine'));
   }
   preview():void {
+    // An earlier warning may have disappeared when the player opened settings.
+    this.failureReported=false;
     this.unlock();
-    this.afterResume({key:'preview',frequency:523,end:784,duration:.24,priority:1,wave:'triangle'});
+    this.afterResume(tone('preview',1,523,784,.24));
   }
   warning(enabled:boolean):void {
     if(!enabled)return;
     const match=this.playedMatch,version=this.restorationVersion;
-    this.afterResume({key:'warning',frequency:880,end:440,duration:.28,priority:10,wave:'triangle'},()=>this.playedMatch===match&&this.restorationVersion===version);
+    this.afterResume(tone('warning',10,880,440,.28),()=>this.playedMatch===match&&this.restorationVersion===version);
   }
   private afterResume(sound:Sound,stillCurrent:()=>boolean=()=>true):void {
     try{
@@ -68,17 +100,30 @@ export class GameAudio {
       else this.emit(sound);
     }catch{this.reportFailure();}
   }
-  play(events:BattleEvent[],enabled:boolean,matchId='',restorationVersion=0):void {
-    if(this.playedMatch!==matchId||this.restorationVersion!==restorationVersion){this.playedMatch=matchId;this.restorationVersion=restorationVersion;this.lastEvent=0;}
-    const fresh=events.filter(e=>e.id>this.lastEvent);this.lastEvent=Math.max(this.lastEvent,...events.map(e=>e.id));
-    if(!enabled){this.stop();return;}
-    const sounds=fresh.map(eventSound).filter((s):s is Sound=>s!==null).sort((a,z)=>z.priority-a.priority);
-    if(sounds[0]){
-      const sound=sounds[0],current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
-      this.afterResume(sound,current);
-      if(sound.key==='upgrade')this.afterResume({...sound,key:'upgrade-ring',frequency:2630,end:2500,duration:.10,wave:'sine'},current);
-      if(sound.key==='capture'&&fresh.some(e=>e.type==='capture'&&e.faction==='P'))this.afterResume({...sound,key:'capture-drum',frequency:140,end:55,duration:.18,wave:'sine'},current);
+  play(events:readonly BattleEvent[],enabled:boolean,matchId='',restorationVersion=0,battle?:Readonly<Battle>):void {
+    if(this.playedMatch!==matchId||this.restorationVersion!==restorationVersion){
+      if(this.playedMatch)this.stop();
+      this.playedMatch=matchId;this.restorationVersion=restorationVersion;this.lastEvent=0;
+      this.lastAt.clear();this.previous=undefined;
     }
+    let sound=battle&&enabled&&this.previous!==undefined?drum(battle,this.previous):null;
+    if(battle)this.previous=battle.gameMs;
+    const seen=this.lastEvent;
+    let playerCapture=false;
+    for(const event of events){
+      if(event.id<=seen)continue;
+      this.lastEvent=Math.max(this.lastEvent,event.id);
+      if(!enabled)continue;
+      const candidate=eventSound(event);
+      if(candidate&&(!sound||candidate.priority>sound.priority))sound=candidate;
+      if(event.type==='capture'&&event.faction==='P')playerCapture=true;
+    }
+    if(!enabled){this.stop();return;}
+    if(!sound)return;
+    const current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
+    this.afterResume(sound,current);
+    if(sound.key==='upgrade')this.afterResume(tone('upgrade-ring',6,2630,2500,.10,'sine'),current);
+    if(sound.key==='capture'&&playerCapture)this.afterResume(tone('capture-drum',8,140,55,.18,'sine'),current);
   }
   private emit(sound:Sound):void {
     let osc:OscillatorPort|undefined,gain:GainPort|undefined,voice:GameAudio['voices'][number]|undefined;
@@ -92,7 +137,13 @@ export class GameAudio {
       this.lastAt.set(sound.key,now);
       const start=ctx.currentTime;osc=ctx.createOscillator();gain=ctx.createGain();voice={osc,gain,priority:sound.priority,end:start+sound.duration+.01};
       osc.type=sound.wave;osc.frequency.setValueAtTime(sound.frequency,start);osc.frequency.exponentialRampToValueAtTime(sound.end,start+sound.duration);
-      gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.045,start+(sound.key.startsWith('upgrade')?.002:.01));gain.gain.exponentialRampToValueAtTime(.0001,start+sound.duration);
+      // Repeated attacks share a single voice and end with the same oscillator.
+      const pulses=sound.pulses??1,step=sound.duration/pulses;
+      gain.gain.setValueAtTime(.0001,start);
+      for(let i=0;i<pulses;i++){
+        gain.gain.exponentialRampToValueAtTime(sound.volume??.045,start+i*step+(sound.key.startsWith('upgrade')?.002:.01));
+        gain.gain.exponentialRampToValueAtTime(.0001,start+(i+1)*step);
+      }
       osc.connect(gain);gain.connect(ctx.destination);this.voices.push(voice);const active=voice;osc.onended=()=>this.remove(active,false);osc.start(start);osc.stop(voice.end);this.failureReported=false;
     }catch{
       if(voice)this.remove(voice,true);else{if(osc)this.releaseOscillator(osc,true);try{gain?.disconnect();}catch{/* Best-effort native cleanup. */}}

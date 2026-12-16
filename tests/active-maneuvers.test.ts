@@ -176,7 +176,7 @@ test('locked cards explain both routes without equipping, and the report precede
   const before=[...h.slots];
   for(const [width,height] of [[280,568],[390,844]] as const){
     v.viewport={width,height,top:width===390?47:16,bottom:width===390?34:12};
-    s.page='prepare';draw();v.wheel(9999);draw();
+    s.page='prepare';draw();find('prepare-deck').run();draw();v.wheel(9999);draw();
     assert.equal(d.texts.filter(t=>t.visible&&t.text==='锁').length,2);
     const r=find('reserve-recall'),condition=d.texts.find(t=>t.visible&&t.text.includes('120 军功'))!;
     assert.ok(condition.left>=r.x&&condition.right<=r.x+r.w);
@@ -199,7 +199,7 @@ test('locked cards explain both routes without equipping, and the report precede
   assert.ok(result.newCosmetics?.length);s.page='result';draw();
   assert.match(text(),/新策略解锁：伏兵截道 \/ 鸣金收兵/);
   assert.ok(find('result-rewards'));find('result-rewards').run();assert.equal(s.page,'result');
-  s.page='prepare';draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
+  s.page='prepare';draw();find('prepare-deck').run();draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
 });
 
 test('basic lessons reject forced marches and invalid use logs',()=>{

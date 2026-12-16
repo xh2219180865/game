@@ -6,6 +6,7 @@ import {CARD_IDS} from '../src/core/progress.ts';
 import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
+import {passiveRewardPreview} from '../src/render/strategy-pages.ts';
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
 async function harness(width:number,height:number){
   const data=new Map<string,string>(),d=canvasRecorder(),shares:{title:string;code?:string}[]=[],notices:string[]=[];
@@ -53,7 +54,20 @@ for(const reversal of [false,true])for(const reduced of [false,true])test(`390×
   assert.ok(!h.d.texts.some(t=>t.text.startsWith('总兵力')));
   assert.ok(!h.d.texts.some(t=>t.text.includes('排名规则')||t.text.includes('夺冠原因')));
   seek(h,'result-details').run();const text=scan(h);assert.match(text,/总兵力/);assert.match(text,/结算当周 \d+ 胜/);assert.match(text,/邀约：02:30/);
-  seek(h,'result-details').run();h.draw();assert.ok(h.d.texts.some(t=>t.text.startsWith('军功 +')&&t.visible));assert.equal(JSON.stringify(p),before);
+  seek(h,'result-rewards').run();h.draw();assert.ok(h.d.texts.some(t=>t.text.startsWith('军功 +')&&t.visible));assert.equal(JSON.stringify(p),before);
+});
+test('narrow review distinguishes returning to the report from going directly to unclaimed cards',async()=>{
+  const h=await harness(280,508),before=structuredClone(h.s.profile);
+  const cards=()=>h.v.regions.filter(r=>r.id.startsWith('choice-'));
+  assert.equal(cards().length,0);
+  seek(h,'result-details').run();h.draw();h.v.wheel(10000);h.draw();h.v.escape();h.draw();
+  assert.equal(cards().length,0);assert.ok(h.d.texts.some(t=>t.visible&&t.text.startsWith('军功 +')));
+  seek(h,'result-details').run();h.draw();h.v.wheel(10000);h.draw();
+  const stale=seek(h,'result-home');
+  seek(h,'result-rewards').run();h.draw();stale.run();
+  assert.equal(cards().length,h.s.profile!.choice!.candidateIds.length);
+  assert.ok(cards().every(r=>r.h===88));assert.equal(h.v.selectedChoice,null);
+  assert.equal(h.s.busy,0);assert.equal(h.s.page,'result');assert.deepEqual(h.s.profile,before);
 });
 test('narrow report can scroll every comparison, merit and standing above a fixed primary action',async()=>{
   const h=await harness(280,508),record=h.s.profile!.latestResult!,r=record.result!;h.s.profile!.settings.reducedMotion=true;
@@ -64,6 +78,8 @@ test('narrow report can scroll every comparison, merit and standing above a fixe
 });
 test('collapsed challenge report shows the decisive margin and replays the invitation after claiming a reward',async()=>{
   const h=await harness(390,844),s=h.s,record=s.profile!.latestResult!;
+  const firstCard=h.v.regions.find(r=>r.id.startsWith('choice-'))!;
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text.includes('好友')&&t.y<firstCard.y));
   assert.ok(h.d.texts.some(t=>t.visible&&t.text==='同图战绩对照'));
   assert.ok(h.d.texts.some(t=>t.visible&&t.text==='惜败，仅差 1 城'));
   const before=structuredClone(s.profile),selected=s.profile!.choice!.candidateIds[0]!;
@@ -78,6 +94,51 @@ test('collapsed challenge report shows the decisive margin and replays the invit
   assert.equal(s.match!.battle.topology!.seed,101);assert.equal(s.match!.battle.gameMs,0);
   assert.equal(s.match!.challengeCode,record.challengeCode);
   assert.equal(s.profile!.nextMatchSequence,before!.nextMatchSequence+1);
+});
+test('visible cards compare real gains in place without selecting or spending a reward',async()=>{
+  const h=await harness(390,844),p=h.s.profile!,before=structuredClone(p);
+  const ids=p.choice!.candidateIds,card='choice-'+ids[0];
+  const y=seek(h,card).y,compare=seek(h,'result-rewards');
+  assert.equal(compare.label,'对比兵法增益');compare.run();compare.run();h.draw();
+  assert.equal(seek(h,card).y,y);assert.equal(seek(h,'result-rewards').label,'收起增益对比');
+  for(const id of ids)assert.ok(h.d.texts.some(t=>t.visible&&t.text.includes(passiveRewardPreview(id,0,1).bonus)));
+  assert.equal(h.v.selectedChoice,null);assert.ok(!h.v.regions.some(r=>r.id==='again'||r.id==='claim'));
+  seek(h,'result-rewards').run();h.draw();assert.equal(seek(h,card).y,y);
+  assert.deepEqual(h.s.profile,before);
+});
+test('280px reward shortcut, selection and replay need only three taps, with a visible gain',async()=>{
+  const h=await harness(280,508),s=h.s,id=s.profile!.choice!.candidateIds[0]!;
+  // No unlock notices below the offer to provide extra scroll space.
+  delete s.profile!.latestResult!.newCosmetics;delete s.profile!.latestResult!.newManeuvers;h.draw();
+  const tap=(key:string)=>{
+    const r=h.v.regions.find(r=>r.id===key);assert.ok(r&&r.h>=44,key);
+    const x=r.x+r.w/2,y=r.y+r.h/2;h.v.down(1,x,y);h.v.up(1,x,y);h.draw();
+  };
+  assert.ok(h.v.regions.some(r=>r.label==='选择兵法'));
+  tap('result-rewards');tap('choice-'+id);
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text===passiveRewardPreview(id,0,1).bonus));
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text.includes('到期')));
+  assert.ok(h.v.regions.some(r=>r.id==='abandon-choice'&&r.h>=44));
+  assert.equal(s.profile!.choice!.state,'pending');
+  tap('again');await idle(s);assert.equal(s.page,'battle');assert.equal(s.profile!.choice!.selected,id);
+});
+test('deferring a reward preserves candidates and cancellation keeps the same choice until confirmed',async()=>{
+  const h=await harness(390,844),s=h.s,choice=structuredClone(s.profile!.choice);
+  seek(h,'result-home').run();await idle(s);assert.equal(s.page,'home');
+  seek(h,'primary').run();seek(h,'abandon-choice').run();seek(h,'modal-cancel').run();h.draw();
+  assert.deepEqual(s.profile!.choice,choice);assert.equal(s.page,'result');
+  seek(h,'abandon-choice').run();seek(h,'modal-confirm').run();await idle(s);await s.load();
+  assert.equal(s.profile!.choice!.state,'abandoned');assert.equal(s.page,'home');
+});
+test('a standalone reward cannot refresh without its matching report or replay a missing game',async()=>{
+  const h=await harness(390,844),p=h.s.profile!;
+  p.latestResult=null;p.choice!.candidateIds=['farming','logistics'];p.choice!.unlockSnapshot=[...CARD_IDS];
+  const before=structuredClone(p);h.draw();
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='待领战赏'));
+  assert.ok(!h.v.regions.some(r=>['refresh-choice','again','result-details'].includes(r.id)));
+  assert.equal(seek(h,'claim').label,'领神速回首页');assert.deepEqual(p,before);
+  seek(h,'claim').run();await idle(h.s);assert.equal(h.s.page,'home');
+  assert.equal(h.s.profile!.choice!.selected,'logistics');assert.equal(h.s.profile!.passiveLevels.logistics,1);
 });
 test('Escape cancels the requested replay without consuming the pending reward or deferring a surprise restart',async()=>{
   const h=await harness(390,844),s=h.s,sequence=s.profile!.nextMatchSequence;

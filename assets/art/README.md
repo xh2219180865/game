@@ -17,6 +17,9 @@
 | 地表与地貌 | `field-plains.jpg`、`field-snow.jpg`、`field-desert.jpg`、`warfront-landforms.png`、`warfront-bridges.png` | 草地、雪地、沙地、地貌与桥梁图集 |
 | 场景 | `warfront-home.jpg`、`field-tent.jpg`、`war-table.jpg`、`drill-yard.jpg`、`order-archive.jpg` | 主界面与各功能页背景 |
 | 首页导航 | [home-nav.png](home-nav.png) | 288×96 透明图集，从左到右为练兵、兵法图鉴、将府。每格 96×96，以 32×32 绘制 |
+| 夺城换旗 | [capture-flags.png](capture-flags.png) | 192×48 透明图集，每格 48×48，依次为赤、蓝、绿、黄 |
+
+运行 `node scripts/prepare-capture-flags.mjs` 从本项目 `home-nav.png` 的将府格提取将旗，按透明度加权缩小后预制四种阵营色，保留布纹阴影和透明边。四格合计 5,352 字节，双端共用。缺图时使用阵营色名和原城牌，不新增字体。
 
 首页导航用浅色鼓面的木质战鼓表示练兵、红绳竹简表示兵法图鉴、深红布面将旗表示将府。参考 `strategy-props.png` 和 `strategy-orders.png` 的材质，用内置 imagegen 生成[透明母版](home-nav-master.png)（2172×724）。逐格居中，以预乘 Alpha 等比缩小后编码为索引色 PNG。浏览器和微信构建均只打包 `home-nav.png`。
 

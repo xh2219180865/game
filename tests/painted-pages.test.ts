@@ -80,19 +80,20 @@ for(const [width,height]of SIZES)for(const state of ['ordinary','week','farming'
   }
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(h.d.images.includes(ART_SOURCES.home),'test must enter painted home');
-  for(const id of ['settings','primary','home-atlas','library','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
+  for(const id of ['settings','primary','home-atlas','home-prepare','mansion'])assert.ok(seen.ids.has(id),`unreachable ${id}`);
   assert.doesNotMatch(seen.text,/周一清零|外观永存/);
   assert.ok(!seen.ids.has('dismiss-week'),'weekly notice must not duplicate the settlement');
   if(!['ordinary','week'].includes(state)){assert.ok(seen.text.includes('当前生效 4 层'));if(state==='fortification'||state==='week-and-reward')assert.ok(seen.text.includes('当前一级容量 61'));}
   unchanged(h,before);
-  find(h,'library');tap(h,'library');h.draw();assert.equal(h.s.page,'library');assert.equal(h.s.returnPage,'home');
+  tap(h,'home-prepare');h.draw();tap(h,'prepare-library');h.draw();find(h,'library-mobilize');
+  tap(h,'back');h.draw();assert.equal(h.s.page,'prepare');tap(h,'back');h.draw();assert.equal(h.s.page,'home');unchanged(h,before);
 });
 
 
 
 for(const [width,height]of SIZES)test(`painted page ${width}×${height}: stale home actions and an interrupted card press cannot act on a later page`,async()=>{
-  const h=await harness(width,height);const oldPrimary=find(h,'primary');find(h,'library');tap(h,'library');h.draw();const before=baseline(h);
-  oldPrimary.run();await idle();assert.equal(h.s.page,'library');unchanged(h,before);
+  const h=await harness(width,height);const oldPrimary=find(h,'primary');tap(h,'home-prepare');h.draw();tap(h,'prepare-library');h.draw();const before=baseline(h);
+  oldPrimary.run();await idle();assert.equal(h.s.page,'prepare');unchanged(h,before);
   const region=find(h,'library-mobilize');h.v.down(7,region.x+region.w/2,region.y+region.h/2);
   h.s.page='settings';h.draw();h.v.up(7,region.x+region.w/2,region.y+region.h/2);h.draw();assert.equal(h.s.page,'settings');assert.equal(h.v.modal,null);unchanged(h,before);
 });
@@ -115,7 +116,7 @@ for(const [width,height]of SIZES)test(`painted home ${width}×${height}: maximum
   h.v.present({kind:'passive-claim',choiceId:'max-painted-reward',cardId:'fortification',before:maximum-1,after:maximum});h.s.weekNotice=true;
   h.draw();const before=baseline(h),seen=scan(h);
   assert.ok(seen.text.includes(`当前生效 ${maximum} 层`));assert.ok(seen.text.includes(String(maximum)));assert.ok(seen.text.includes('一级容量'));
-  for(const id of ['primary','library','mansion'])assert.ok(seen.ids.has(id));
+  for(const id of ['primary','home-prepare','mansion'])assert.ok(seen.ids.has(id));
   h.v.wheel(-100000);h.draw();
   for(let i=0;i<30;i++){
     for(const mark of h.d.texts)if(mark.visible&&mark.y>=16&&mark.y<=height-12)assert.ok(mark.left>=0&&mark.right<=width,`text clips horizontally: ${mark.text} (${mark.left},${mark.right})`);

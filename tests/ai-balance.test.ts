@@ -55,6 +55,21 @@ test('new AI policy and upgrade history survive roundtrip and frame partitioning
  advanceSimulation(b,120000);for(let at=65250;at<=120000&&restored.status==='running';at+=250)advanceSimulation(restored,at);
  assert.deepEqual(restored,b);validateBattle(restored);
 });
+test('an AI eliminated before its turn keeps the same clock across a mid-step reload',()=>{
+ const b=createBattle('A04',{id:'clock',ai:{version:2,difficulty:'normal'}});
+ const source=b.camps.find(c=>c.id==='A04-N4')!,target=b.camps.find(c=>c.owner==='E1')!;
+ source.owner='P';source.garrison=40;target.garrison=1;
+ assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:source.id,targetId:target.id,faction:'P',sequence:1}).ok);
+ const due=factionOf(b,'E1')!.nextAiAtMs,arrival=b.armies[0]!.arrivalAtMs;
+ assert.ok(arrival<due);
+ const split=cloneBattle(b),events=advanceSimulation(split,arrival);
+ assert.ok(factionOf(split,'E1')!.eliminated);
+ const restored=cloneBattle(split);validateBattle(restored);
+ events.push(...advanceSimulation(restored,due));
+ assert.deepEqual(advanceSimulation(b,due),events);
+ assert.equal(factionOf(b,'E1')!.nextAiAtMs,due);
+ assert.deepEqual(b,restored);
+});
 test('legacy battle has original cadence and rejects malformed new AI state',()=>{
  const old=createBattle('A01',{id:'old',ruleRevision:'1.8',firstDragCompleted:true});assert.equal(old.ai,undefined);assert.equal(factionOf(old,'E1')!.nextAiAtMs,8000);validateBattle(old);
  for(const bad of [{version:3,difficulty:'beginner'},{version:1,difficulty:'unknown'},null]){const b=battle();(b as any).ai=bad;assert.throws(()=>validateBattle(b));}

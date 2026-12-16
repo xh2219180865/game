@@ -28,8 +28,12 @@ const feedback=feedbackPort({enabled:()=>!document.hidden&&!!session.profile?.se
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
 const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
-  view.events(events);audio.play(events,session.profile?.settings.sound??false,session.match?.battle.id??session.profile?.latestResult?.matchId,session.restorationVersion);
-  battleFeedback.consume(events,session.match?.battle.id??session.profile?.latestResult?.matchId??'',session.restorationVersion);
+  view.events(events);
+  const battle=session.match?.battle,match=battle?.id??session.profile?.latestResult?.matchId??'';
+  // The terminal tick precedes the saved result. Reserve its sound and vibration for that receipt.
+  if(battle?.result&&session.page==='battle')return;
+  audio.play(events,!document.hidden&&!!session.profile?.settings.sound,match,session.restorationVersion,battle);
+  battleFeedback.consume(events,match,session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
@@ -55,10 +59,9 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:'
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
   if((e.key==='PageDown'||e.key==='PageUp')&&view.viewportUsable&&
-    (view.modal||['settings','atlas','prepare','result','ranks','library'].includes(session.page))){
+    (view.modal||['settings','atlas','puzzle','prepare','result','ranks','library','pause'].includes(session.page))){
     e.preventDefault();
-    const fullPage=!view.modal&&(session.page==='settings'||session.page==='atlas');
-    const step=fullPage?view.viewport.height:Math.floor(view.viewport.height*.4);
+    const step=Math.floor(view.viewport.height*.4);
     view.wheel(e.key==='PageDown'?step:-step);
   }
 });
@@ -87,12 +90,15 @@ function accessibleControls():void{
   }
   if(!view.modal)returnFocusAction=undefined;
 }
-let last=performance.now(),remainder=0,previousPage=session.page;
+let last=performance.now(),remainder=0,previousPage:GameSession['page']|null=session.page;
 function frame(now:number):void{
   const delta=Math.min(250,Math.max(0,now-last))+remainder;remainder=delta-Math.floor(delta);last=now;
   if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!document.hidden)session.tick(Math.floor(delta),view.aiming);
   if(!session.profile?.settings.sound)audio.stop();
-  if(previousPage==='battle'&&!['battle','result'].includes(session.page))audio.suspend();previousPage=session.page;
+  // Resizing can pause a resumed match before its first battle frame.
+  const page=view.viewportUsable?session.page:null;
+  if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();
+  previousPage=page;
   view.draw(now);accessibleControls();requestAnimationFrame(frame);
 }
 resize();document.querySelector('#boot')?.remove();void session.load().then(()=>{const code=new URLSearchParams(window.location.search).get('campaign');if(code!==null)session.receiveChallenge(code);});requestAnimationFrame(frame);

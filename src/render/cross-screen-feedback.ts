@@ -2,10 +2,20 @@ import type { FieldProjection } from './field-projection.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
 import { BARRAGE } from '../core/config.ts';
 import { BARRAGE_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
+import { drawArt } from './assets.ts';
 import { isDecisive } from '../core/pace.ts';
 
 export const CROSS_SCREEN_LIMIT=VFX_LIMITS.projectiles;
-type Shot={kind:'arrow'|'jar';at:number;life:number;x:number;y:number;tx:number;ty:number;seed:number;bottom:boolean;quiet:boolean};
+type Shot={kind:'arrow'|'jar';targetId?:string;at:number;life:number;x:number;y:number;tx:number;ty:number;seed:number;primary?:boolean;bottom:boolean;quiet:boolean};
+// Isolate the upper shaft of the painted barrage card, with its tip at the origin.
+function drawArrow(c:CanvasRenderingContext2D,x:number,y:number,angle:number,scale:number):void{
+  c.save();c.translate(x,y);c.rotate(angle);c.scale(scale,scale);
+  c.beginPath();c.rect(-144,-11,146,22);c.clip();
+  c.rotate(-Math.atan2(91,-100));
+  drawArt(c,'card-barrage',-2,-93,136,147,'stretch');
+  c.restore();
+}
+
 /** Visual snapshots only. Overflow replaces oldest slots; no gameplay RNG or delayed damage. */
 export class CrossScreenFeedback {
   private readonly shots:Shot[]=Array.from({length:CROSS_SCREEN_LIMIT},()=>({kind:'arrow',at:0,life:0,x:0,y:0,tx:0,ty:0,seed:0,bottom:false,quiet:false}));
@@ -14,40 +24,54 @@ export class CrossScreenFeedback {
   private victimCount=0;
   private victimAt=-1;
   private cursor=0;
+  private heatTarget='';
   private heatAt=-Infinity;
   private seen=-1;
   private glow:CanvasGradient|null=null;
   private glowContext:CanvasRenderingContext2D|null=null;
   private glowWidth=0;private glowHeight=0;
-  reset():void{for(const p of this.shots)p.life=0;this.victimCount=0;this.cursor=0;this.heatAt=-Infinity;this.seen=-1;}
+  reset():void{for(const p of this.shots)p.life=0;this.victimCount=0;this.cursor=0;this.heatAt=-Infinity;this.heatTarget='';this.seen=-1;}
   get capacity():number{return CROSS_SCREEN_LIMIT;}
   private slot():Shot{const p=this.shots[this.cursor]!;this.cursor=(this.cursor+1)%CROSS_SCREEN_LIMIT;p.bottom=false;return p;}
   consume(b:Battle,e:BattleEvent,reduced:boolean):void{
     if(!Number.isFinite(e.atMs)||e.atMs<0||e.atMs>b.gameMs||b.gameMs-e.atMs>600||e.id<=this.seen)return;
+    const continues=e.reason==='barrage'&&(e.type==='army-loss'||e.type==='card')&&e.id===this.seen+1&&e.atMs===this.victimAt;
+    if(!continues)this.victimCount=0;
     this.seen=e.id;
     if(e.type==='army-loss'&&e.reason==='barrage'&&(e.amount??0)>0&&e.position){
-      if(this.victimAt!==e.atMs){this.victimAt=e.atMs;this.victimCount=0;}
+      if(!Number.isFinite(e.position.x+e.position.y))return;
+      this.victimAt=e.atMs;
       const victim=this.victims[this.victimCount];
       if(victim){victim.x=e.position.x;victim.y=e.position.y;this.victimCount++;}
       return;
     }
+    if(e.type==='capture'){
+      for(const p of this.shots)if(p.kind==='jar'&&p.targetId===e.targetId)p.life=0;
+      if(this.heatTarget===e.targetId)this.heatAt=-Infinity;
+    }
     if(e.type!=='card')return;
+    const victims=this.victimCount;this.victimCount=0;
     const target=b.camps.find(c=>c.id===e.targetId);if(!target)return;
     if(e.reason==='barrage'){
-      const victims=this.victimAt===e.atMs?this.victimCount:0;this.victimCount=0;
       const source=b.camps.find(c=>c.id===e.sourceId);if(!source)return;
-      for(let i=0;i<(reduced?4:15);i++){
-        const victim=victims&&(e.amount===0||i<victims*2)?this.victims[i%victims]:undefined;
-        const p=this.slot(),angle=i*2.39996,r=i===0||victim?0:5+(i*7)%16;
+      if(e.amount!==undefined&&(!Number.isSafeInteger(e.amount)||e.amount<0))return;
+      const sites=victims+Number(e.amount!==0);
+      if(!sites)return;
+      // The first wave hits each actual site at the receipt time. Keep those slots
+      // newest so another barrage can displace decorative arrows first.
+      const count=reduced?BARRAGE.armies+1:15;
+      for(let i=count-1;i>=0;i--){
+        const site=i%sites,victim=site<victims?this.victims[site]:undefined;
+        const p=this.slot(),angle=i*2.39996,r=i<sites||victim?0:5+(i*7)%16;
         p.kind='arrow';p.at=e.atMs;p.life=450;p.x=source.x;p.y=source.y-18;
         p.tx=victim?.x??target.x+Math.cos(angle)*r;p.ty=victim?.y??target.y-8+Math.sin(angle)*r*.65;
-        p.seed=i;p.quiet=reduced;
+        p.seed=i;p.primary=i<sites;p.quiet=reduced;
       }
     }else if(e.reason==='feint'){
       let source:typeof target|undefined,nearest=Infinity;
       for(const city of b.camps)if(city.owner===e.faction){const d=Math.hypot(city.x-target.x,city.y-target.y);if(d<nearest){nearest=d;source=city;}}
-      const p=this.slot();p.kind='jar';p.at=e.atMs;p.life=500;p.x=source?.x??target.x;p.y=source?source.y-18:0;p.tx=target.x;p.ty=target.y;p.bottom=!source;p.quiet=reduced;p.seed=0;
-      if(!reduced)this.heatAt=e.atMs+250;
+      const p=this.slot();p.kind='jar';p.targetId=target.id;p.at=e.atMs;p.life=500;p.x=source?.x??target.x;p.y=source?source.y-18:0;p.tx=target.x;p.ty=target.y;p.bottom=!source;p.quiet=reduced;p.seed=0;
+      if(!reduced){this.heatTarget=target.id;this.heatAt=e.atMs+250;}
     }
   }
   /** Only artwork moves. Labels, HUD, coordinate conversion and hit regions stay fixed. */
@@ -60,28 +84,38 @@ export class CrossScreenFeedback {
       if(!p.life)continue;const age=b.gameMs-p.at;if(age<0)continue;if(age>=p.life){p.life=0;continue;}
       const target=project?.(p.tx,p.ty);
       const quiet=reduced||p.quiet,tx=target?.x??ox+p.tx*k,ty=target?.y??oy+p.ty*k;
-      if(quiet&&p.kind==='arrow'&&p.seed>=4)continue;
+      if(quiet&&p.kind==='arrow'&&!p.primary)continue;
+      const source=project?.(p.x,p.y);
+      const sx=source?.x??ox+p.x*k,sy=p.bottom?bottom:source?.y??oy+p.y*k;
+      const arc=p.kind==='jar'?95:Math.max(36,(sy-ty)*.35+25)+(p.seed*19)%33;
+      const fan=p.kind==='arrow'?((p.seed*7)%15-7)*2.4:0;
       c.save();
       if(quiet){
         c.globalAlpha=.65;c.strokeStyle=p.kind==='jar'?'#DB8C57':'#EFE0B7';c.lineWidth=1.5;c.beginPath();
-        if(p.kind==='arrow'){c.moveTo(tx-9,ty-16);c.lineTo(tx,ty);c.lineTo(tx-5,ty-3);c.moveTo(tx,ty);c.lineTo(tx,ty-6);}else c.ellipse(tx,ty+8,26,12,0,0,Math.PI*2);c.stroke();
+        if(p.kind==='arrow'){
+          c.ellipse(tx,ty,9,5,0,0,Math.PI*2);c.stroke();
+          c.globalAlpha=1;
+          drawArrow(c,tx,ty,Math.atan2(ty-sy+4*arc,tx-sx-4*fan),.16);
+        }else{c.ellipse(tx,ty+8,26,12,0,0,Math.PI*2);c.stroke();}
       }else{
-        const delay=p.kind==='arrow'?p.seed%5*17:0,flight=p.kind==='arrow'?BARRAGE_FLIGHT_MS:250,t=(age-delay)/flight;
+        const delay=p.kind==='arrow'&&!p.primary?12+p.seed%5*14:0,flight=p.kind==='arrow'?BARRAGE_FLIGHT_MS:250,t=(age-delay)/flight;
         if(t>=0&&t<1){
-          const source=project?.(p.x,p.y);
-          const sx=source?.x??ox+p.x*k,sy=p.bottom?bottom:source?.y??oy+p.y*k,arc=p.kind==='jar'?95:28+(p.seed*19)%42;
-          const x=sx+(tx-sx)*t,y=sy+(ty-sy)*t-4*arc*t*(1-t),dx=tx-sx,dy=ty-sy-4*arc*(1-2*t),length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
+          const x=sx+(tx-sx)*t+4*fan*t*(1-t),y=sy+(ty-sy)*t-4*arc*t*(1-t);
+          const dx=tx-sx+4*fan*(1-2*t),dy=ty-sy-4*arc*(1-2*t),length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
           c.globalAlpha*=.64;c.strokeStyle=p.kind==='arrow'?'#C64810':'#F7A450';c.lineWidth=3;
-          c.beginPath();c.moveTo(x-ux*22,y-uy*22);c.lineTo(x,y);c.stroke();
+          const tail=p.kind==='arrow'?32:22;
+          c.beginPath();c.moveTo(x-ux*tail,y-uy*tail);c.lineTo(x,y);c.stroke();
           if(p.kind==='arrow'){
-            c.globalAlpha=1;c.strokeStyle='#FFD050';c.lineWidth=1.7;c.stroke();
-            c.strokeStyle='#FFF7CE';c.lineWidth=1.35;c.beginPath();c.moveTo(x-ux*10,y-uy*10);c.lineTo(x,y);
-            c.lineTo(x-ux*5-uy*2,y-uy*5+ux*2);c.moveTo(x,y);c.lineTo(x-ux*5+uy*2,y-uy*5-ux*2);c.stroke();
+            c.globalAlpha=1;c.strokeStyle='#FFE6A0';c.lineWidth=1.6;c.stroke();
+            drawArrow(c,x,y,Math.atan2(dy,dx),.19);
           }
-          else {c.fillStyle='#9C4F2C';c.beginPath();c.ellipse(x,y,4,5,t*5,0,Math.PI*2);c.fill();c.fillStyle='#FFD283';c.beginPath();c.arc(x-ux*5,y-uy*5,2,0,Math.PI*2);c.fill();}
+          else {c.globalAlpha=1;drawArt(c,'card-feint',x-9,y-10,18,18);}
         }else if(t>=1){
           const q=(age-delay-flight)/(p.life-delay-flight);c.globalAlpha*=1-q;
           if(p.kind==='jar'){c.strokeStyle='#EB7541';c.lineWidth=2;c.beginPath();c.ellipse(tx,ty+4,16+q*30,7+q*14,0,0,Math.PI*2);c.stroke();}
+          else if(p.primary){
+            c.strokeStyle='#FFDE91';c.lineWidth=2-q;c.beginPath();c.ellipse(tx,ty,4+14*q,2+7*q,0,0,Math.PI*2);c.stroke();
+          }
           else {c.fillStyle='#FFF1A1';c.beginPath();c.arc(tx,ty,2.4*(1-q),0,Math.PI*2);c.fill();}
         }
       }c.restore();

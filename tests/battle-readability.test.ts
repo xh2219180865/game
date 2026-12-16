@@ -9,6 +9,9 @@ import { freshProfile } from '../src/core/progress.ts';
 import { dispatchPreview, cardTargetPreview } from '../src/render/battle-presentation.ts';
 import { drawFieldHeader } from '../src/render/battlefield-ui.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
+import { tacticCooldown, SELECTABLE_ACTIVE_IDS } from '../src/core/tactics.ts';
+import { strategyDetail } from '../src/render/strategy-pages.ts';
+import { createStatePressure } from './pressure-fixture.ts';
 
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`target preview ${width}: bounded, live, cancellable and absent for invalid orders`,()=>{
   const d=canvasRecorder(),now=Date.now(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
@@ -68,4 +71,115 @@ test('strategy selection highlights exactly the legal targets, including suppres
     b.factions.find(f=>f.id==='P')!.orders!.readyAt[card]=0;
   }
   v.cancel();scrims=0;highlighted.length=0;v.draw(0);assert.deepEqual(highlighted,[]);assert.equal(scrims,0);
+});
+
+function battlefield(b:ReturnType<typeof createBattle>,width:number,reduced:boolean){
+  const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){throw Error('unexpected save');},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
+  s.profile=freshProfile(0,'battlefield');s.profile.settings.reducedMotion=reduced;
+  s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
+  const v=new GameView(d.ctx,s);v.viewport={width,height:width===280?508:844,top:47,bottom:34};
+  function draw(now:number){
+    d.texts.length=0;v.draw(now);assert.equal(d.depth(),0);
+    return d.texts.filter(t=>t.visible).map(t=>t.text);
+  }
+  draw(0);
+  return {v,d,draw};
+}
+
+for(const width of [280,390])for(const reduced of [false,true]){
+  test(`six slots inspect ready and cooling orders without casting or losing selection at ${width}, reduced=${reduced}`,()=>{
+    for(const id of SELECTABLE_ACTIVE_IDS){
+      const b=createBattle('A01',{id:'inspect',dailyAffix:'strategy',firstDragCompleted:true});
+      const orders=b.factions.find(f=>f.id==='P')!.orders!;
+      if(!orders.equipped.includes(id))orders.equipped[0]=id;
+      const {v,d,draw}=battlefield(b,width,reduced);
+      v.card='march';draw(200);
+      for(const left of [0,1001]){
+        orders.readyAt[id]=left;
+        const before=structuredClone(b),start=left+300;
+        draw(start);
+        const slots=v.regions.filter(r=>SELECTABLE_ACTIVE_IDS.some(key=>r.id==='card-'+key));
+        assert.equal(slots.length,6);
+        const r=slots.find(r=>r.id==='card-'+id)!,x=r.x+r.w/2,y=r.y+r.h/2;
+        const detail=strategyDetail(id),title=`冷却 ${tacticCooldown(b,id)/1000} 秒`;
+        v.down(1,x,y);
+        assert.ok(!draw(start+499).some(t=>t.includes(title)));
+        const text=draw(start+500).join('');
+        for(const line of [detail.target,detail.summary,detail.note,title,left?'剩余 2 秒':'可施策'])assert.ok(text.includes(line),line);
+        assert.ok(d.texts.filter(t=>t.text.includes(title)).every(t=>t.left>=8&&t.right<=width-8&&t.y<r.y));
+        v.move(1,width/2,250);v.up(1,width/2,250);
+        assert.ok(!draw(start+600).some(t=>t.includes(title)));
+        assert.equal(v.card,'march');assert.deepEqual(b,before);
+      }
+    }
+  });
+  test(`crowded roads preserve four faction markers and directions at ${width}, reduced=${reduced}`,()=>{
+    const {battle:b}=createStatePressure(),before=structuredClone(b);
+    const {draw,d}=battlefield(b,width,reduced),text=draw(1);
+    for(const mark of ['我','蓝','绿','黄'])assert.ok(text.includes(mark),mark);
+    const directions=d.texts.filter(t=>/^[↑↗→↘↓↙←↖]$/.test(t.text));
+    assert.ok(directions.length>=4);
+    assert.ok(directions.every(t=>t.visible&&t.left>=0&&t.right<=width));
+    assert.deepEqual(b,before);
+  });
+}
+test('header prioritizes the leader after the opening, then compares the player with first or second at the decisive boundary',()=>{
+  const b=createBattle('A01',{id:'header',firstDragCompleted:true,pace:{version:1,durationMs:180000}});
+  const {draw}=battlefield(b,280,true);
+  const blue=b.camps.find(c=>c.owner==='E1')!;
+  blue.garrison=30;
+  b.gameMs=59999;assert.ok(draw(0).includes('城数优先'));
+  b.gameMs++;assert.ok(draw(1).includes('当前领先：蓝方'));
+  b.gameMs=135000;assert.ok(draw(2).includes('我落后 10 兵'));
+  blue.garrison=20;assert.ok(draw(3).includes('当前并列领先'));
+  b.camps.find(c=>!c.owner)!.owner='P';assert.ok(draw(4).includes('我领先 1 城'));
+  const texts=draw(5);
+  assert.equal(texts.filter(t=>/ 兵$/.test(t)&&/^\d/.test(t)).length,4);
+});
+test('small volley losses share one city total and do not reappear after the receipt expires',()=>{
+  const b=createBattle('A01',{id:'loss',firstDragCompleted:true});
+  const {v,draw}=battlefield(b,390,true),targetId=b.camps[0]!.id;
+  v.events([1,2].map(id=>({id,type:'garrison-loss',atMs:0,targetId,reason:'volley',amount:id})));
+  const losses=()=>draw(1).filter(t=>/-\d/.test(t));
+  assert.deepEqual(losses(),['-3']);
+  b.gameMs=700;assert.deepEqual(losses(),[]);
+});
+
+for(const map of ['A01','A02'] as const)test(`opposing counts clear the selected order hint and each other on a narrow ${map} field`,()=>{
+  const b=createBattle(map,{id:'crossing',firstDragCompleted:true});
+  for(const c of b.camps)if(c.owner){
+    c.garrison=c.owner==='E1'?52:38;
+    for(const [i,targetId] of neighbors(b,c.id).slice(0,2).entries()){
+      assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:c.id,targetId,faction:c.owner,sequence:i+1}).ok);
+    }
+  }
+  b.gameMs=2300;
+  const {v,draw}=battlefield(b,280,true);
+  for(const selected of [false,true]){
+    v.card=selected?'feint':null;
+    draw(1);
+    const hint=v.regions.find(r=>r.id==='card-hint');
+    const badges=[...(v as unknown as {armyBadges:Map<string,{x:number;y:number;w:number;h:number}>}).armyBadges.values()];
+    assert.equal(badges.length,8);
+    for(const [i,a] of badges.entries()){
+      if(hint)assert.ok(a.y+3>=hint.y+hint.h||a.y+a.h-3<=hint.y);
+      for(const z of badges.slice(0,i))assert.ok(a.x>=z.x+z.w||z.x>=a.x+a.w||Math.abs(a.y-z.y)>=a.h-6,JSON.stringify([a,z]));
+    }
+  }
+});
+
+test('a hold consumes release on its own slot, Escape and cancellation clear it, an earlier drag still aims',()=>{
+  const b=createBattle('A01',{id:'hold',firstDragCompleted:true}),before=structuredClone(b);
+  const {v,draw}=battlefield(b,390,false);
+  const r=v.regions.find(r=>r.id==='card-supply')!,x=r.x+r.w/2,y=r.y+r.h/2;
+  const line=strategyDetail('supply').summary;
+  for(const [i,release] of [()=>v.up(1,x,y),()=>v.escape(),()=>v.cancel(1)].entries()){
+    draw(i*1000);v.down(1,x,y);
+    assert.ok(draw(i*1000+500).includes(line));
+    release();v.up(1,x,y);
+    assert.ok(!draw(i*1000+600).includes(line));assert.equal(v.card,null);
+  }
+  v.down(1,x,y);v.move(1,x,y-20);
+  assert.ok(!draw(4000).includes(line));assert.equal(v.card,'supply');
+  v.cancel(1);assert.deepEqual(b,before);
 });

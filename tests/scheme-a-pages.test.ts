@@ -52,9 +52,11 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const h=harness(width,height),{session,view,draw,seek,scan}=h;session.page='ranks';draw();
     const before=JSON.stringify(session.profile);assert.ok(h.labels.some(l=>l.text==='军功 108'));
     assert.ok(!h.labels.some(l=>/独占鳌头|派兵独胜|战斗满|第四不扣分/.test(l.text)));
-    const full=scan();assert.match(full,/历史最高.*本周独胜.*行军战旗.*行军外观/);
+    const full=scan();assert.match(full,/历史最高.*本周独胜.*当前外观/);
     assert.doesNotMatch(full,/军衔路线|周战绩纪念/);
-    assert.ok(seek('banner-plain').h>=44&&seek('skin-iron').h>=44);
+    seek('profile-appearance').run();assert.match(scan(),/主帅名帖/);
+    seek('appearance-banner').run();assert.match(scan(),/行军战旗/);assert.ok(seek('banner-plain').h>=44);
+    seek('appearance-skin').run();assert.match(scan(),/军阵外观/);assert.ok(seek('skin-iron').h>=44);
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
@@ -88,7 +90,13 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     seek('result-details').run();draw();const full=scan(height-12-128);
     assert.ok(full.includes(`结算当周 ${result.winsAfter} 胜`));
     for(const stat of result.result!.stats)assert.ok(full.includes(`${stat.camps} 城 / ${stat.troops} 兵`));
-    const expanded=seek('result-details');assert.equal(expanded.label,'返回战报 ‹');expanded.run();draw();expanded.run();draw();
+    const expanded=seek(won?'result-rewards':'result-details');
+    assert.equal(expanded.label,won?'返回战报选赏':'返回战报 ‹');
+    if(won){
+      assert.ok(!h.view.regions.some(r=>r.id==='result-details'));
+      const later=seek('result-home');assert.equal(later.w,expanded.w);assert.ok(later.y>=expanded.y+expanded.h);
+    }
+    expanded.run();draw();expanded.run();draw();
     assert.equal(seek('result-details').label,'战局复盘 ›');assert.ok(!scan(height-12-128).includes(`本周 ${result.winsAfter} 胜`));
     if(won){
       seek('result-rewards').run();draw();assert.equal(session.page,'result');

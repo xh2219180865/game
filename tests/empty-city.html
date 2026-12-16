@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>空城疑兵 · {{GAME_TITLE}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#17120f;color:#f7e8c9;font:15px/1.55 "Songti SC",serif}
+main{max-width:430px;margin:auto;padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));background:#241b14;min-height:100dvh}
+header,.line{display:flex;align-items:center;justify-content:space-between;gap:6px;color:#deb980}
+h1{font-size:29px;letter-spacing:.14em;margin:3px 0}small,aside{color:#d4bd9a;font:13px/1.5 system-ui}
+time{font:15px ui-monospace,monospace}
+canvas{display:block;width:100%;border:1px solid #967747;background:#382b20}
+p{margin:8px 0}#hint{min-height:3.3em;padding:6px 0;color:#efd39b}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+button,select{min-height:44px;min-width:0;border:1px solid #8c6945;border-radius:3px;background:#402e20;color:inherit;font:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid #ffdb84;outline-offset:1px}
+button:disabled{opacity:.74;cursor:default}
+button[data-valid=false]{border-style:dashed;background:#30251e;color:#c7b190}
+#cast{width:100%;background:#772f24;border-color:#d59d5b;font-size:17px;font-weight:bold;letter-spacing:.06em}
+#status{color:#acdfd1;font-weight:bold}
+footer{border-top:1px solid #644a31;margin-top:14px;padding-top:10px}
+aside{margin-top:8px}
+a{color:#edc98a;display:inline-flex;align-items:center;min-height:44px}
+#totals{color:#b6e0d5;font:14px/1.6 system-ui;margin-bottom:5px}
+#totals:empty{display:none}
+#protect{display:none}
+@media(max-width:330px){main{padding-inline:9px;font-size:14px}nav{gap:4px}h1{font-size:23px}button{padding:3px}small,aside{font-size:12px}#totals{font-size:13px;text-wrap:balance}}
+@media(max-width:279px),(max-height:393px){main{display:none}#protect{display:grid;height:100dvh;place-items:center;padding:18px;text-align:center}}
+</style>
+<main>
+<header><small>夺城令 · 策略试验</small><a id="switch" href="?card=boats">试草船</a><button id="restart">重开试验</button></header>
+<div class="line"><h1>空城疑兵</h1><time></time></div>
+<canvas width="720" height="342" aria-label="左为本营，中为前哨，右为敌营"></canvas>
+<div class="line"><span id="status"></span><span id="ready"></span></div>
+<p id="rules"></p>
+<div id="totals"></div>
+<button id="cast"></button>
+<nav aria-label="模拟命令"></nav>
+<div id="hint" role="status">先在前哨施策，再试敌军进攻。也可以调换顺序。</div>
+<nav aria-label="手动推进战局"><button data-step="1">＋1 毫秒</button><button data-step="1000">＋1 秒</button><button id="expiry">到期时刻</button></nav>
+<footer>
+<div class="line"><label for="count">模拟完赛</label><select id="count"></select><button id="reload">重载本局</button></div>
+<aside id="slots"></aside>
+<aside>双方均用急行，仅显示附近三城。点虚线按钮查看原因。手动推进时间，切换场次会重开。离开不保留。</aside>
+</footer>
+</main>
+<div id="protect">请竖屏使用或调大窗口</div>
+<script type="module" src="/empty-city.js"></script>
+</html>

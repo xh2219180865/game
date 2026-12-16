@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { eventSound, GameAudio, type AudioContextPort } from '../src/platform/audio.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 import { advanceBattle, applyBattleAction, createBattle } from '../src/core/battle.ts';
+import { advanceSimulation } from '../src/core/ai.ts';
+import { decisiveStart } from '../src/core/pace.ts';
 import { transformSync } from 'esbuild';
 
 function harness(){
@@ -202,4 +204,123 @@ test('threat warning is distinct, respects mute and cannot outlive stop; player 
   h.time(1500);const capture={...h.event(1,'capture'),faction:'P' as const};h.audio.play([capture],true,'capture');assert.deepEqual(h.oscillators.slice(1).map(o=>o.hz),[392,140]);
   h.time(2000);h.audio.play([capture],true,'capture');assert.equal(h.oscillators.length,3);
   h.audio.play([{...capture,id:2}],false,'capture');assert.ok(h.oscillators.every(o=>o.stopped));
+});
+
+test('FX-09: the eight orders sound distinct and multi-hit orders use one voice',()=>{
+  const {audio,ctx,event,oscillators,time}=harness();
+  const orders=['mobilize','feint','barrage','supply','rampart','ambush','recall','march'];
+  const ramps:number[]=[];
+  const gain=ctx.createGain;
+  ctx.createGain=()=>{
+    const node=gain();
+    node.gain.exponentialRampToValueAtTime=(value:number)=>ramps.push(value);
+    return node;
+  };
+  for(const [i,order] of orders.entries()){
+    time(1000+i*100);ctx.currentTime=i/10;ramps.length=0;
+    const cast=event(i+1,order==='march'?'dispatch':'card',order);
+    audio.play([cast],true,'orders');
+    assert.equal(oscillators.length,i+1);
+    assert.equal(ramps.filter(value=>value>.001).length,order==='barrage'?4:order==='march'?2:1);
+    assert.equal(ramps.at(-1),.0001);
+  }
+  assert.equal(new Set(oscillators.map(o=>o.hz)).size,orders.length);
+  audio.play([event(9,'card','supply')],true,'orders');
+  assert.equal(oscillators.length,8,'command cooldown is shared even with march');
+});
+
+test('FX-09: real blocks, charge, ambush and burn require evidence and yield to higher priorities',()=>{
+  const {event,audio,oscillators,time}=harness();
+  const block={...event(3,'volley'),rampartBlocked:2};
+  const ambush={...event(4,'army-loss','ambush'),amount:1};
+  const charge={...event(5,'arrival','enemy'),chargeBonus:2};
+  const burn={...event(6,'garrison-loss','feint'),amount:1};
+  assert.equal(eventSound({...burn,amount:0}),null);
+  assert.equal(eventSound({...ambush,amount:-1}),null);
+  assert.equal(eventSound({...charge,chargeBonus:0})!.key,'arrival');
+  assert.equal(eventSound({...block,rampartBlocked:0})!.key,'arrow');
+  assert.ok(eventSound(burn)!.volume!<.045);
+  for(const hit of [block,ambush,charge,{...block,type:'garrison-loss' as const}]){
+    assert.equal(eventSound(hit)!.key,'impact');
+    assert.ok(eventSound(hit)!.priority>eventSound(event(1,'dispatch'))!.priority);
+  }
+  audio.play([event(1,'dispatch'),block,burn],true,'busy');
+  audio.play([{...charge,id:7}],true,'busy');
+  assert.deepEqual(oscillators.map(o=>o.hz),[1470]);
+  time(1100);audio.play([{...charge,id:8},event(9,'card','supply')],true,'busy');
+  time(1200);audio.play([event(10,'card','feint'),event(11,'capture')],true,'busy');
+  time(1300);audio.play([{...event(13,'result'),faction:'P'},event(12,'capture')],true,'busy');
+  assert.deepEqual(oscillators.map(o=>o.hz),[1470,330,392,523]);
+});
+
+for(const [durationMs,affix] of [[180000,false],[240000,false],[180000,true]] as const)
+test(`FX-09: decisive entry and final seconds follow the real clock, duration=${durationMs} daily=${affix}`,()=>{
+  const {audio,oscillators,event,ctx,time}=harness();
+  const b=createBattle('A01',{id:'clock',pace:{version:1,durationMs},dailyAffix:affix?'decisive':undefined});
+  const start=decisiveStart(b)!;
+  let now=1000;
+  function tick(at:number,enabled=true,version=0,events:BattleEvent[]=[]){
+    now+=250;time(now);ctx.currentTime=now/1000;b.gameMs=at;
+    audio.play(events,enabled,b.id,version,b);
+  }
+  tick(start-1);tick(start);tick(start);tick(start+1);
+  assert.deepEqual(oscillators.map(o=>o.hz),[210]);
+  tick(durationMs-10001);tick(durationMs-10000);tick(durationMs-9999);
+  audio.suspend();audio.unlock();tick(durationMs-9999);
+  tick(durationMs-9000,false);tick(durationMs-9000);
+  tick(durationMs-8000,true,1);tick(durationMs-8000,true,1);
+  assert.deepEqual(oscillators.map(o=>o.hz),[210,145]);
+  tick(durationMs-7000,true,1,[event(1,'dispatch')]);
+  tick(durationMs-3000,true,1);tick(durationMs-2999,true,1);
+  b.status='paused';tick(durationMs-2000,true,1);
+  b.status='running';tick(durationMs-2000,true,1);tick(durationMs-1000,true,1);
+  tick(durationMs,true,1);
+  assert.deepEqual(oscillators.map(o=>o.hz),[210,145,220,190,190]);
+});
+
+test('FX-09: no clock cue on loading a late save or in an untimed lesson, and a new match clears old cooldowns',()=>{
+  const {audio,oscillators,event}=harness();
+  const b=createBattle('A01',{id:'late',pace:{version:1,durationMs:180000}});
+  b.gameMs=179000;audio.play([],true,b.id,0,b);
+  const lesson=createBattle('L01',{id:'lesson'});
+  audio.play([],true,lesson.id,0,lesson);lesson.gameMs=179000;
+  audio.play([],true,lesson.id,0,lesson);assert.equal(oscillators.length,0);
+  audio.play([event(1,'dispatch')],true,lesson.id);
+  audio.play([event(1,'dispatch')],true,'next');
+  assert.equal(oscillators.length,2);assert.ok(oscillators[0]!.stopped);
+});
+
+test('FX-09: browser hidden result is consumed even if native suspension failed',()=>{
+  const {audio,oscillators,event}=harness(),page={hidden:true};
+  const source=readFileSync(new URL('../src/platform/browser.ts',import.meta.url),'utf8');
+  const start=source.indexOf('events:events=>{')+'events:events=>{'.length;
+  const route=new Function('view','audio','session','battleFeedback','document',`return events=>{${source.slice(start,source.indexOf('\n}});',start))}}`)(
+    {events(){}},audio,{page:'result',profile:{settings:{sound:true},latestResult:{matchId:'late'}}},new BattleFeedback(silentFeedback),page);
+  route([event(1,'result')]);page.hidden=false;route([event(1,'result')]);
+  assert.equal(oscillators.length,0);
+});
+
+test('FX-09: sound with mute and pause preserves committed event batches and the final battle',t=>{
+  const {audio,ctx,oscillators,time}=harness();
+  const b=createBattle('A01',{id:'sound',ruleRevision:'1.8',tuningVersion:1,engagementVersion:1,pace:{version:1,durationMs:180000}});
+  const control=structuredClone(b);
+  let count=0;
+  for(let at=250;at<=b.deadlineMs!&&control.status==='running';at+=250){
+    const events=advanceSimulation(b,at),expected=advanceSimulation(control,at);
+    time(1000+at);ctx.currentTime=at/1000;
+    if(at===30000){audio.suspend();audio.unlock();}
+    audio.play(events,at<60000||at>=70000,b.id,0,b);
+    count+=events.length;
+    assert.deepEqual(events,expected);
+  }
+  assert.ok(control.result);assert.deepEqual(b,control);
+  assert.ok(oscillators.length>0);
+  t.diagnostic(`${count} events through ${b.gameMs} ms, ${oscillators.length} oscillators`);
+});
+
+test('FX-09: explicit preview reports a failed retry even after a warning on a different page',()=>{
+  let reports=0;
+  const audio=new GameAudio(()=>{throw Error('no native audio');},Date.now,()=>{reports++;});
+  audio.unlock();audio.unlock();assert.equal(reports,1);
+  audio.preview();audio.click(true);audio.unlock();assert.equal(reports,2);
 });

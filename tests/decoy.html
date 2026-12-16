@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>声东击西 · {{GAME_TITLE}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#140f0c;color:#f6e7ca;font:16px/1.55 "Songti SC",serif}
+main{width:min(100%,440px);margin:auto;padding:max(18px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom));background:#271c15;min-height:100dvh}
+header,section{display:flex;align-items:center;justify-content:space-between}
+header,small,time{font:13px system-ui;color:#d3b990;font-variant-numeric:tabular-nums}
+h1{margin:0;font:bold 30px "Songti SC",serif;letter-spacing:.13em;color:#ffdb95}
+p{margin:10px 0 16px;color:#ebd4b1}
+canvas{display:block;width:min(100%,max(220px,calc(100dvh - 405px)));margin:auto;box-shadow:0 0 0 1px #bb9658,0 4px 12px #140e08;background:#493728}
+section{margin-top:16px;border-bottom:1px solid #765130;padding-bottom:6px}
+strong{font-size:20px;color:#ffda92}
+output{display:block;margin-top:10px;min-height:5em}
+nav{display:flex;gap:8px;margin-top:10px}
+button{flex:1;min-height:46px;cursor:pointer;touch-action:manipulation;border:1px solid #886946;background:#38291f;color:#ecdaba;border-radius:4px;font:inherit;padding:0}
+button[aria-pressed=true]{background:#793421;color:#fff1cd;border-color:#efba67;font-weight:bold}
+button:focus-visible{outline:3px solid #fff3b0;outline-offset:1px}
+small{display:block;text-align:center;margin-top:14px}
+#guard{display:none}
+@media(max-height:730px),(max-width:330px){
+main{padding:max(6px,env(safe-area-inset-top)) 10px max(6px,env(safe-area-inset-bottom));font-size:14px;line-height:1.4}
+h1,strong{font-size:19px}header,small,time{font-size:11px}
+p{margin:5px 0 7px;font-size:13px}section{margin-top:6px;padding-bottom:2px}
+output{font-size:13px;margin-top:4px;min-height:4.3em}
+nav{gap:5px;margin-top:6px}button{min-height:44px}
+canvas{width:min(100%,max(215px,calc(100dvh - 296px)))}small{margin-top:6px}
+}
+@media(max-height:580px){
+p{display:none}header{margin-bottom:5px}canvas{width:min(100%,max(188px,calc(100dvh - 305px)))}
+}
+@media(max-width:279px),(max-height:393px){main{display:none}#guard{height:100dvh;display:grid;place-items:center;text-align:center;padding:14px}}
+</style>
+<main>
+  <header><h1>声东击西</h1>官渡 · 局部推演</header>
+  <p>真兵攻西仓，疑兵诱敌救战鼓营。切换电脑下令时机，看援军往哪走。</p>
+  <canvas width="720" height="688" role="img"></canvas>
+  <section><strong></strong><time></time></section>
+  <output aria-live="polite"></output>
+  <nav aria-label="回放时刻"><button>调兵</button><button>消散</button><button>交战</button></nav>
+  <nav aria-label="我方出兵"><button>只派真兵</button><button>加派疑兵</button></nav>
+  <nav aria-label="电脑下令时机"><button></button><button></button></nav>
+  <small>普通电脑 · 仅看首令 · 不计军功</small>
+</main>
+<div id="guard">请竖屏使用或调大窗口</div>
+<script type="module" src="/decoy.js"></script>
+</html>

@@ -44,3 +44,74 @@ test('drag from troop emblem dispatches through normal session, without opening 
   for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));
   assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.v.selected,null);assert.ok(!h.draw(102).includes('射程 105'));
 });
+
+test('camp details separate troops from facilities and keep their scope without any loaded art',()=>{
+  const h=harness();
+  for(const [ability,scope] of [['tower','射程 120'],['stone','射程 105'],['fire','射程 82'],['wood','本城驻军'],['drum','本城出征'],['grain','本城自然产兵']] as const){
+    const camp=h.b.camps.find(c=>c.ability===ability)!;
+    const before=structuredClone(h.b);
+    h.draw(100);h.tap(camp.id);const summary=h.draw(101);
+    if(!camp.owner)assert.ok(summary.includes('占领后'),summary);
+    h.v.regions.find(r=>r.id==='open-camp-details')!.run();const detail=h.draw(102);
+    assert.ok(detail.includes(CAMP_CONFIG[camp.type].troopName)&&detail.includes(scope),detail);
+    assert.ok(detail.includes('兵种')&&detail.includes('城防能力'));
+    if(ability==='fire')assert.match(detail,/在途.*半径 30.*3 队/);
+    if(ability==='tower'||ability==='stone')assert.match(detail,/在途.*敌城/);
+    assert.deepEqual(h.b,before);
+    h.v.regions.find(r=>r.id==='close-camp')!.run();
+  }
+});
+
+test('inactive range remains a preview and updates in place as fire ends and troops return',()=>{
+  const h=harness(),camp=h.b.camps.find(c=>c.ability==='stone')!;
+  Object.assign(camp,{owner:'E1',type:'fort',feintUntil:100,garrison:0,tier:3});
+  h.draw(100);h.tap(camp.id);
+  assert.match(h.draw(101),/投石车.*压制中.*射程 105/);
+  h.v.regions.find(r=>r.id==='open-camp-details')!.run();
+  const card=h.draw(102);
+  assert.ok(card.includes('投石车')&&card.includes('压制中')&&card.includes('射程 105'),card);
+  const title=h.d.texts.find(t=>t.text.includes('铁卫兵'))!,level=h.d.texts.find(t=>t.text==='3 级')!;
+  const faction=h.d.texts.find(t=>t.text.includes('电脑甲'))!;
+  assert.ok(title.right<level.left&&level.right<faction.left);
+  assert.match(card,/基础伤害 5 兵/);
+  h.b.gameMs=100;
+  assert.match(h.draw(103),/需驻军.*射程 105/);
+  camp.garrison=1;
+  const active=h.draw(104);
+  assert.doesNotMatch(active,/需驻军|压制中/);assert.match(active,/射程 105/);
+});
+
+test('a camp without a facility has no fitting shortcut or invented range, tapping outside clears selection',()=>{
+  const h=harness(),camp=h.b.camps.find(c=>c.ability==='tower')!;
+  delete camp.ability;h.draw(100);
+  assert.ok(!h.v.regions.some(r=>r.id==='ability-'+camp.id));
+  const p=(h.v as unknown as {point(c:typeof camp):{x:number;y:number}}).point(camp);
+  h.v.down(1,p.x,p.y);h.v.up(1,p.x,p.y);
+  const summary=h.draw(101);assert.match(summary,/无城防设施/);assert.doesNotMatch(summary,/射程/);
+  h.v.down(2,10,200);h.v.up(2,10,200);assert.equal(h.v.selected,null);
+  assert.doesNotMatch(h.draw(102),/无城防设施/);
+});
+
+test('a short slip from empty ground onto the city edge is not a tap',()=>{
+  const h=harness(),camp=h.b.camps.find(c=>c.ability==='tower')!;
+  const probe=h.v as unknown as {point(c:typeof camp):{x:number;y:number};campAt(x:number,y:number):typeof camp|null};
+  const {x,y}=probe.point(camp);
+  let edge=x;
+  while(edge<h.v.viewport.width&&probe.campAt(edge,y)===camp)edge++;
+  assert.equal(probe.campAt(edge,y),null);
+  h.v.down(1,edge,y);h.v.up(1,edge-1,y);
+  assert.equal(h.v.selected,null);
+  h.v.down(2,edge-1,y);h.v.up(2,edge-1,y);
+  assert.equal(h.v.selected,camp.id);
+});
+
+test('short board keeps the selected summary above the front of every city',()=>{
+  const h=harness();
+  h.tap('A01-N5');h.draw(101);
+  const details=h.v.regions.find(r=>r.id==='open-camp-details')!;
+  const probe=h.v as unknown as {campBadge(c:typeof h.b.camps[number]):{y:number;scale:number}};
+  for(const c of h.b.camps){
+    const badge=probe.campBadge(c);
+    assert.ok(details.y+details.h<badge.y-25*badge.scale,c.id);
+  }
+});

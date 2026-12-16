@@ -34,7 +34,15 @@ for(const reason of ['mobilize','supply','feint'])test(`${reason}: committed fee
   const draw=(age:number,reduced:boolean)=>{const d=drawing();drawTacticImpact(d.ctx,{x:100,y:200},camp,event,age,reduced);d.balanced();return d.calls;};
   assert.deepEqual(draw(-1,false),[]);assert.deepEqual(draw(tacticImpactDuration(reason),false),[]);assert.ok(draw(400,false).length>0);
   assert.deepEqual(draw(100,true),draw(600,true));assert.equal(JSON.stringify({camp,event}),before);
-  if(reason==='supply'){event.amount=0;assert.deepEqual(draw(200,false),[]);event.amount=-1;assert.deepEqual(draw(200,false),[]);}
+  if(reason==='supply'){
+    for(const amount of [0,-1,NaN,Infinity,1.5,100]){event.amount=amount;assert.deepEqual(draw(200,false),[]);}
+    event.amount=2;
+  }
+  if(reason!=='feint'){
+    camp.feintUntil=1000;
+    assert.equal(draw(200,false).length>0,reason==='supply');
+    camp.owner='E1';camp.feintUntil=0;assert.deepEqual(draw(200,false),[]);
+  }
 });
 
 
@@ -48,4 +56,33 @@ test('rampart keeps its own dome and deadline while suppression is active',()=>{
   assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='fillText'&&state.fillStyle==='#ead5ae'));
   assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#d4c798'));
   camp.mobilizeUntil=0;camp.feintUntil=0;const expired=drawing();drawTacticWindow(expired.ctx,{x:100,y:200},camp,6000,false);assert.equal(expired.calls.length,0);
+});
+
+test('rampart edge fades on the battle clock, remains static in reduced motion and breaks under fire',()=>{
+  const camp=createBattle('A01',{id:'edge'}).camps[0]!;
+  camp.rampartUntil=6000;
+  const edge=(clock:number,reduced=false)=>{
+    const d=drawing();drawTacticWindow(d.ctx,camp,camp,clock,reduced);d.balanced();
+    return d.calls as [string,unknown[],{globalAlpha:number}][];
+  };
+  const alpha=(clock:number)=>edge(clock).find(([op])=>op==='ellipse')![2].globalAlpha;
+  assert.ok(alpha(5400)>alpha(5800)&&alpha(5800)>alpha(5999));
+  assert.deepEqual(edge(5400,true),edge(5999,true));
+  assert.deepEqual(edge(6000,true),[]);
+  camp.feintUntil=5000;
+  assert.ok(edge(4999).some(([op,args])=>op==='setLineDash'&&Array.isArray(args[0])&&args[0].length));
+  assert.ok(alpha(4999)<alpha(5000));
+});
+
+test('the rampart cast flare stops on suppression, loss of the city, reduced motion or expiry',()=>{
+  const camp=createBattle('A01',{id:'cast'}).camps[0]!;
+  const event:BattleEvent={type:'card',reason:'rampart',faction:'P',targetId:camp.id,id:1,atMs:100};
+  const flare=(age:number,reduced=false)=>{
+    const d=drawing();drawTacticImpact(d.ctx,camp,camp,event,age,reduced,.75);d.balanced();return d.calls;
+  };
+  camp.rampartUntil=7100;
+  assert.ok(flare(120).length);assert.deepEqual(flare(120,true),[]);
+  assert.deepEqual(flare(tacticImpactDuration('rampart')),[]);
+  camp.feintUntil=5000;assert.deepEqual(flare(120),[]);
+  camp.feintUntil=0;camp.owner='E1';assert.deepEqual(flare(120),[]);
 });

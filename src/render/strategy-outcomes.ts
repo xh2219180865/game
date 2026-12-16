@@ -1,7 +1,7 @@
 import type {BattleReview,StrategyStats} from '../core/battle-review.ts';
 import type {ActiveCardId,Battle} from '../core/types.ts';
 import {armyPosition,distance} from '../core/geometry.ts';
-import {ambushRadius,recallArmy,roadId} from '../core/maneuvers.ts';
+import {ambushRadius,recallArmy,recallReason,roadId} from '../core/maneuvers.ts';
 import {campCapacity,RECALL} from '../core/config.ts';
 import {factionOf} from '../core/battle.ts';
 import {CARDS} from '../core/progress.ts';
@@ -26,6 +26,8 @@ export function strategyOutcomes(review:BattleReview & {strategyStats:StrategySt
 
 /** Use the same return path as the order. Previewing must leave the live column untouched. */
 export function recallHint(b:Battle,id:string):string{
+  const reason=recallReason(b,id,'P');
+  if(reason)return reason;
   const a=b.armies.find(a=>a.id===id)!;
   const home=b.camps.find(c=>c.id===a.sourceId)!;
   const preview={...a};

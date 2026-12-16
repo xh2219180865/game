@@ -2,7 +2,8 @@ import { UI } from './ui-theme.ts';
 import { CAMP_RADIUS, PLAQUE, PLAQUE_ABILITY_WIDTH } from './plaque-material.ts';
 import type { Rect } from './battle-presentation.ts';
 import type { Battle, Camp, CityAbility, Point } from '../core/types.ts';
-import { CITY_ABILITIES, weaponOf, weaponRange } from '../core/city-abilities.ts';
+import { CITY_ABILITIES, DRUM_PERCENT, FIRE_OIL, WOOD_PERCENT, weaponDamage, weaponOf, weaponRange } from '../core/city-abilities.ts';
+import { CENTER_PRODUCTION, depotBit, depotBonus, depotSources, DEPOT_PERCENT, GRAIN_PERCENT, isStrategicCity } from '../core/config.ts';
 import { armyPosition, distance } from '../core/geometry.ts';
 import { campRingRadius } from './battle-polish.ts';
 import { campPennant, campPennantWidth } from './art.ts';
@@ -19,7 +20,7 @@ export function drawCityAbilityBadge(c:CanvasRenderingContext2D,p:Point,kind:Cit
   drawPlaqueFrame(c,-half,-half,size,size);
   if(suppressed)c.globalAlpha*=.4;
   c.shadowColor=PLAQUE.ink;c.shadowBlur=2;c.shadowOffsetX=0;c.shadowOffsetY=1;
-  if(!drawArt(c,`badge-${kind}`,-side/2,-side/2,side,side)){
+  if(!drawArt(c,`badge-${kind}`,-side/2,-side/2,side,side)&&!drawArt(c,kind,-side/2,-side/2,side,side)){
     c.font='bold '+Math.min(size-7,side/label.length)+'px '+displayFont();
     c.textAlign='center';c.textBaseline='middle';c.fillStyle=UI.text.title;
     c.strokeStyle='#160D08';c.lineJoin='round';c.lineWidth=3;c.strokeText(label,0,0,side);
@@ -53,13 +54,47 @@ export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,
   drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson');
   c.restore();
 }
+export function hasActiveGarrison(b:Battle,camp:Camp):boolean{
+  return !!camp.owner&&camp.garrison>0&&camp.feintUntil<=b.gameMs;
+}
+
+const depots=['','西仓','东仓','东西两仓'] as const;
+export const depotName=(camp:Camp)=>depots[depotBit(camp)];
+
+export function cityEffect(b:Battle,camp:Camp,full=false):string{
+  const effect=facilityEffect(b,camp,full),sources=depotSources(b,camp,b.gameMs);
+  if(!sources)return effect;
+  const from=depots[sources];
+  return effect+(full?'\n':' · ')+from+`供粮，自然产兵 +${depotBonus(sources)}%`;
+}
+
+function facilityEffect(b:Battle,camp:Camp,full:boolean):string{
+  const kind=camp.ability;
+  if(!kind)return '无城防设施';
+  let state='';
+  if(camp.feintUntil>b.gameMs)state=full?'解除压制后 · ':'火攻压制中 · ';
+  else if(!camp.owner)state='占领后 · ';
+  if(depotName(camp))return state+`其他己城自然产兵 +${DEPOT_PERCENT}%`+(full?'，受火攻时断供':'');
+  if(kind==='grain')return state+`本城自然产兵 ×${1+GRAIN_PERCENT/100}`;
+  if(kind==='wood')return state+`本城驻军受伤减少 ${WOOD_PERCENT}%`;
+  if(kind==='drum')return state+`本城出征攻城伤害提高 ${DRUM_PERCENT}%`;
+  if(isStrategicCity(b,camp)){
+    if(!full&&camp.feintUntil>b.gameMs)return state+'停产停射';
+    state+=`本城产兵 ×${CENTER_PRODUCTION} · `;
+  }
+  if(camp.owner&&!camp.garrison&&camp.feintUntil<=b.gameMs)state+='需驻军 · ';
+  const range=state+`射程 ${weaponRange(kind)} · `;
+  if(kind==='fire')return range+'灼烧在途敌军'+(full?`\n半径 ${FIRE_OIL.radius}，最多 ${FIRE_OIL.targets} 队，每队损失 ${FIRE_OIL.damage} 兵`:'');
+  return range+(kind==='tower'?'连射':'集中打击')+(full?`\n优先在途敌军，其次敌城，基础伤害 ${weaponDamage(kind,camp.tier)} 兵`:'');
+}
+
 export function visibleWeaponRange(b:Battle,camp:Camp,selected:boolean):number|null{
   const kind=weaponOf(b,camp);if(!kind)return null;
   const range=weaponRange(kind);if(selected)return range;
-  if(!camp.owner||camp.garrison<=0||camp.feintUntil>b.gameMs)return null;
+  if(!hasActiveGarrison(b,camp))return null;
   return b.armies.some(a=>a.faction!==camp.owner&&a.remainingCount>0&&distance(camp,armyPosition(a,b.gameMs))<=range+15)?range:null;
 }
-export function isStrategicCity(b:Pick<Battle,'topology'|'mapId'>,camp:Pick<Camp,'id'>):boolean{return b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`;}
+export { isStrategicCity };
 
 // Keep the original horizontal allowance for taps and drags.
 export const CAMP_EMBLEM_WIDTH=12;

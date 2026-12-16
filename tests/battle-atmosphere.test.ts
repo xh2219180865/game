@@ -42,7 +42,7 @@ test('simultaneous bursts saturate fixed slots without consuming the field allow
   const before=JSON.stringify(b);
   for(let i=0;i<240;i++){
     const base={atMs:0,targetId:target.id,faction:'P' as const};
-    const capture={...base,type:'capture' as const,id:i*3+1,cooldownRefundMs:4000};
+    const capture={...base,type:'capture' as const,id:i*3+1,cooldownRefundMs:4000,orderRefunds:Object.fromEntries(player.orders!.equipped.map(id=>[id,4000]))};
     impacts.consume(b,[capture],false);strategy.consume(b,capture,false);
     strategy.consume(b,{...base,id:i*3+2,type:'card',reason:'supply',amount:5},false);
     shots.consume(b,{...base,id:i*3+3,type:'card',reason:'barrage',sourceId:b.camps[1]!.id},false);

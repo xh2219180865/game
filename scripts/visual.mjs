@@ -3,6 +3,7 @@ import { readGameHtml } from './game-html.mjs';
 import { FONT_FILES } from '../src/render/typography.ts';
 import { build } from 'esbuild';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { previewPaths, previewEntry, serveCityVersions, artDefine } from './city-art.mjs';
 
@@ -13,6 +14,17 @@ await writeFile(`${root}/city-matrix.html`,await readGameHtml('tests/city-matrix
 await build({define:artDefine,entryPoints:['tests/browser-acceptance.ts'],outfile:`${root}/acceptance.js`,bundle:true,format:'esm',target:'es2022'});
 await build({define:artDefine,entryPoints:['tests/browser-benchmark.ts'],outfile:`${root}/benchmark.js`,bundle:true,format:'esm',target:'es2022'});
 await build({define:artDefine,entryPoints:['tests/browser-transport.ts'],outfile:`${root}/transport.js`,bundle:true,format:'esm',target:'es2022'});
+await build({define:artDefine,entryPoints:['tests/browser-empty-city.ts'],outfile:`${root}/empty-city.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/empty-city.html`,await readGameHtml('tests/empty-city.html'));
+await build({define:artDefine,entryPoints:['tests/browser-changban.ts'],outfile:`${root}/changban.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/changban.html`,await readGameHtml('tests/changban.html'));
+await build({define:artDefine,entryPoints:['tests/browser-decoy.ts'],outfile:`${root}/decoy.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/decoy.html`,await readGameHtml('tests/decoy.html'));
+await build({define:artDefine,entryPoints:['tests/browser-expedition.ts'],outfile:`${root}/expedition.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/expedition.html`,await readGameHtml('tests/expedition.html'));
+const ship='assets/art/chibi-ship.png';
+await build({define:{...artDefine,__CHIBI_SHIP__:JSON.stringify(existsSync(ship)?'/'+ship:'')},entryPoints:['tests/browser-chibi.ts'],outfile:`${root}/chibi.js`,bundle:true,format:'esm',target:'es2022'});
+await writeFile(`${root}/chibi.html`,await readGameHtml('tests/chibi.html'));
 await build({define:artDefine,entryPoints:['tests/browser-strategy-trial.ts'],outfile:`${root}/strategy-trial.js`,bundle:true,format:'esm',target:'es2022'});
 await build({define:artDefine,entryPoints:['tests/browser-battle-showcase.ts'],outfile:`${root}/battle-showcase.js`,bundle:true,format:'esm',target:'es2022'});
 await writeFile(`${root}/battle-showcase.html`,await readGameHtml('tests/battle-showcase.html'));
@@ -24,10 +36,10 @@ await writeFile(`${root}/benchmark.html`,'<!doctype html><html lang="zh-CN"><met
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if(path==='/city-art-versions')return serveCityVersions(res);
-  if([...previewPaths,...FONT_FILES].some(file=>path==='/'+file)){
+  if([...previewPaths,...FONT_FILES,ship].some(file=>path==='/'+file)){
     try{const body=await readFile(path.slice(1));res.writeHead(200,{'Content-Type':path.endsWith('.png')?'image/png':path.endsWith('.ttf')?'font/ttf':path.endsWith('.txt')?'text/plain':'image/jpeg','Cache-Control':'no-store'});res.end(body);}catch{res.writeHead(404);res.end();}return;
   }
-  const routes={'/':'index.html','/city-matrix':'city-matrix.html','/city-matrix.js':'city-matrix.js','/game.js':'game.js','/acceptance':'acceptance.html','/acceptance.js':'acceptance.js','/benchmark':'benchmark.html','/benchmark.js':'benchmark.js','/transport':'transport.html','/transport.js':'transport.js','/strategy-trial':'strategy-trial.html','/strategy-trial.js':'strategy-trial.js'};
+  const routes={'/expedition':'expedition.html','/expedition.js':'expedition.js','/decoy':'decoy.html','/decoy.js':'decoy.js','/changban':'changban.html','/changban.js':'changban.js','/chibi':'chibi.html','/chibi.js':'chibi.js','/empty-city':'empty-city.html','/empty-city.js':'empty-city.js','/':'index.html','/city-matrix':'city-matrix.html','/city-matrix.js':'city-matrix.js','/game.js':'game.js','/acceptance':'acceptance.html','/acceptance.js':'acceptance.js','/benchmark':'benchmark.html','/benchmark.js':'benchmark.js','/transport':'transport.html','/transport.js':'transport.js','/strategy-trial':'strategy-trial.html','/strategy-trial.js':'strategy-trial.js'};
   const filename=path==='/battle-showcase'?'battle-showcase.html':path==='/battle-showcase.js'?'battle-showcase.js':routes[path];if(!filename){res.writeHead(404);res.end();return;}
   res.writeHead(200,{'Content-Type':filename.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store'});res.end(await readFile(`${root}/${filename}`));
 });

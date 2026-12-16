@@ -71,8 +71,8 @@ for(const [width,height]of SIZES){
     const h=await harness(width,height),before=h.snapshot();
     const fixed=['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);assert.ok(w>=44&&rh>=44);assert.ok(y>=48&&y+rh<=height-12);return {id,x,y,w,h:rh};});
     assert.ok(!h.v.regions.some(r=>r.id.startsWith('about-section-')));
-    let text='';for(const chapter of [0,1,2]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','驰援','急行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
-    assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-chapter-0','about-chapter-1','about-chapter-2','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
+    let text='';for(const chapter of [0,1,2,3]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','驰援','急行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
+    assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-library','about-chapter-0','about-chapter-1','about-chapter-2','about-chapter-3','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
     assert.deepEqual(['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);return {id,x,y,w,h:rh};}),fixed);
     h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);
   });
@@ -119,4 +119,41 @@ test('late font readiness cancels held input and stale callbacks without changin
   h.v.down(12,x,y);installDisplayFont('late-local-font-test');h.draw();h.v.up(12,x,y);back.run();h.draw();
   assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);assert.equal(h.s.match!.battle.gameMs,250);
   h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'settings');
+});
+
+for(const origin of ['home','pause'] as const)test(`help → lessons → settings preserves the ${origin} route and scroll`,async()=>{
+  const h=await harness(280,454,origin),before=h.snapshot();
+  h.tap(h.find('back'));h.draw();const y=h.find('about').y;
+  h.tap(h.find('about'));h.draw();h.tap(h.find('about-lessons'));h.draw();
+  assert.equal(h.s.page,'atlas');assert.ok(h.s.lessonsExpanded);
+  h.tap(h.find('back'));h.draw();assert.equal(h.s.page,'settings');assert.equal(h.find('about').y,y);
+  h.v.escape();h.draw();assert.equal(h.s.page,origin);assert.deepEqual(h.snapshot(),before);
+});
+
+test('pause help keeps the expanded panel and paused clock through diagrams, cards and lessons',async()=>{
+  const h=await harness(390,844,'pause'),before=h.snapshot();
+  h.v.escape();h.draw();h.v.escape();h.draw();assert.equal(h.s.page,'pause');
+  h.tap(h.find('pause-details'));h.draw();h.tap(h.find('pause-help'));h.draw();
+  const stale=h.find('about-replay');
+  h.tap(h.find('about-library'));h.draw();stale.run();
+  assert.ok(!h.v.regions.some(r=>['resume','forfeit','about-replay'].includes(r.id)));
+  h.tap(h.seek('library-feint'));h.draw();h.find('card-sheet-close');
+  h.v.escape();h.draw();h.find('library-feint');
+  h.tap(h.find('about-rules'));h.draw();h.tap(h.find('about-lessons'));h.draw();
+  assert.equal(h.s.page,'atlas');h.v.escape();h.draw();h.v.escape();h.draw();
+  assert.equal(h.s.page,'pause');assert.match(h.find('pause-details').label,/收起/);
+  h.tap(h.find('pause-help'));h.draw();h.v.escape();h.draw();h.find('resume');
+  assert.equal(h.s.match!.battle.status,'paused');assert.deepEqual(h.snapshot(),before);
+});
+
+for(const reduced of [false,true])test(`combo replay returns to the diagram and respects reduced motion=${reduced}`,async()=>{
+  const h=await harness(280,508,'pause',reduced),before=h.snapshot();
+  h.tap(h.find('about-chapter-3'));h.draw(5000);h.v.wheel(10000);h.draw(5200);
+  h.tap(h.find('about-replay'));h.draw(5300);
+  assert.equal(h.v['scroll'],0);
+  const caption=()=>h.labels.find(l=>l.text.startsWith('先用火攻')||l.text.startsWith('再点急行'))?.text;
+  assert.match(caption()!,reduced?/再点急行/:/先用火攻/);
+  h.draw(7100);assert.match(caption()!,/再点急行/);
+  h.draw(9000);const done=JSON.stringify(h.calls);h.draw(10000);
+  assert.equal(JSON.stringify(h.calls),done);assert.deepEqual(h.snapshot(),before);
 });

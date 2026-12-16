@@ -1,4 +1,5 @@
 import { DECISIVE_PRODUCTION_RATE, DECISIVE_SPEED, isDecisive } from './pace.ts';
+import { roadKind } from './topology.ts';
 import { DAILY_SPEED_PERCENT } from './daily.ts';
 import { add, asNumber, floor, fraction, multiply, ONE, ZERO } from './fraction.ts';
 import type { Fraction } from './fraction.ts';
@@ -19,6 +20,7 @@ export const MANEUVER_UNLOCKS = [
 export const SUPPLY_CAP = 10;
 export const AMBUSH = { durationMs:10000, slowPercent:45, burstPercent:25, maximum:8 } as const;
 export const BARRAGE = { radius:38, percent:20, minimum:6, maximum:14, armies:3, perArmy:2 } as const;
+export const ROAD_SPEED = {plain:100,post:120,mountain:75,ford:75} as const;
 export const MOVEMENT = { base:20, speedLimit:36, lessonBase:24, lessonCavalry:1.4 } as const;
 export const RAMPART = { durationMs:7000, reduction:45, suppressed:30, maximum:55 } as const;
 const recruitment=(seconds:number,perSecond:number)=>({durationMs:seconds*1000,perSecond,budget:seconds*perSecond} as const);
@@ -129,7 +131,7 @@ export function upgradeRule(b:Pick<Battle,'passiveMilestoneVersion'|'tuningVersi
   return passiveMilestone(b,owner,'fortification')?fortifiedUpgrade(b,tier):UPGRADE[tier];
 }
 
-export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'mapId'|'deadlineMs'|'gameMs'|'passiveMilestoneVersion'|'tuningVersion'>>, camp: Camp, owner: Faction, march = false): number {
+export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'mapId'|'deadlineMs'|'gameMs'|'passiveMilestoneVersion'|'tuningVersion'|'topology'>>, camp: Camp, owner: Faction, march = false, targetId?:string): number {
   // Scripted lessons keep their original arrival and tower timings.
   if(b.mapId?.startsWith('L'))return MOVEMENT.lessonBase*(camp.type==='relay'?MOVEMENT.lessonCavalry:1)*(march?MARCH.multiplier:1);
   const unlocked=passiveMilestone(b,owner,'logistics');
@@ -137,14 +139,38 @@ export function movementSpeed(b: Pick<Battle,'ruleRevision'> & Partial<Pick<Batt
   const gain=passiveGain('logistics',owner.passives.logistics,b,unlocked&&!march);
   const multiplier=march?MARCH.multiplier:1;
   const base=MOVEMENT.base*(b.dailyAffix==='swift'?1+DAILY_SPEED_PERCENT/100:1);
-  return Math.min(limit,base*CAMP_CONFIG[camp.type].speed*(1+asNumber(gain))*multiplier*(isDecisive(b)?DECISIVE_SPEED:1));
+  // Lock the entire road at departure, before the cap. Only travel time rounds.
+  const road=targetId?ROAD_SPEED[roadKind(b.topology,camp.id,targetId)]/100:1;
+  return Math.min(limit,base*CAMP_CONFIG[camp.type].speed*(1+asNumber(gain))*multiplier*(isDecisive(b)?DECISIVE_SPEED:1)*road);
 }
 
-export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'deadlineMs'>>, camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
+export const CENTER_PRODUCTION = 2;
+export function isStrategicCity(b:Pick<Battle,'topology'|'mapId'>,camp:Pick<Camp,'id'>):boolean{
+  return b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`;
+}
+
+export const DEPOT_PERCENT=10;
+// The two bits identify the supplying depots for both rate caching and city details.
+export function depotBit(c:Pick<Camp,'id'>){
+  return c.id==='A04-N2'?1:c.id==='A04-N3'?2:0;
+}
+export function depotSources(b:Pick<Battle,'mapId'|'camps'>,camp:Camp,atMs:number):number{
+  if(b.mapId!=='A04'||!camp.owner||camp.feintUntil>atMs)return 0;
+  let mask=0;
+  for(const source of b.camps){
+    if(source.owner!==camp.owner||source.id===camp.id||source.feintUntil>atMs)continue;
+    mask|=depotBit(source);
+  }
+  return mask;
+}
+export const depotBonus=(sources:number)=>sources===3?2*DEPOT_PERCENT:sources?DEPOT_PERCENT:0;
+
+export function productionRate(b: Pick<Battle,'ruleRevision'|'topology'|'mapId'|'camps'> & Partial<Pick<Battle,'pace'|'dailyAffix'|'deadlineMs'>>, camp: Camp, owner: Faction | undefined, atMs: number, sources=depotSources(b,camp,atMs)): Fraction {
   const rate=naturalRate(camp,owner,atMs);
-  const multiplier=b.topology?.template==='radial'&&camp.id===`${b.mapId}-N5`?2:1;
-  const grain=camp.ability==='grain'?fraction(100+GRAIN_PERCENT,100):ONE;
-  return multiply(multiply(multiply(rate,fraction(3*multiplier,4)),grain),isDecisive(b,atMs)?DECISIVE_PRODUCTION_RATE:ONE);
+  const multiplier=isStrategicCity(b,camp)?CENTER_PRODUCTION:1;
+  const grain=camp.ability==='grain'&&!depotBit(camp)?fraction(100+GRAIN_PERCENT,100):ONE;
+  const local=multiply(multiply(multiply(rate,fraction(3*multiplier,4)),grain),isDecisive(b,atMs)?DECISIVE_PRODUCTION_RATE:ONE);
+  return sources?multiply(local,fraction(100+depotBonus(sources),100)):local;
 }
 
 /** Recruitment alone may exceed capacity; match capacity rounding (floor). */

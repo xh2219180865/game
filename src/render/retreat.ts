@@ -16,6 +16,11 @@ export class RetreatPresentation {
     this.frames(battle.gameMs);
     this.observed=new Map(battle.armies.map(a=>[a.id,{...a,from:{...a.from},to:{...a.to}}]));
   }
+  /** Copy only appearance before loss processing removes the last displayed soldier. */
+  lastUniform(id:string):Pick<Army,'troopType'|'faction'>|undefined{
+    const army=this.observed.get(id);
+    if(army)return {troopType:army.troopType,faction:army.faction};
+  }
   consume(battle:Battle,events:BattleEvent[],enabled:boolean):void{
     if(!this.available(battle,enabled))return;
     this.frames(battle.gameMs);

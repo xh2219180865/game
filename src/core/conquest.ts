@@ -1,11 +1,11 @@
 import {parseCampaign,scoreOf} from './campaign.ts';
 import {knownWins} from './cosmetics.ts';
-import {isPreset,TEMPLATE_MAPS,TOPOLOGY_NAMES} from './topology.ts';
+import {isPreset,RANDOM_TEMPLATES,TEMPLATE_MAPS,TOPOLOGY_NAMES} from './topology.ts';
 import {betterScore,type WeekBest} from './weekly-honors.ts';
 import type {Profile} from './progress.ts';
 import type {MapId,TopologyTemplate} from './types.ts';
 
-export const MAIN_ROUTE=['radial','pass','poisson'] as const;
+export const MAIN_ROUTE=[...RANDOM_TEMPLATES,'guandu','chibi','hulao'] as const;
 export interface Conquest {
   /** Access carried over once from saves without per-map records. Never counts as a win. */
   inherited:1|2|3;
@@ -20,14 +20,20 @@ export function openStages(p:Profile):number{
   if(!p.tutorialFirstWins.includes('L01'))return 0;
   const route=p.conquest;
   if(!route)return 1;
-  if(route.inherited===3||route.best.pass?.won)return 3;
+  if(route.inherited===3||route.best.pass?.won){
+    let opened=3;
+    while(opened<MAIN_ROUTE.length&&route.best[MAIN_ROUTE[opened-1]!]?.won)opened++;
+    return opened;
+  }
   return route.inherited===2||(route.best.radial?.rank??Infinity)<=2?2:1;
 }
 
+export const STAGE_GOALS={radial:'派兵进前二',pass:'派兵独胜',poisson:'派兵独胜',guandu:'派兵独胜',chibi:'派兵独胜',hulao:'派兵独胜'} as const;
 export function lockReason(p:Profile,template:TopologyTemplate):string|null{
-  if(MAIN_ROUTE.indexOf(template)<openStages(p))return null;
-  if(template==='radial')return '通关新兵演武第 1 课';
-  return template==='pass'?`${TOPOLOGY_NAMES.radial}派兵进前二`:`${TOPOLOGY_NAMES.pass}派兵独胜`;
+  const index=MAIN_ROUTE.indexOf(template);
+  if(index<openStages(p))return null;
+  const previous=MAIN_ROUTE[index-1];
+  return previous?TOPOLOGY_NAMES[previous]+STAGE_GOALS[previous]:'通关新兵演武第 1 课';
 }
 
 export function restoreConquest(p:Profile):boolean{
@@ -52,7 +58,7 @@ export function restoreConquest(p:Profile):boolean{
   return true;
 }
 
-export function recordConquest(p:Profile):'pass'|'poisson'|undefined{
+export function recordConquest(p:Profile):Exclude<TopologyTemplate,'radial'>|undefined{
   const m=p.activeMatch,b=m?.battle;
   if(!m?.rankedCommitment||m.modeId!=='arena-four'||m.challengeCode||!b?.result||!b.hasPlayerDispatch||
     b.dailyAffix||b.topology&&!isPreset(b.topology))return;
@@ -60,5 +66,6 @@ export function recordConquest(p:Profile):'pass'|'poisson'|undefined{
   if(!key||!score||lockReason(p,key))return;
   const before=openStages(p),best=p.conquest!.best;
   if(betterScore(score,best[key],true))best[key]=score;
-  if(openStages(p)>before)return before===1?'pass':'poisson';
+  const next=MAIN_ROUTE[before];
+  if(next!=='radial'&&openStages(p)>before)return next;
 }

@@ -6,10 +6,10 @@ import {advanceSimulation} from '../src/core/ai.ts';
 import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {isDecisive} from '../src/core/pace.ts';
 import {dispatchPreview} from '../src/render/battle-presentation.ts';
-import {factionOf} from '../src/core/battle.ts';
+import {advanceBattle,applyBattleAction,factionOf} from '../src/core/battle.ts';
 import {armyPosition} from '../src/core/geometry.ts';
 import {battleMap,neighbors} from '../src/core/maps.ts';
-import {roadId} from '../src/core/maneuvers.ts';
+import {placeAmbush,roadId} from '../src/core/maneuvers.ts';
 import {syncUnlocks} from '../src/core/progress.ts';
 import {cooldownLeft} from '../src/core/tactics.ts';
 import type {Point} from '../src/core/types.ts';
@@ -125,6 +125,126 @@ test('ordinary short-road ETA matches preview, saved departure speed and the rea
   assert.equal(live.armies[0]!.arrivalAtMs,eta);validateBattle(live);
   live.armies[0]!.speed=48.01;
   assert.throws(()=>validateBattle(live),/速度/);
+});
+
+for(const march of [false,true])test(`departure with known traps matches the actual arrival event (march=${march})`,async()=>{
+  for(const [lifetime,slowed] of [[0,false],[1,false],[2500,true],[10000,true]] as const){
+    const {s}=await field(),b=s.match!.battle;
+    const source=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(c=>c.id==='A01-N4')!;
+    advanceBattle(b,753);
+    const road=roadId(source.id,target.id);
+    placeAmbush(b,road,'P');
+    const base=dispatchPreview(b,source,target,march);
+    assert.equal(base.ambushed,false);
+    b.ambushes!.push({roadId:road,faction:'E1',untilMs:b.gameMs+lifetime,triggered:true});
+    const before=structuredClone(b),preview=dispatchPreview(b,source,target,march);
+    assert.ok(preview.valid);
+    assert.equal(preview.ambushed,slowed);
+    if(slowed)assert.ok(preview.travelMs>base.travelMs);
+    assert.equal(preview.normalMs,dispatchPreview(b,source,target,false).travelMs);
+    assert.deepEqual(b,before);
+    const at=b.gameMs+preview.travelMs;
+    assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:target.id,march}).ok);
+    assert.equal(b.armies[0]!.arrivalAtMs,at);
+    assert.ok(!advanceBattle(b,at-1).some(e=>e.type==='arrival'));
+    assert.deepEqual(advanceBattle(b,at).filter(e=>e.type==='arrival').map(e=>[e.targetId,e.atMs]),[[target.id,at]]);
+  }
+});
+
+async function raceField(width=390){
+  const {s,v,d,probe,center,tap}=await field(),b=s.match!.battle;
+  const city=(id:string)=>b.camps.find(c=>c.id==='A01-'+id)!;
+  const source=city('P1'),target=city('N4');
+  advanceBattle(b,500);
+  target.owner='E1';
+  const send=(id:string,sequence:number)=>{
+    const from=city(id);
+    assert.ok(applyBattleAction(b,{kind:'dispatch',faction:from.owner!,sourceId:from.id,targetId:target.id,sequence}).ok);
+    return b.armies.at(-1)!;
+  };
+  const aid=send('E1',1);
+  v.viewport={width,height:width===280?508:844,top:16,bottom:12};
+  let clock=0;
+  const draw=()=>{
+    d.texts.length=0;v.draw(++clock);assert.equal(d.depth(),0);
+    return d.texts.map(t=>t.text).join('|');
+  };
+  function drag(march=false){
+    draw();
+    if(march){tap(center('card-march'));draw();}
+    const p=probe.point(source),q=probe.point(target);
+    v.down(1,p.x,p.y);v.move(1,q.x,q.y);
+  }
+  return {b,v,d,probe,city,source,target,aid,send,draw,drag};
+}
+
+test('same displayed tenth distinguishes one millisecond either way and exact fire expiry',async()=>{
+  const {b,source,target,aid,draw,drag,v}=await raceField();
+  const at=b.gameMs+dispatchPreview(b,source,target,false).travelMs;
+  drag();
+  for(const [delta,label] of [[1,'早到 1 毫秒'],[0,'同时抵达'],[-1,'晚到 1 毫秒']] as const){
+    target.feintUntil=aid.arrivalAtMs=at+delta;
+    const before=structuredClone(b),text=draw();
+    assert.ok(text.includes(label));
+    if(delta){
+      assert.ok(text.includes(`到达 ${((at-b.gameMs)/1000).toFixed(3)} 秒`));
+      assert.ok(text.includes(`援军 ${((at+delta-b.gameMs)/1000).toFixed(3)} 秒到`));
+    }
+    assert.ok(text.includes(delta>0?'抵达时火攻仍有效':'抵达时火攻已结束'));
+    assert.doesNotMatch(text,/必胜|保证|早到 0\.0 秒|晚到 0\.0 秒/);
+    assert.deepEqual(b,before);
+  }
+  source.garrison=1;
+  const invalid=draw();
+  assert.match(invalid,/至少需要/);assert.doesNotMatch(invalid,/援军|抵达时|同时抵达/);
+  v.cancel();
+});
+
+test('an arrival at the deadline counts, a later order cannot race it',async()=>{
+  const {b,source,target,aid,draw,drag}=await raceField();
+  b.pace=undefined;
+  const at=b.gameMs+dispatchPreview(b,source,target,false).travelMs;
+  aid.arrivalAtMs=b.deadlineMs=at;
+  drag();assert.match(draw(),/同时抵达/);
+  aid.arrivalAtMs++;assert.doesNotMatch(draw(),/援军/);
+  aid.arrivalAtMs=b.deadlineMs=at-1;
+  const late=draw();assert.match(late,/超过本局时限/);assert.doesNotMatch(late,/早到|晚到|同时抵达/);
+});
+
+test('new orders, losses and ownership changes select the first live defender independently of third parties',async()=>{
+  const {b,source,target,city,aid,send,draw,drag}=await raceField();
+  const at=b.gameMs+dispatchPreview(b,source,target,false).travelMs;
+  aid.arrivalAtMs=at+800;
+  drag();assert.match(draw(),/蓝方援军.*早到 0.8 秒/);
+  const own=send('P1',1);own.arrivalAtMs=at-2000;
+  const other=city('N5');other.owner='E2';other.garrison=20;
+  const green=send('N5',1);green.arrivalAtMs=at-1000;
+  const next=send('E1',2);next.arrivalAtMs=at-500;
+  const mixed=draw();
+  assert.match(mixed,/蓝方援军.*晚到 0.5 秒/);assert.match(mixed,/第三方 绿方 10 兵/);
+  next.remainingCount=0;assert.match(draw(),/蓝方援军.*早到 0.8 秒/);
+  target.owner='E2';assert.match(draw(),/绿方援军.*晚到 1.0 秒/);
+  factionOf(b,'E2')!.eliminated=true;assert.doesNotMatch(draw(),/援军|同时抵达/);
+  for(const owner of [null,'P'] as const){
+    target.owner=owner;assert.doesNotMatch(draw(),/援军|第三方|同时抵达/);
+  }
+});
+
+for(const width of [280,390])test(`switch to march replans ambush, fire and race without covering the drop site at ${width}`,async()=>{
+  const {b,v,d,probe,source,target,aid,draw,drag}=await raceField(width);
+  placeAmbush(b,roadId(source.id,target.id),'E1');
+  const p=dispatchPreview(b,source,target,true);
+  target.feintUntil=aid.arrivalAtMs=b.gameMs+Math.floor((p.normalMs+p.travelMs)/2);
+  const before=structuredClone(b);
+  drag();assert.match(draw(),/晚到.*伏兵减速.*火攻已结束/);
+  v.escape();assert.doesNotMatch(draw(),/援军|伏兵减速|抵达时/);
+  drag(true);assert.match(draw(),/早到.*伏兵减速.*火攻仍有效/);
+  for(const t of d.texts.filter(t=>/援军|伏兵减速|出征 |普通 .*急行/.test(t.text))){
+    assert.ok(t.left>=8&&t.right<=width-8,t.text);
+    assert.ok(Math.abs(t.y-probe.point(target).y)>32,t.text);
+  }
+  const q=probe.point(source);v.move(1,q.x,q.y);v.up(1,q.x,q.y);
+  assert.doesNotMatch(draw(),/援军|伏兵减速|抵达时/);assert.deepEqual(b,before);
 });
 
 for(const durationMs of [180000,240000] as const)test(`aim crosses decisive and challenge deadline in game time at ${durationMs}`,async()=>{

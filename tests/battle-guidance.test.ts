@@ -5,19 +5,19 @@ import {applyBattleAction,createBattle} from '../src/core/battle.ts';
 import {advanceSimulation} from '../src/core/ai.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
 import {DECISIVE_PRODUCTION,DECISIVE_SPEED} from '../src/core/pace.ts';
-import type {Camp} from '../src/core/types.ts';
+import type {BattleEvent,Camp} from '../src/core/types.ts';
 import {GameView} from '../src/render/game.ts';
 import {lessonCue} from '../src/render/lesson-guidance.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 
 async function harness(played=true){
-  const data=new Map<string,string>(),d=canvasRecorder();let now=1796356800000;
+  const data=new Map<string,string>(),d=canvasRecorder(),events:BattleEvent[]=[];let now=1796356800000;
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},
-    now:()=>now,random:()=>.3,notify:message=>v.notify(message),events:events=>v.events(events)});
+    now:()=>now,random:()=>.3,notify:message=>v.notify(message),events:batch=>{events.push(...batch);v.events(batch);}});
   const v=new GameView(d.ctx,s);v.viewport={width:390,height:844,top:44,bottom:28};
   await s.load();
   if(played){s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];}
-  const draw=()=>{d.texts.length=0;v.draw(s.match?.battle.gameMs??0);assert.equal(d.depth(),0);return d.texts.filter(t=>t.visible).map(t=>t.text).join('');};
+  const draw=(now=s.match?.battle.gameMs??0)=>{d.texts.length=0;v.draw(now);assert.equal(d.depth(),0);return d.texts.filter(t=>t.visible).map(t=>t.text).join('');};
   const point=(camp:Camp)=>(v as unknown as {point(c:Camp):{x:number;y:number}}).point(camp);
   const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,id);return r;};
   const tap=(id:string)=>{const r=find(id),x=r.x+r.w/2,y=r.y+r.h/2;v.down(1,x,y);v.up(1,x,y);draw();};
@@ -33,7 +33,59 @@ async function harness(played=true){
     await idle();return cue.id;
   };
   const tick=async(ms:number)=>{for(let t=0;t<ms&&s.match;t+=250){s.tick(Math.min(250,ms-t));await idle();}};
-  return {s,v,d,draw,find,tap,tapCity,idle,follow,tick,expire:()=>{now+=86400001;}};
+  return {s,v,d,events,draw,point,find,tap,tapCity,idle,follow,tick,expire:()=>{now+=86400001;}};
+}
+
+for(const [width,height] of [[390,844],[280,508]] as const){
+  async function firstCapture(top=44,bottom=28){
+    const h=await harness(false),{s,v,point,draw,follow,tick}=h;
+    v.viewport={width,height,top,bottom};s.profile!.settings.reducedMotion=width===280;
+    assert.ok(await s.start('L01'));assert.equal(await follow(),'first');
+    await tick(6000);draw();
+    const camp=(id:string)=>s.match!.battle.camps.find(c=>c.id===id)!;
+    assert.equal(camp('L01-N1').owner,'P');
+    const home=point(camp('L01-P1')),mid=point(camp('L01-N1')),enemy=point(camp('L01-E1'));
+    const hold=(start:number)=>{
+      draw(start);v.down(1,home.x,home.y);v.move(1,mid.x,mid.y);
+      assert.match(draw(start+219),/转接蓄力/);
+      assert.match(draw(start+220),/中转已选/);
+    };
+    return {...h,mid,enemy,hold};
+  }
+
+  test(`first reinforcement at ${width}px keeps the eight-pixel drop margin after a relay hold`,async()=>{
+    const {s,v,draw,mid,hold,idle,events}=await firstCapture();
+    const probe=v as unknown as {campAt(x:number,y:number):Camp|null};
+    let edge=mid.x;
+    while(edge<width&&probe.campAt(edge+1,mid.y)?.id==='L01-N1')edge++;
+    assert.equal(probe.campAt(edge+1,mid.y),null);
+    hold(6000);v.move(1,edge+9,mid.y);
+    assert.doesNotMatch(draw(6250),/仅援兵/);v.up(1,edge+9,mid.y);await idle();
+    assert.equal(s.match!.battle.armies.length,0);
+    hold(6300);v.move(1,edge+8,mid.y);
+    assert.match(draw(6550),/仅援兵/);v.up(1,edge+8,mid.y);await idle();
+    const armies=s.match!.battle.armies;
+    assert.equal(armies.length,1);assert.equal(armies[0]!.targetId,'L01-N1');
+    assert.equal(armies[0]!.relayTargetId,undefined);
+    assert.equal(events.filter(e=>e.type==='dispatch'&&e.faction==='P').length,2);
+  });
+
+  test(`first lesson at ${width}px warns before releasing a duplicate relay and preserves the original`,async()=>{
+    const {s,v,d,draw,enemy,hold,idle,follow,tick}=await firstCapture(16,12);
+    assert.equal(await follow(),'expand');await tick(500);
+    hold(6500);v.move(1,enemy.x,enemy.y);assert.match(draw(6750),/松手设?续派/);
+    v.up(1,enemy.x,enemy.y);await idle();await tick(500);
+    const queued=structuredClone(s.match!.battle);
+    assert.equal(queued.armies.length,2);assert.equal(queued.armies[1]!.relayTargetId,'L01-E1');
+    hold(7000);v.move(1,enemy.x,enemy.y);
+    const warning=draw(7250);
+    assert.doesNotMatch(warning,/松手设?续派/);assert.match(warning,/已有续派.*先取消/);
+    const mark=d.texts.find(t=>t.text==='已设续派 ›')!;
+    for(const t of d.texts.filter(t=>/已有续派|先取消|^到达 |^我方 .*秒到/.test(t.text))){
+      assert.ok(t.left>=mark.x+30||t.right<=mark.x-30||Math.abs(t.y-mark.y)>=9+t.size/2,t.text);
+    }
+    v.up(1,enemy.x,enemy.y);await idle();assert.deepEqual(s.match!.battle,queued);
+  });
 }
 
 for(const retry of [false,true])test(`first lesson includes the supply route and wins with one touch every five seconds, retry=${retry}`,async()=>{
@@ -49,6 +101,13 @@ for(const retry of [false,true])test(`first lesson includes the supply route and
   assert.deepEqual(steps.slice(0,3),['first','march','expand']);assert.ok(steps.includes('attack'));
   assert.equal(s.profile!.latestResult!.result!.independentWinner,'P');
   assert.ok(s.profile!.latestResult!.result!.atMs<120000);assert.ok(s.profile!.tutorialFirstWins.includes('L01'));
+  if(!retry){
+    const player=h.events.filter(e=>e.faction==='P');
+    const first=player.find(e=>e.type==='dispatch')!,capture=player.find(e=>e.type==='capture')!;
+    const support=player.find(e=>e.type==='dispatch'&&e.atMs>capture.atMs)!;
+    assert.deepEqual([first.targetId,capture.targetId,support.targetId],['L01-N1','L01-N1','L01-N1']);
+    assert.deepEqual([first.atMs,capture.atMs,support.atMs,s.profile!.latestResult!.result!.atMs],[0,5209,10000,57226]);
+  }
 });
 
 test('a single camp under attack never asks a nonexistent ally to send troops',()=>{

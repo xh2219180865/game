@@ -65,7 +65,11 @@ test('wind and actual town or scout stay visible below the miniature, with an ac
       assert.equal(wind.text.includes('含 2 级重镇'),seed===12);
       assert.equal(wind.text.includes('4 兵骑哨'),seed===26);
       assert.ok(!texts.some(t=>t.text.includes('今日首图')));
-      if(w===390)assert.ok(v.regions.some(r=>r.id.startsWith('reserve-')));
+      if(w===390){
+        assert.equal(v.regions.filter(r=>r.id.startsWith('equipped-')).length,6);
+        v.regions.find(r=>r.id==='prepare-deck')!.run();v.draw(1);
+        assert.equal(v.regions.filter(r=>r.id.startsWith('reserve-')).length,2);
+      }
     }
     const code=s.preparationCode()!;
     s.selectMap('pass','preset');assert.ok(!view(s).texts.some(t=>t.text.startsWith('风向')));

@@ -10,6 +10,27 @@ import {CURRENT_RULES, ENGAGEMENT_V1, AMBUSH, BARRAGE, BASE_CAPACITY, FEINT, FOR
 import {CARDS} from '../core/progress.ts';
 import type {Battle,CardId,PassiveCardId} from '../core/types.ts';
 
+// Coordinates exclude the optional map modifiers. Each group starts on its own row.
+export function preparationLayout(width:number,available:number,equipped:number,reserves:number){
+  const rows=Math.ceil(equipped/2),extra=Math.ceil(reserves/2);
+  const compact=available<540,gap=compact?3:6,heading=compact?26:34;
+  const reserveHeading=extra?(compact?22:30):0;
+  const total=rows+extra;
+  const gaps=rows-1+Math.max(0,extra-1);
+  const space=available-2*44-heading-reserveHeading-gaps*gap-4;
+  const cardH=Math.max(44,Math.min(62,Math.floor((space-226)/total)));
+  const minMap=available<240||space>=176+total*44?176:196;
+  const mapH=Math.max(minMap,space-total*cardH);
+  const firstRow=mapH+88+heading;
+  const reserveTop=firstRow+rows*(cardH+gap)-gap;
+  const end=reserveTop+reserveHeading+(extra?extra*(cardH+gap)-gap:0)+4;
+  const side=width<340?12:20,cell=(width-2*side-8)/2;
+  const x=(i:number)=>side+(i%2)*(cell+8);
+  const y=(i:number)=>i<equipped?firstRow+Math.floor(i/2)*(cardH+gap)
+    :reserveTop+reserveHeading+Math.floor((i-equipped)/2)*(cardH+gap);
+  return {side,cell,x,y,heading,cardH,mapH,reserveTop,reserveHeading,end,overflow:Math.max(0,end-available)};
+}
+
 export function passivePercent(id:PassiveCardId,level:number,rules:Pick<Battle,'tuningVersion'>=CURRENT_RULES):string {
   return (asNumber(passiveGain(id,level,rules))*100).toFixed(2);
 }

@@ -1,9 +1,10 @@
 import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
 import { armyPosition, distance } from './geometry.ts';
+import { roadId } from './topology.ts';
 import { battleMap } from './maps.ts';
 import { AMBUSH, RECALL, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
 
-export function roadId(a:string,b:string):string{return [a,b].sort().join('|');}
+export {roadId};
 export function roadEndpoints(b:Battle,id:string):readonly [string,string]|undefined{return battleMap(b).roads.find(([a,z])=>roadId(a,z)===id);}
 export function ambushRadius(length:number):number{return Math.min(24,Math.max(0,(length-2*CAMP_RADIUS)/4));}
 export function recallReason(b:Battle,id:string,faction:FactionId):string|null{
@@ -39,11 +40,12 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
    a.volleyCheckAtMs=Math.max(b.gameMs+1,a.departedAtMs+VOLLEY_PREPARATION_MS,due);
  }
 }
+export const recallSpeed=(speed:number)=>Math.min(RECALL.speedLimit,speed*RECALL.multiplier);
 export function recallArmy(b:Battle,a:Army):void{
  const p=armyPosition(a,b.gameMs),home=a.sourceId;a.sourceId=a.targetId;a.targetId=home;
  const from=a.from;a.from=a.to;a.to=from;
  // Save the accelerated speed once. Ambush replans and reloads reuse it.
- a.speed=Math.min(RECALL.speedLimit,a.speed*RECALL.multiplier);
+ a.speed=recallSpeed(a.speed);
  a.maneuver={homeId:home,returning:true,segments:[]};planMovement(b,a,p,true);
 }
 export function placeAmbush(b:Battle,id:string,faction:FactionId):void{

@@ -1,7 +1,7 @@
 import { CITY_DYES } from './city-ink.ts';
 import type { BattleEvent, FactionId, Point } from '../core/types.ts';
 import { factionColor } from './faction-palette.ts';
-import { flag } from './art.ts';
+import { drawArt } from './assets.ts';
 
 /** A bounded visual formation, not one sprite per simulated soldier. Its head stays authoritative. */
 export function marchFormation(from:Point,head:Point,angle:number,count:number,crowded=false,corridors:readonly {x:number;y:number;radius:number}[]=[]):{point:Point;scale:number}[]{
@@ -44,11 +44,37 @@ export function drawThreatRing(c:CanvasRenderingContext2D,p:Point,clock:number,r
   c.restore();
 }
 
-/** Reinforce the new ground pigment briefly, leaving the painted roof intact. */
-export function drawCaptureGlow(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
-  if(![p.x,p.y,age].every(Number.isFinite)||age<0||age>=1600)return;
-  c.save();c.globalAlpha*=reduced?.45:1-age/1600;
-  c.translate(p.x,p.y+12);c.scale(45,18);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
+export const CAPTURE_MS=600,CAPTURE_WAVE_MS=620;
+export type CaptureChange={previous:FactionId|null|undefined;last:boolean};
+const flagNames={P:'赤',E:'蓝',E1:'蓝',E2:'绿',E3:'黄'} as const;
+
+/** Only the rooftop standard changes in stages. The plaque already belongs to the winner. */
+export function drawCaptureFlag(c:CanvasRenderingContext2D,x:number,roof:number,owner:FactionId,change:CaptureChange,age:number,reduced:boolean,scale:number):void{
+  if(age<0||age>=CAPTURE_MS||![x,roof,age,scale].every(Number.isFinite)||scale<=0)return;
+  const falling=!reduced&&age<250;
+  const faction=falling?change.previous:owner;
+  if(!faction)return;
+  const lift=reduced?1:falling?Math.min(1,(250-age)/150):Math.min(1,(age-250)/200);
+  if(lift<=0)return;
+  const size=(change.last?32:change.previous===null?21:26)*scale;
+  const bottom=roof+size*(.82-.66*lift);
+  c.save();
+  c.globalAlpha*=reduced?1:lift*(falling?.8:Math.min(1,(CAPTURE_MS-age)/90));
+  c.shadowColor='#24170F';c.shadowBlur=2;c.shadowOffsetY=1;
+  if(!drawArt(c,`flag-${faction}`,x-size/2,bottom-size,size,size)){
+    c.font='700 12px sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.fillStyle='#FFE6AC';c.strokeStyle='#291A12';c.lineWidth=3;
+    c.strokeText(flagNames[faction],x,bottom-size/2);c.fillText(flagNames[faction],x,bottom-size/2);
+  }
+  c.restore();
+}
+
+/** The closing pulse follows the raised standard. Keep a constant tint in quiet mode. */
+export function drawCaptureGlow(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean,strength=1):void{
+  if(![p.x,p.y,age,strength].every(Number.isFinite)||age<0||age>=CAPTURE_MS||strength<=0)return;
+  const pulse=reduced?.48:age<450?.28+.62*age/450:.9*(CAPTURE_MS-age)/150;
+  c.save();c.globalAlpha*=Math.min(1,pulse*strength);
+  c.translate(p.x,p.y+9);c.scale(45*strength,18*strength);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
 }
 
 /** Cosmetic time is always game time: pause freezes it and restore discards transients. */
@@ -116,21 +142,28 @@ export function drawStrategyTarget(c:CanvasRenderingContext2D,p:Point,clock:numb
   c.restore();
 }
 
-export function drawAmbushMarker(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,scale:number,owner:FactionId='P',remaining=1):void{
-  if(![p.x,p.y,clock,scale,remaining].every(Number.isFinite)||scale<=0)return;
+export function drawAmbushMarker(c:CanvasRenderingContext2D,p:Point,edge:Point,clock:number,reduced:boolean,scale:number,owner:FactionId='P',remaining=1,spent=false):void{
+  if(![p.x,p.y,edge.x,edge.y,clock,scale,remaining].every(Number.isFinite)||scale<=0)return;
   const pulse=reduced?.5:(1+Math.sin(clock/215))/2;
-  c.save();c.translate(p.x,p.y);c.scale(scale,scale);c.setLineDash([]);
+  // Projected endpoints stay fixed even when the player focuses a road.
+  c.save();c.translate(p.x,p.y);c.setLineDash([]);
+  const x=edge.x-p.x,y=edge.y-p.y;
+  c.lineCap='butt';c.lineWidth=14*scale;c.strokeStyle=spent?'#64482C80':'#743814A0';
+  c.beginPath();c.moveTo(-x,-y);c.lineTo(x,y);c.stroke();
+  c.lineWidth=10*scale;c.strokeStyle=spent?'#FFE4A18C':'#FFCA78DE';c.setLineDash([2,3]);c.stroke();
+  c.setLineDash([]);c.scale(scale,scale);
   c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.fillStyle='#422A1CEA';c.fill();
   c.strokeStyle='#9B6635';c.lineWidth=2;c.stroke();c.strokeStyle='#FFE297';c.lineWidth=1.6;
   c.beginPath();c.arc(0,0,13,-Math.PI/2,Math.PI*(2*Math.min(1,Math.max(0,remaining))-.5));c.stroke();
-  flag(c,1,1,7,owner);
+  drawArt(c,`flag-${owner}`,-10,-10,20,20);
+  if(spent){c.restore();return;}
   c.globalAlpha*=.25+.45*pulse;c.beginPath();c.arc(0,0,16+3*pulse,0,Math.PI*2);c.stroke();c.restore();
 }
 
-export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean):void{
-  if(reduced||![p.x,p.y,age].every(Number.isFinite)||age<0||age>=620)return;
-  const progress=age/620,radius=18+42*(1-(1-progress)**2);
-  c.save();c.setLineDash([]);c.strokeStyle=factionColor(owner);c.globalAlpha*=1-progress;c.lineWidth=5*(1-progress)+.5;
+export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean,strength=1):void{
+  if(reduced||![p.x,p.y,age,strength].every(Number.isFinite)||age<0||age>=CAPTURE_WAVE_MS||strength<=0)return;
+  const progress=age/CAPTURE_WAVE_MS,radius=(18+42*(1-(1-progress)**2))*strength;
+  c.save();c.setLineDash([]);c.strokeStyle=factionColor(owner);c.globalAlpha*=Math.min(1,strength*(1-progress));c.lineWidth=5*(1-progress)+.5;
   c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);c.stroke();
   c.strokeStyle='#FFE8A8';c.lineWidth=1;c.stroke();c.restore();
 }
@@ -159,7 +192,7 @@ export function drawTacticalRoute(c:CanvasRenderingContext2D,from:Point,to:Point
   c.restore();
 }
 
-type Receipt={amount:number;at:number;owner:FactionId|null;kind:'gain'|'recruit'|'loss'|'upgrade';slot:number;delay:number};
+type Receipt={amount:number;at:number;owner:FactionId|null;kind:'gain'|'recruit'|'supply'|'loss'|'upgrade';slot:number;delay:number};
 /** Actual committed changes only; two local receipts per city, only boosted production. */
 export class TroopGains {
   private gains=new Map<string,Receipt[]>();
@@ -171,7 +204,7 @@ export class TroopGains {
     if(!Number.isSafeInteger(amount)||!amount)return;
     if(event.type==='garrison-change')kind=amount>0?'gain':'loss';
     else if(event.type==='garrison-loss'||event.type==='upgrade'){if(amount<0)return;amount=-amount;kind=event.type==='upgrade'?'upgrade':'loss';}
-    else if(event.type==='card'&&event.reason==='supply'&&amount>0)kind='gain';
+    else if(event.type==='card'&&event.reason==='supply'&&amount>0)kind='supply';
     else if(event.type==='production'&&boosted&&amount>0)kind='recruit';
     else return;
     const list=this.gains.get(event.targetId)??[];
@@ -180,7 +213,7 @@ export class TroopGains {
     if(old){if(Number.isSafeInteger(old.amount+amount))old.amount+=amount;}
     else {
       if(list.length===2){
-        const disposable=list.findIndex(f=>f.kind!=='upgrade');
+        const disposable=list.findIndex(f=>f.kind!=='upgrade'&&(f.kind!=='supply'||kind==='upgrade'));
         if(disposable<0)return;
         list.splice(disposable,1);
       }

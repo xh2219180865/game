@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
 import { freshProfile } from '../src/core/progress.ts';
+import { HIGHLIGHTS } from '../src/core/battle-review.ts';
+import { COMBOS } from '../src/core/strategy-combos.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 
 for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`commander profile ${width}: exact data, separated rows, bounded long values and reachable equipment`,()=>{
@@ -13,6 +15,9 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`comma
     if(mode!=='new'){
       s.profile.rankPoints=mode==='boundary'?Number.MAX_SAFE_INTEGER-30:485;s.profile.highestRankPoints=mode==='boundary'?Number.MAX_SAFE_INTEGER:1095;
       const n=mode==='boundary'?Number.MAX_SAFE_INTEGER:12;
+      s.profile.medals=['diversion','tiebreak'];
+      s.profile.highlightCounts.diversion=n;s.profile.highlightCounts.tiebreak=n;
+      s.profile.firstHighlightAt={diversion:Date.parse('2026-01-01T16:00:00Z')};
       s.profile.weeklyRecord={archivedWeeks:n,totalWins:n,bestWins:n,lastWeekId:'2026-11-23',lastWeekWins:n};
     }
     const before=JSON.stringify(s.profile),v=new GameView(d.ctx,s);v.viewport={width:width!,height:height!,top:60,bottom:34};
@@ -30,8 +35,20 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`comma
     assert.match(text,/历史最高.*累计独胜.*本周独胜/);
     assert.doesNotMatch(text,/周战绩纪念|2026-11-23|军衔路线/);
     const seen=new Set<string>();
-    for(let i=0;i<50;i++){render();for(const r of v.regions)seen.add(r.id);v.wheel(28);}
-    for(const id of ['banner-plain','skin-iron','back'])assert.ok(seen.has(id));
+    for(const page of ['profile-career','profile-rank','profile-chronicle','profile-appearance','appearance-banner','appearance-skin']){
+      const tab=v.regions.find(r=>r.id===page);assert.ok(tab,page);tab.run();
+      if(page==='profile-chronicle'){
+        const text=render();
+        assert.ok(text.includes(mode==='new'?'已获 0 / 6':'已获 2 / 6'));
+        if(mode!=='new')assert.match(text,/首次 2026-01-02.*首次日期未记录/);
+        assert.match(text,/未获.*一轮箭雨.*至少 2 队.*25 点.*120 秒.*10 秒.*总兵力.*策略组合/);
+        v.wheel(2000);render();assert.ok(d.texts.some(t=>t.text==='千里驰援'&&t.visible));
+        for(const name of [...Object.values(HIGHLIGHTS),...Object.values(COMBOS).map(c=>c[0])])assert.ok(text.includes(name));
+        v.wheel(-2000);
+      }
+      for(let i=0;i<26;i++){render();for(const r of v.regions)seen.add(r.id);v.wheel(28);}
+    }
+    for(const id of ['title-rookie','banner-plain','skin-iron','back'])assert.ok(seen.has(id));
     assert.ok(!seen.has('rank-rules'));
     assert.ok(!render().includes('军衔为游戏化设计'));assert.equal(writes,0);assert.equal(JSON.stringify(s.profile),before);
   }

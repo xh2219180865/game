@@ -67,15 +67,49 @@ test('ceremony wrapping keeps a numeric award intact when punctuation overflows 
  const lines=v['lines']('每周至多 120。',82,14,true);
  assert.ok(lines.includes('120。'));assert.equal(lines.join(''),'每周至多 120。');
 });
-for(const [width,height]of [[280,508],[375,812],[430,932]])test(`single weekly ceremony safe-area layout ${width}, dismissal and reload`,async()=>{
+for(const [width,height]of [[280,508],[375,812],[390,844],[430,932]])test(`weekly summary safe-area layout ${width}, dismissal and reload`,async()=>{
  const h=await harness();h.time(MONDAY);await h.s.load();const d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:width!,height:height!,top:59,bottom:34};v.draw(0);
+ const summary=()=>v.regions.find(r=>r.id==='week-honors');
+ assert.equal(v.modal,null);assert.ok(v.regions.some(r=>r.id==='primary'));
+ assert.equal(summary()?.label,'周封赏 · 军功 +38 · 起步礼待领');
+ assert.ok(summary()!.h>=44&&summary()!.y>=59&&summary()!.y+summary()!.h<=height!-34);
+ const disk=[...h.data];summary()!.run();v.draw(0);
+ assert.match(v.modal!.body,/起步礼于北京时间 12-14 周一 00:00 到期/);
  assert.equal(v.modal?.title,'周结算封赏');assert.ok(d.texts.some(t=>t.text==='永久军功 +38'));assert.match(v.modal!.body,/5 城／137 兵/);assert.match(v.modal!.body,/屯田 3／神速 2／扩军 1/);
  for(const r of v.regions){assert.ok(r.y>=59&&r.y+r.h<=height!-34&&r.h>=44);}
  const before=JSON.stringify(h.s.profile);v.regions.find(r=>r.id==='modal-cancel')!.run();v.draw(1);assert.equal(v.modal,null);assert.equal(JSON.stringify(h.s.profile),before);
- await h.s.load();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
+ assert.ok(summary());assert.deepEqual([...h.data],disk);
+ await h.s.load();v.draw(2);assert.equal(v.modal,null);assert.ok(summary());assert.deepEqual([...h.data],disk);
+ summary()!.run();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
  v.draw(3);assert.equal(v.modal,null);assert.ok(d.texts.some(t=>t.text==='起步礼 · 屯田积谷 +1 层'));
  assert.equal(h.s.profile!.passiveLevels.farming,1);assert.equal(h.s.profile!.weeklyStarterBonusClaimed,true);
- await h.s.load();v.draw(4);assert.equal(v.modal,null);assert.equal(h.s.profile!.rankPoints,128);
+ await h.s.load();v.draw(4);assert.equal(v.modal,null);assert.equal(summary(),undefined);assert.equal(h.s.profile!.rankPoints,128);
+});
+
+test('skipping weeks keeps the starter available after a one-tap start, without changing the ongoing battle',async()=>{
+ const h=await harness(),s=h.s,v=new GameView(canvasRecorder().ctx,s);
+ v.viewport={width:390,height:844,top:47,bottom:34};
+ h.time(MONDAY-1);await s.load();v.draw(0);assert.ok(!v.regions.some(r=>r.id==='week-honors'));
+ h.time(MONDAY+28*86400000);await s.load();v.draw(1);
+ const week=s.profile!.weeklyHonors!.weekId;
+ assert.equal(v.modal,null);assert.ok(v.regions.some(r=>r.id==='week-honors'));
+ v.regions.find(r=>r.id==='primary')!.run();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(s.page,'battle');assert.equal(s.profile!.weeklyHonors!.acknowledged,false);
+ assert.equal(s.profile!.weeklyStarterBonusClaimed,false);assert.equal(s.profile!.rankPoints,128);
+ await s.pause('home');v.draw(2);assert.ok(v.regions.some(r=>r.id==='week-honors'));
+ assert.ok(await s.acknowledgeWeeklyHonors(week));assert.equal(s.profile!.passiveLevels.farming,1);
+ assert.equal(s.match!.battle.factions[0]!.passives.farming,0);
+});
+test('empty weeks stay quiet and below-threshold summaries never promise a starter',async()=>{
+ const h=await harness(),s=h.s,v=new GameView(canvasRecorder().ctx,s);
+ v.viewport={width:280,height:508,top:44,bottom:28};
+ s.profile!.qualifiedArenaWins=2;h.time(MONDAY);await s.setting('sound');v.draw(0);
+ const summary=()=>v.regions.find(r=>r.id==='week-honors');
+ assert.equal(summary()?.label,'周封赏 · 军功 +28 · 查看详情');
+ summary()!.run();v.draw(1);const stale=v.regions.find(r=>r.id==='modal-confirm')!;
+ h.time(MONDAY+7*86400000);await s.setting('sound');stale.run();v.draw(2);
+ assert.equal(v.modal,null);assert.equal(summary(),undefined);
+ assert.equal(s.profile!.weeklyHonors!.acknowledged,false);assert.equal(s.profile!.weeklyStarterBonusClaimed,false);
 });
 
 for(const [wins,roll,expected] of [[2,0,null],[3,0,'farming'],[3,.4,'logistics'],[6,.9999,'fortification']] as const){

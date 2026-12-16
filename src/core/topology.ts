@@ -1,13 +1,22 @@
+import {CHIBI,chibiLayout} from './chibi.ts';
 import type { CampSeed, FactionId, MapDefinition, MapId, Point, TopologySpec, TopologyTemplate } from './types.ts';
 
-export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营'};
-export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03'};
-export const PRESET_SEEDS:Record<TopologyTemplate,number>={radial:101,pass:202,poisson:303};
+export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营',guandu:'官渡之战',chibi:'赤壁之战',hulao:'虎牢关'};
+export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03',guandu:'A04',chibi:'A05',hulao:'A06'};
+export const PRESET_SEEDS:Record<TopologyTemplate,number>={radial:101,pass:202,poisson:303,guandu:404,chibi:CHIBI.seed,hulao:606};
+export const HULAO={version:11,template:'hulao',seed:PRESET_SEEDS.hulao} as const;
+export const GATE_ID='A06-E3';
+export const GUANDU={version:9,template:'guandu',seed:PRESET_SEEDS.guandu} as const;
+export const RANDOM_TEMPLATES=['radial','pass','poisson'] as const;
+type RandomTemplate=typeof RANDOM_TEMPLATES[number];
 export const CURRENT_TOPOLOGY=5;
 export const PRESET_TOPOLOGY=4;
 export const spacedSites=(spec?:TopologySpec)=>(spec?.version??0)>=4;
 export function isPreset({version,template,seed}:TopologySpec):boolean{
-  return (version===1||version===4)&&seed===PRESET_SEEDS[template];
+  if(template==='hulao'||version===11)return template==='hulao'&&version===11&&seed===HULAO.seed;
+  if(template==='chibi'||version===10)return template==='chibi'&&version===10&&seed===CHIBI.seed;
+  if(template==='guandu'||version===9)return template==='guandu'&&version===9&&seed===GUANDU.seed;
+  return (version===1||version===4||version===6||version===7||version===8)&&seed===PRESET_SEEDS[template];
 }
 // v1–3 use the original ellipse. Never change the sampler behind a saved seed.
 export const NODE_SPACING=88;
@@ -30,6 +39,12 @@ export function sameTopology(a:TopologySpec,b:TopologySpec|undefined):boolean {
 function validFields(value:unknown):value is TopologySpec {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const s=value as TopologySpec;
+  // Special layouts are tied to one template and seed, without random map options.
+  if(s.version===9||s.version===10||s.version===11||s.template==='hulao'||s.template==='guandu'||s.template==='chibi')return isPreset(s)&&Object.keys(s).length===3&&!hasMapOptions(s);
+  if(s.version===6||s.version===7||s.version===8){
+    const template=s.version===8?'poisson':'pass';
+    return s.template===template&&s.seed===PRESET_SEEDS[template]&&Object.keys(s).length===3&&!hasMapOptions(s);
+  }
   if(![1,2,3,4,5].includes(s.version)||typeof s.template!=='string'||!Object.prototype.hasOwnProperty.call(TOPOLOGY_NAMES,s.template)||!Number.isSafeInteger(s.seed)||s.seed<0||s.seed>0xffffffff)return false;
   let fields=3;
   for(const id of [s.themeId,s.specialNeutralCityId])if(id!==undefined){if(!mapOptionId(id))return false;fields++;}
@@ -59,7 +74,7 @@ export function mapTheme(seed:number){
 }
 export const OUTPOST_GARRISON=4;
 export function randomTopology(template:TopologyTemplate,seed:number):TopologySpec{
-  if(typeof template!=='string'||!Object.prototype.hasOwnProperty.call(TOPOLOGY_NAMES,template)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Invalid random map');
+  if(template==='hulao'||template==='guandu'||template==='chibi'||typeof template!=='string'||!Object.prototype.hasOwnProperty.call(TOPOLOGY_NAMES,template)||!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)throw new RangeError('Invalid random map');
   return {...seededRoll(template,seed).spec};
 }
 export function sampleBezier(control:readonly Point[],steps=64):Point[]{
@@ -161,6 +176,22 @@ function checkedRoll(spec:TopologySpec){
   // Even a checksummed campaign cannot override a roll, including on a cache hit.
   if(sameTopology(spec,roll.spec))return roll.map;
 }
+function hulaoPass():MapDefinition{
+  // The garrison is a regular faction. Both flanks stay connected without the gate.
+  const camps:CampSeed[]=[];
+  const add=(key:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks')=>
+    camps.push({id:'A06-'+key,x,y,owner,type,tier:1,garrison:owner?20:8});
+  add('P1',180,432,'P');add('E1',54,108,'E1');add('E2',306,108,'E2');
+  camps.push({id:GATE_ID,x:180,y:270,owner:'E3',type:'fort',tier:3,garrison:30});
+  add('N1',180,108,null);add('N2',54,270,null,'archery');add('N3',306,270,null,'archery');
+  add('N4',54,432,null,'relay');add('N5',306,432,null,'relay');
+  const ring=['P1','N4','N2','E1','N1','E2','N3','N5'];
+  const roads:[string,string][]=ring.map((a,i)=>['A06-'+a,'A06-'+ring[(i+1)%ring.length]]);
+  for(const id of ['P1','N1','N2','N3'])roads.push([GATE_ID,'A06-'+id]);
+  return {id:'A06',name:TOPOLOGY_NAMES.hulao,description:'火攻破关，或借两翼骑兵绕行。',
+    tutorial:false,camps,roads,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+}
+
 export function generateTopology(spec:TopologySpec):MapDefinition{
   if(!validFields(spec))throw new RangeError('Invalid topology specification');
   if(spec.version===5){
@@ -169,18 +200,28 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
     return map;
   }
   const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached.map;
-  if(spec.version===4&&isPreset(spec))return rememberTopology(key,spacedPreset(spec));
-  if(spec.version>=2)return rememberTopology(key,constrainedTopology(spec));
+  if(spec.version===11)return rememberTopology(key,hulaoPass());
+  if(spec.version===10){
+    const {camps,roads,river}=chibiLayout(spec.seed);
+    return rememberTopology(key,{id:'A05',name:TOPOLOGY_NAMES.chibi,description:'连船传火，可沿岸绕行。',
+      tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2});
+  }
+  if(spec.version===7)return rememberTopology(key,riverPass());
+  if(spec.version===8)return rememberTopology(key,linkedCamps());
+  if(spec.version!==9&&spec.version>=4&&isPreset(spec))return rememberTopology(key,spacedPreset(spec));
+  if(spec.version!==9&&spec.version>=2)return rememberTopology(key,constrainedTopology(spec));
   const id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed),camps:CampSeed[]=[],roads:[string,string][]=[];
   const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks',tier:CampSeed['tier']=1,garrison=owner?20:8)=>camps.push({id:`${id}-${suffix}`,x,y,owner,type,tier,garrison});
-  let river:readonly Point[];
-  if(spec.template==='radial'){
+  let river:readonly Point[]|undefined;
+  if(spec.template==='guandu'){
+    add('P1',54,432,'P');add('E1',306,432,'E1');add('E2',54,108,'E2');add('E3',306,108,'E3');
+    add('N1',180,108,null,'relay');add('N2',54,270,null);add('N3',306,270,null);
+    add('N4',180,432,null,'relay');add('N5',180,270,null,'fort',2,12);
+  }else if(spec.template==='radial'){
     // Independent offsets preserve topology without rotating a disguised 3×3 grid.
     const jitter=(v:number)=>v+(spec.seed===PRESET_SEEDS.radial?0:Math.round((random()-.5)*6));
     add('P1',jitter(72),jitter(441),'P');add('E1',jitter(310),jitter(358),'E1');add('E2',jitter(57),jitter(145),'E2');add('E3',jitter(279),jitter(118),'E3');
     add('N1',jitter(165),jitter(110),null);add('N2',jitter(55),jitter(246),null,'archery');add('N3',jitter(313),jitter(250),null,'archery');add('N4',jitter(208),jitter(461),null);add('N5',180,270,null,'fort',3,25);
-    const ring=['P1','N4','E1','N3','E3','N1','E2','N2'];for(let i=0;i<ring.length;i++)roads.push([`${id}-${ring[i]}`,`${id}-${ring[(i+1)%ring.length]}`]);
-    for(const n of ['N1','N2','N3','N4'])roads.push([`${id}-N5`,`${id}-${n}`]);
     river=[{x:-100,y:230},{x:40,y:240},{x:150,y:480},{x:360,y:850}];
   }else if(spec.template==='pass'){
     const jitter=(v:number)=>v+(spec.seed===PRESET_SEEDS.pass?0:Math.round((random()-.5)*10));
@@ -200,22 +241,67 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
     points.forEach((p,i)=>add(i<4?['P1','E1','E2','E3'][i]!: `N${i-3}`,p.x,p.y,i<4?['P','E1','E2','E3'][i] as FactionId:null,i<4?'barracks':random()<.35?'fort':random()<.5?'archery':'barracks'));
     for(const [a,b]of edges)roads.push([camps[a]!.id,camps[b]!.id]);
   }
-  const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='radial'?'抢占中心重城，产兵翻倍。也能绕外圈包抄。':spec.template==='pass'?'一桥连两岸，先抢桥头，再过江攻城。':'沿路夺下相邻营地，抢占过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
+  if(spec.template==='radial'||spec.template==='guandu'){
+    const ring=['P1','N4','E1','N3','E3','N1','E2','N2'];for(let i=0;i<ring.length;i++)roads.push([`${id}-${ring[i]}`,`${id}-${ring[(i+1)%ring.length]}`]);
+    for(const n of ['N1','N2','N3','N4'])roads.push([`${id}-N5`,`${id}-${n}`]);
+  }
+  const map:MapDefinition={id,name:TOPOLOGY_NAMES[spec.template],description:spec.template==='guandu'?'向上夺粮，或向右借骑兵攻主城。':spec.template==='radial'?'抢占中心重城，产兵翻倍。也能绕外圈包抄。':spec.template==='pass'?'一桥连两岸，先抢桥头，再过江攻城。':'沿路夺下相邻营地，抢占过河通道。',tutorial:false,camps,roads,river,aiFirstAt:8000,aiInterval:3500,aiMinimum:12,aiMargin:2};
   return rememberTopology(key,map);
 }
 
 function rememberTopology(key:string,map:MapDefinition,spec?:TopologySpec):MapDefinition{
-  const {camps,roads}=map,river=map.river!;
+  const {camps,roads,river}=map;
   // Derived definitions never carry mutable battle state; retain only a small replay cache.
-  for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
+  for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);if(river)for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
   if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,{map,spec});return map;
+}
+
+function linkedCamps():MapDefinition{
+  const base=generateTopology({template:'poisson',seed:PRESET_SEEDS.poisson,version:4});
+  const camps=base.camps.map((c):CampSeed=>{
+    if(c.id==='A03-N2'||c.id==='A03-N7')return {...c,type:'relay'};
+    return c.id==='A03-N6'?{...c,type:'archery'}:c;
+  });
+  // Mirror the southern triangle on the north bank. Keep both existing crossings.
+  return {...base,camps,description:'守住箭塔，或从骑兵营转攻侧翼。',
+    roads:[...base.roads,['A03-P1','A03-N2'],['A03-N4','A03-N6'],['A03-N6','A03-N7']]};
+}
+
+function riverPass():MapDefinition{
+  const base=generateTopology({template:'pass',seed:PRESET_SEEDS.pass,version:4});
+  const camps:CampSeed[]=[],roads:[string,string][]=[];
+  const add=(name:string,x:number,y:number,owner:FactionId|null=null,type:CampSeed['type']='barracks')=>
+    camps.push({id:'A02-'+name,x,y,owner,type,tier:type==='fort'?2:1,garrison:owner?20:type==='fort'?12:8});
+  // Keep the original faction order for staggered AI decisions.
+  add('P1',54,470,'P');add('E1',306,74,'E1');add('E2',54,74,'E2');add('E3',306,470,'E3');
+  for(const south of [true,false]){
+    const [left,right,relay,fort,up,down]=south?['P1','E3','N4','N2','N6','N8'] as const:['E2','E1','N1','N5','N7','N3'] as const;
+    const front=south?342:202;
+    add(relay,180,south?470:74,null,'relay');add(fort,180,south?336:208,null,'fort');
+    add(up,54,front);add(down,306,front);
+    for(const [a,b] of [[left,relay],[right,relay],[left,up],[right,down],[relay,fort],[up,fort],[down,fort]])
+      roads.push(['A02-'+a,'A02-'+b]);
+  }
+  for(const [a,b] of [['N6','N7'],['N2','N5'],['N8','N3']])roads.push(['A02-'+a,'A02-'+b]);
+  return {...base,description:'左桥绕后，中桥强攻，右侧浅滩慢行。',camps,roads,
+    river:[{x:-80,y:272},{x:80,y:260},{x:280,y:284},{x:440,y:272}]};
+}
+
+export function roadId(a:string,b:string):string{return [a,b].sort().join('|');}
+const passRoads:Readonly<Record<string,'post'|'mountain'>>={
+  'A02-N4|A02-P1':'post','A02-E3|A02-N4':'post','A02-E1|A02-N1':'post','A02-E2|A02-N1':'post',
+  'A02-N2|A02-P1':'mountain','A02-N2|A02-N4':'mountain','A02-E1|A02-N3':'mountain','A02-N3|A02-N5':'mountain',
+};
+export function roadKind(spec:TopologySpec|undefined,from:string,to:string){
+  if(spec?.version===7&&roadId(from,to)==='A02-N3|A02-N8')return 'ford';
+  return spec?.version===6?passRoads[roadId(from,to)]??'plain':'plain';
 }
 
 // Reuse the frozen opening and road IDs, including the 11 sites of seed 303.
 // Only the sites and river change. Coordinates are keyed by suffix, not camp order.
 function spacedPreset(spec:TopologySpec):MapDefinition{
   const original=generateTopology({...spec,version:1});
-  const layouts:Record<TopologyTemplate,{sites:Record<string,[number,number]>;river:Point[]}>={
+  const layouts:Record<RandomTemplate,{sites:Record<string,[number,number]>;river:Point[]}>={
     radial:{
       sites:{P1:[52,470],E1:[308,398],E2:[55,106],E3:[303,94],
         N1:[180,78],N2:[54,251],N3:[306,244],N4:[188,462],N5:[180,270]},
@@ -232,7 +318,7 @@ function spacedPreset(spec:TopologySpec):MapDefinition{
       river:[{x:-100,y:242},{x:64,y:310},{x:250,y:239},{x:460,y:302}],
     },
   };
-  const {sites,river}=layouts[spec.template];
+  const {sites,river}=layouts[spec.template as RandomTemplate];
   return {...original,river,camps:original.camps.map(c=>{
     const [x,y]=sites[c.id.slice(4)]!;
     return {...c,x,y};
@@ -360,7 +446,7 @@ function connectGeometry(points:Point[],river:Point[],samples:Point[],random:()=
 }
 
 function constrainedTopology(spec:TopologySpec):MapDefinition{
-  const salt={radial:0x13579bdf,pass:0x2468ace0,poisson:0x31415926}[spec.template];let geometry:RandomGeometry|null=null;
+  const salt={radial:0x13579bdf,pass:0x2468ace0,poisson:0x31415926}[spec.template as RandomTemplate];let geometry:RandomGeometry|null=null;
   if(spacedSites(spec))geometry=spacedGeometry(spec,(spec.seed+salt)>>>0);
   else for(let attempt=0;attempt<384&&!geometry;attempt++)geometry=randomGeometry((spec.seed+salt+Math.imul(attempt,0x9e3779b9))>>>0,spec.template,spec.version>=3);
   // Certified layouts prevent an unlucky seed from blocking entry; no spacing or fairness rule is relaxed.
