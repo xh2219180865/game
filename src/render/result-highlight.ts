@@ -2,9 +2,51 @@ import type {BattleResult} from '../core/types.ts';
 import {HIGHLIGHTS,highlightTags,type BattleHighlight,type BattleReview} from '../core/battle-review.ts';
 import {drawWarmCard} from './warm-card.ts';
 import {displayFont} from './typography.ts';
+import type {Profile,Settlement} from '../core/progress.ts';
+import {conquestProgress,reportStage,stageDestination} from '../core/conquest.ts';
+import {TOPOLOGY_NAMES} from '../core/topology.ts';
 import {factionColor} from './faction-palette.ts';
 
 type Standing=BattleResult['stats'][number];
+export function conquestSummary(p:Profile,record:Settlement){
+  const stage=reportStage(record),r=record.result;
+  if(!stage||!r)return;
+  const own=r.stats.find(s=>s.faction==='P')!;
+  const won=r.independentWinner==='P',topTwo=stage==='radial',tie=!won&&r.playerRank===1;
+  const progress=conquestProgress(p),target=stageDestination(p,stage,record);
+  const action=!target?'挑选战役再战':target===stage?'再战'+TOPOLOGY_NAMES[stage]:
+    (record.openedStage?'进军':'补征')+TOPOLOGY_NAMES[target];
+  const rank=tie?'并列第一':`第 ${r.playerRank} 名`;
+  const title=record.openedStage&&!won?'晋级':won&&record.playerDispatched?`征服${TOPOLOGY_NAMES[stage]}`:
+    !record.playerDispatched?'未派兵':topTwo&&r.playerRank<=2?'进入前二':tie?'尚未独胜':topTwo?'未晋级':'败北';
+  let difference='',tip='';
+  if(!record.playerDispatched){
+    difference='未计入征战进度';tip='从红城拖向相邻营地，派兵参战';
+  }else if(won){
+    const rival=r.stats.find(st=>st.rank===2);
+    difference=r.reason==='last-camp'?'夺下末城':!rival?'独胜':own.camps===rival.camps?
+      `同城数，领先 ${own.troops-rival.troops} 兵`:`${own.camps} 比 ${rival.camps} 城，领先 ${own.camps-rival.camps} 城`;
+    tip=progress.complete?'六境皆定':progress.finished?`主线已走完 · 待征服${TOPOLOGY_NAMES[progress.recommended]}`:`已征服 ${progress.cleared} 处`;
+  }else if(topTwo&&r.playerRank<=2){
+    difference='已进前二 · 独胜可征服本关';tip='可继续征战，稍后再来争第一';
+  }else if(!own.camps){
+    difference='末城失守';tip='下次先增援前线，再向外扩张';
+  }else if(tie){
+    difference='城数与总兵力相同';tip='并列第一，不计独胜';
+  }else{
+    // A tie can skip second place. Never substitute the leader for a missing cutoff.
+    const cutoff=r.stats.find(st=>st.rank===(topTwo?2:1)),name=topTwo?'第二名':'第一名';
+    if(!cutoff)difference=topTwo?'目标 · 进入前二':'目标 · 独胜';
+    else if(cutoff.camps===own.camps){
+      difference=`同城数，比${name}少 ${cutoff.troops-own.troops} 兵`;
+      tip='最后阶段尽量保住兵力';
+    }else difference=`你 ${own.camps} 城，${name} ${cutoff.camps} 城`;
+    if(!tip)tip=record.review?.oneCampAfterExpansion?'先增援前线，再向外扩张':'先抢守军少的邻城，再稳住前线';
+  }
+  if(record.openedStage)tip=`已开启 · ${TOPOLOGY_NAMES[record.openedStage]}`;
+  const goal=won||record.openedStage?'':topTwo?'前二晋级':'需独胜';
+  return {title,rank:[rank,goal].filter(Boolean).join(' · '),difference,tip,action};
+}
 export interface VictoryHighlight {title:string;detail?:string;own:Standing;rival:Standing}
 /** Read final standings, never decide ranks or rewards here. */
 export function resultHighlight(r:BattleResult,h?:BattleHighlight):VictoryHighlight|null{

@@ -53,14 +53,18 @@ for(const [width,height]of [[320,568],[375,812],[430,932]])test(`upgrade shortcu
   const h=await harness(width,height),b=h.session.match!.battle,c=h.camp();c.garrison=29;h.draw();assert.equal(h.shortcuts().length,0);
   c.garrison=30;h.draw();assert.equal(h.shortcuts().length,1);assert.ok(!h.texts.some(t=>['I','II','III'].includes(t)));
   const r=h.shortcuts()[0]!,point=(h.view as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(c);
-  assert.equal(r.w,44);assert.equal(r.h,31);
   const plaque=(h.view as unknown as {campBadge(c:typeof c):{x:number;y:number;width:number}}).campBadge(c);
   const visual=(h.view as unknown as {campVisual(c:typeof c):{top:number;roof:number}}).campVisual(c);
   assert.equal(plaque.y,point.y+27,'badge sits in front of the gate, below the roof');
   assert.ok(plaque.y-14>visual.roof,'the roof silhouette remains clear');
-  assert.equal(r.x+r.w/2,plaque.x);assert.equal(r.y+15,plaque.y);
+  assert.ok(r.x>plaque.x&&r.y+r.h<plaque.y,'upgrade shortcut sits on the upper-right gold arrow, clear of the troop count centre');
+  assert.ok(r.w>=22&&r.h>=18);
   assert.equal((h.view as unknown as {campAt(x:number,y:number):typeof c}).campAt(plaque.x,plaque.y)?.id,c.id,'the floating number remains a camp target');
-  assert.ok(r.y>point.y,'the building centre remains a normal query and drag target');assert.ok(r.y>=68);
+  // Tapping the troop count badge inspects the camp instead of silently spending troops.
+  h.view.down(2,plaque.x,plaque.y);h.view.up(2,plaque.x,plaque.y);await idle(h.session);h.draw();
+  assert.equal(h.camp().tier,1);assert.equal(h.camp().garrison,30);assert.equal(h.view.selected,c.id);
+  h.view.selected=null;h.draw();
+  assert.ok(r.y>=68);
   const before=JSON.stringify(h.session.profile),saved=[...h.data];h.view.draw(800);assert.equal(JSON.stringify(h.session.profile),before);assert.deepEqual([...h.data],saved);
   h.tap(r.id);await idle(h.session);h.draw();assert.equal(h.camp().tier,2);assert.equal(h.camp().garrison,20);assert.equal(h.shortcuts().length,0);assert.ok(!h.texts.includes('已升至二级'));
   h.camp().garrison=70;h.draw();assert.equal(h.shortcuts().length,1);h.tap(h.shortcuts()[0]!.id);await idle(h.session);h.draw();assert.equal(h.camp().tier,3);assert.equal(h.camp().garrison,45);assert.equal(h.shortcuts().length,0);
@@ -189,33 +193,32 @@ test('both bottom shortcuts clear the painted opening cue, including raised card
       b.gameMs=4499;cueTop=cueHeight=NaN;h.draw();
       const hints=h.shortcuts().map(r=>r.hint);
       assert.equal(hints.length,2);assert.ok(cueHeight>=15);
-      assert.ok(h.texts.includes('点「征兵」再点红城 · 拖动己城派兵'));
+      assert.ok(h.texts.includes('拖动己城派兵 · 点金箭头升级 · 长按看策'));
       for(const hint of hints){
         assert.ok(hint,`${map} ${width}×${height} keeps the nearby upgrade action`);
         assert.ok(hint.x>=4&&hint.x+hint.w<=width-4);
         assert.ok(hint.y+hint.h<=cueTop-8+1e-8,`${map} ${width}×${height} leaves an 8px gap`);
       }
       b.gameMs=4500;h.draw();
-      assert.ok(!h.texts.includes('点「征兵」再点红城 · 拖动己城派兵'));
+      assert.ok(!h.texts.includes('拖动己城派兵 · 点金箭头升级 · 长按看策'));
       assert.deepEqual(h.shortcuts().map(r=>r.hint),hints,'the target does not jump when the cue expires');
     }
   }
 });
 
-test('390×844 gold arrow shares the badge action, allows dispatch and never spends on drag',async()=>{
+test('390×844 gold arrow upgrades on tap, allows dispatch and never spends on drag',async()=>{
   for(const mode of ['drag','tap','drift','tip'] as const){
     const drag=mode==='drag';
     const h=await harness(390,844),b=createBattle('A01',{id:'local-upgrade',ruleRevision:'1.8',firstDragCompleted:true});
     h.session.match!.battle=b;
     const camp=h.camp();camp.garrison=UPGRADE[1].threshold;h.draw();
     const r=h.shortcuts()[0]!,hint=r.hint!;assert.ok(hint&&!h.texts.includes('升级'));
-    assert.ok(r.label.includes('金箭头')&&r.label.includes('军徽'));
+    assert.ok(r.label.includes('金箭头')&&!r.label.includes('军徽'));
     assert.ok(hint.x>=0&&hint.x+hint.w<=390&&hint.y>82&&hint.y+hint.h<844-72);
     const badge=(h.view as unknown as {campBadge(c:typeof camp):{x:number;y:number;scale:number}}).campBadge(camp);
     const arrow=upgradeArrowRect(badge);
     const x=mode==='tip'?arrow.x+arrow.w/2:hint.x+hint.w*.8,y=mode==='tip'?arrow.y+1:hint.y+hint.h/2;
-    if(mode==='tip')assert.ok(y<r.y,'the arrow tip sits above the count target');
-    else assert.ok(x>r.x+r.w,'keep the previous outer touch area beyond the badge');
+    assert.ok(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h,'gold arrow hit target stays inside the decoupled region');
     h.view.down(2,x,y);h.draw();
     if(drag){
       const target=b.camps.find(c=>c.id==='A01-N4')!;

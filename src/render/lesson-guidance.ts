@@ -1,6 +1,8 @@
 import type { Battle, Camp } from '../core/types.ts';
 import { CAMP_CONFIG, upgradeRule } from '../core/config.ts';
 import { drillStep, factionOf } from '../core/battle.ts';
+import { connected } from '../core/maps.ts';
+import { cardTargetPreview } from './battle-presentation.ts';
 
 export function drillCue(b:Battle,selected:boolean):string{
   switch(drillStep(b)){
@@ -14,7 +16,7 @@ export function drillCue(b:Battle,selected:boolean):string{
 export const UPGRADE_TIP='轻点军徽右上角的金箭头升级';
 
 interface LessonCue {
-  id:string;message:string;source?:Camp;target?:Camp;upgrade?:Camp;
+  id:string;message:string;source?:Camp;target?:Camp;upgrade?:Camp;order?:'mobilize'|'supply';
 }
 function marchTo(b:Battle,target:Camp):boolean{
   return b.armies.some(a=>a.targetId===target.id&&a.faction==='P'&&a.remainingCount>0);
@@ -37,7 +39,7 @@ export function firstLessonCue(b:Battle):LessonCue|null{
     const source=b.camps.find(c=>c.owner==='P'&&c!==threatened&&c.garrison>=2);
     if(!source)return {id:'defend',message:b.camps.filter(c=>c.owner==='P').length===1?'守住最后一城！先留兵防守，击退蓝军再反攻。':'敌军来袭，先留兵守城。'};
     if(!marchTo(b,threatened))return {id:'defend',message:'敌军来了！沿亮线拖兵增援受袭的城。',source,target:threatened};
-    if(front.garrison<(enemy?.garrison??0))return {id:'defend',message:'援军正在路上，等两军会合再出击。'};
+    return {id:'defend',message:'援军正在路上，等两军会合再出击。'};
   }
   if(front.owner!=='P'){
     if(marchTo(b,front))return {id:'march',message:'半数出征，半数留守。等队伍抵达中城。'};
@@ -47,17 +49,43 @@ export function firstLessonCue(b:Battle):LessonCue|null{
     return {id:'recover',message:'沿亮线反攻中城，打通进攻路线。',source:home,target:front};
   }
   if(!enemy)return null;
+  const sent=Math.floor(front.garrison/2);
+  const attack=():LessonCue=>({id:'attack',source:front,target:enemy,
+    message:`中城攻蓝城 · 派 ${sent} 兵，对方 ${enemy.garrison} 兵`});
+  if(b.armies.some(a=>a.faction==='P'&&a.targetId===front.id&&a.relayTargetId))
+    return {id:'relay',message:'已设续派。援军抵达后，中城会派出一半兵。'};
+  if(sent>enemy.garrison)return attack();
   if(home){
-    const upgrade=upgradeCue(b,home);
-    if(upgrade&&!threatened)return upgrade;
-    const capture=factionOf(b,'P')!.lastActionSequence<=1?'夺城成功！':'';
+    const first=factionOf(b,'P')!.lastActionSequence<=1;
     if(marchTo(b,front)&&front.garrison<enemy.garrison)
-      return {id:'expand',message:capture+'等后方援军到达中城再进攻。'};
-    if(home.garrison>=2&&home.garrison>=front.garrison&&!marchTo(b,front))
-      return {id:'expand',message:capture+'从后城拖到中城补兵，再从中城进攻。',source:home,target:front};
+      return {id:'expand',message:'援军在路上，等抵达中城再进攻。'};
+    if(home.garrison>=2&&(first||home.garrison>=front.garrison)&&!marchTo(b,front))
+      return {id:'expand',message:first?'夺城成功！从后城拖到中城补兵。\n想续派？中城稍停，金环满拖向蓝城':'从后城拖到中城，补兵再攻。',source:home,target:front};
   }
-  if(front.garrison<2)return {id:'wait',message:'等中城补兵，再进攻蓝城。'};
-  return {id:'attack',message:'从中城拖向蓝城进攻。交替补兵、进攻，直到夺城。',source:front,target:enemy};
+  if(!sent)return {id:'wait',message:'等中城补兵，再进攻蓝城。'};
+  return attack();
+}
+
+/** Only used for the first regular fixed opening. No required move or clock gate. */
+export function openingCue(b:Battle):LessonCue|null{
+  if(b.status!=='running')return null;
+  // A late first dispatch still gets its strategy hint while the first army travels.
+  if(b.gameMs>=15000&&!(factionOf(b,'P')!.lastActionSequence===1&&b.armies.some(a=>a.faction==='P')))return null;
+  const source=b.camps.find(c=>c.owner==='P');
+  if(!source)return null;
+  if(!b.hasPlayerDispatch){
+    const half=Math.floor(source.garrison/2);
+    const available=(c:Camp)=>!c.owner&&half>c.garrison&&connected(b,source.id,c.id)&&
+      !b.armies.some(a=>a.targetId===c.id&&a.faction!=='P');
+    const target=b.camps.find(c=>c.type==='archery'&&available(c))??b.camps.find(available);
+    return target?{id:'opening',source,target,message:'从红城拖到亮起的邻城，先抢一城'}:null;
+  }
+  for(const order of ['mobilize','supply'] as const){
+    if(cardTargetPreview(b,order,source).valid){
+      return {id:order,order,message:order==='mobilize'?'点「征兵」再点红城，加快补兵':'点「驰援」再点红城，立即补兵'};
+    }
+  }
+  return null;
 }
 
 export function lessonCue(b:Battle):LessonCue|null{

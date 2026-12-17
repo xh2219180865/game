@@ -98,13 +98,17 @@ test('relay dwell resets when leaving B and cannot arm on a quick return',async(
   h.v.down(1,a.x,a.y);h.v.move(1,b.x,b.y);h.draw(180);h.v.move(1,1,300);h.draw(200);h.v.move(1,b.x,b.y);h.draw(419);
   assert.equal((h.v as any).gesture.relayVia,undefined);h.v.up(1,c.x,c.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,0);
 });
-test('L01 cues follow actual first dispatch, expansion, defence and upgrade without changing battle state',()=>{
+test('L01 cues follow actual first dispatch, expansion, defence and finishing attack without changing battle state',()=>{
   const b=createBattle('L01',{id:'lesson',ruleRevision:'1.8'}),hint=()=>{const before=structuredClone(b),cue=firstLessonCue(b);assert.deepEqual(b,before);return cue!;};
   assert.match(hint().message,/出兵 12，留守 12/);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'L01-P1',targetId:'L01-N1'}).ok);assert.equal(hint().id,'march');
   b.camps[1]!.owner='P';assert.equal(hint().id,'expand');
   b.camps[2]!.garrison=20;assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'E',sequence:1,sourceId:'L01-E1',targetId:'L01-N1'}).ok);assert.equal(hint().id,'defend');
-  b.armies=[];b.camps[0]!.garrison=30;assert.match(hint().id,/upgrade/);
+  b.armies=[];b.camps[0]!.garrison=30;assert.equal(hint().id,'expand');assert.match(hint().message,/金环/);
+  b.camps[1]!.garrison=24;b.camps[2]!.garrison=2;
+  assert.equal(hint().id,'attack');assert.equal(hint().target,b.camps[2]);
+  b.camps[1]!.owner='E';assert.equal(hint().id,'recover');
+  b.camps[0]!.garrison=1;assert.equal(hint().id,'wait');
   for(const id of ['L02','L03','A01'] as const)assert.equal(firstLessonCue(createBattle(id,{id:'other'})),null);
 });
 test('L01 keeps teaching guidance without pausing or adding strategy controls',async()=>{

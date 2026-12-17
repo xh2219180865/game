@@ -612,7 +612,7 @@ for(const reducedMotion of [false,true])test(`P04 H16: mixed tower and volley pr
 test('U15 H17: quiet reduced-motion pressure preserves moving heads, persistent numbers and usable card controls',()=>{
   for(const [width,height]of [[320,568],[375,812],[430,932]]){
     const {s,v,d}=harness();pageProfile(s);const {battle,events}=createStatePressure();
-    s.profile!.activeMatch!.battle=battle;s.profile!.settings={sound:false,vibration:false,reducedMotion:true};s.page='battle';
+    s.profile!.activeMatch!.battle=battle;s.profile!.settings={sound:false,music:false,vibration:false,reducedMotion:true};s.page='battle';
     v.viewport={width:width!,height:height!,top:16,bottom:12};v.events(events);
     const translations:{x:number;y:number}[]=[];d.ctx.translate=(x,y)=>{translations.push({x,y});};
     const onBattlefield=battlefieldAudit(v),probe=d.ctx as CanvasRenderingContext2D&{auditScale:number};let decorativeFigures=0;
@@ -737,10 +737,11 @@ test('F09 F12: committed shots aim tower barrels and lift only the firing archer
     advanceBattle(b,2300);barrels.length=0;v.draw(50001);assert.deepEqual(barrels,[],'no simulated barrel on an idle painted tower');
     const vb=createBattle('A01',{id:'volley-pose',firstDragCompleted:true}),vs=vb.camps.find(c=>c.id==='A01-N2')!,vt=vb.camps.find(c=>c.id==='A01-N5')!;vs.owner='P';vs.garrison=20;vt.owner='E1';vt.feintUntil=10000;s.profile!.activeMatch!.battle=vb;v.draw(0);
     for(let sequence=1;sequence<=armyCount;sequence++){vs.garrison=20;assert.ok(applyBattleAction(vb,{kind:'dispatch',faction:'P',sequence,sourceId:vs.id,targetId:vt.id}).ok);}const shotAt=vb.armies[0]!.volleyCheckAtMs!;const volley=advanceBattle(vb,shotAt);assert.ok(volley.some(e=>e.type==='volley'&&e.amount!>0));v.events(volley);advanceBattle(vb,shotAt+150);
-    bows.length=0;const snapshot=JSON.stringify(vb);v.draw(80);assert.equal(JSON.stringify(vb),snapshot);assert.equal(bows.filter(Boolean).length,reduced||armyCount>40?0:1);assert.ok(bows.length>=armyCount);
-    v.events(volley);bows.length=0;v.draw(90000);assert.equal(bows.filter(Boolean).length,reduced||armyCount>40?0:1);
-    const restored=new GameView(d.ctx,s);bows.length=0;restored.viewport=v.viewport;restored.draw(90001);assert.ok(bows.length>=armyCount&&bows.every(y=>y===0),'restored presentation does not replay old shot poses');
-    advanceBattle(vb,shotAt+300);bows.length=0;v.draw(90002);assert.ok(bows.length>=armyCount&&bows.every(y=>y===0));assert.equal(d.depth(),0);
+    const neutralArchers=vb.camps.filter(c=>c.owner===null&&c.type==='archery'&&c.garrison>0).length;
+    bows.length=0;const snapshot=JSON.stringify(vb);v.draw(80);assert.equal(JSON.stringify(vb),snapshot);assert.equal(bows.filter(Boolean).length,(reduced||armyCount>40?0:1)+neutralArchers);assert.ok(bows.length>=armyCount);
+    v.events(volley);bows.length=0;v.draw(90000);assert.equal(bows.filter(Boolean).length,(reduced||armyCount>40?0:1)+neutralArchers);
+    const restored=new GameView(d.ctx,s);bows.length=0;restored.viewport=v.viewport;restored.draw(90001);assert.ok(bows.length>=armyCount&&bows.filter(Boolean).length===neutralArchers,'restored presentation does not replay old shot poses');
+    advanceBattle(vb,shotAt+300);bows.length=0;v.draw(90002);assert.ok(bows.length>=armyCount&&bows.filter(Boolean).length===neutralArchers);assert.equal(d.depth(),0);
   }
 });
 test('G4.1: persistent camp symbols survive absent transient events and disappear with their authoritative timers',()=>{
@@ -1244,7 +1245,7 @@ test('U01: home prioritizes unread reports and pending rewards on the main actio
 });
 test('U02: the home action starts the first lesson or a formal battle directly',async()=>{
   for(const returning of [false,true]){const {s,v,d}=harness();await s.load();if(returning){s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];}
-    v.draw(0);assert.ok(d.labels.includes(returning?'出征迎战':'开始首战 · 拖兵夺城'));v.regions.find(r=>r.id==='primary')!.run();assert.notEqual(s.page,'prepare');await idle(s);if(returning)assert.equal(s.match!.battle.ruleRevision,'1.8');assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,returning?'A01':'L01');}
+    v.draw(0);assert.ok(d.labels.includes(returning?'进军逐鹿中原':'开始首战 · 拖兵夺城'));v.regions.find(r=>r.id==='primary')!.run();assert.notEqual(s.page,'prepare');await idle(s);if(returning)assert.equal(s.match!.battle.ruleRevision,'1.8');assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,returning?'A01':'L01');}
 });
 test('Q02: a fourth-place result at zero or three points explains the floor and displays only the actual deduction',async()=>{
   for(const points of [0,3]){
@@ -1278,12 +1279,12 @@ test('T05 T07: first-lesson wins and replay offer formal preparation without ext
     for(let frame=0;frame<40&&s.page==='battle';frame++){s.tick(250);await idle(s);}assert.equal(s.page,'result');assert.equal(s.profile!.latestResult!.result!.independentWinner,'P');assert.deepEqual(s.profile!.tutorialFirstWins,['L01']);assert.deepEqual(s.profile!.unlockedCardIds,[...CARD_IDS]);
     assert.equal(s.profile!.rankPoints,0);assert.equal(s.profile!.qualifiedArenaWins,0);assert.equal(s.profile!.formalCompleted,0);assert.equal(s.profile!.choice,null);assert.ok(!('activeInventory' in s.profile!));assert.ok(Object.values(s.profile!.passiveLevels).every(n=>n===0));
     if(attempt===0){
-      v.draw(0);assert.equal(v.regions.find(r=>r.id==='again')!.label,'继续下一课');v.regions.find(r=>r.id==='again')!.run();await idle(s);assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,'L02');assert.equal(s.profile!.latestResult!.resultAcknowledged,true);
+      v.draw(0);v.regions.find(r=>r.id==='result-details')!.run();v.draw(1);assert.equal(v.regions.find(r=>r.id==='again')!.label,'继续下一课');v.regions.find(r=>r.id==='again')!.run();await idle(s);assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,'L02');assert.equal(s.profile!.latestResult!.resultAcknowledged,true);
       // Leave the second lesson through the real pause-forfeit flow before replaying L01.
       await s.pause();v.draw(0);v.regions.find(r=>r.id==='forfeit')!.run();v.draw(0);v.regions.find(r=>r.id==='modal-confirm')!.run();await idle(s);assert.equal(s.page,'home');
     }else{
       // Replaying a completed lesson is a temporary practice: no extra rewards and no lesson gating.
-      v.draw(0);assert.equal(v.regions.find(r=>r.id==='again')!.label,'继续下一课');v.regions.find(r=>r.id==='again')!.run();await idle(s);assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,'L02');assert.equal(s.profile!.latestResult!.resultAcknowledged,true);
+      v.draw(0);v.regions.find(r=>r.id==='result-details')!.run();v.draw(1);assert.equal(v.regions.find(r=>r.id==='again')!.label,'继续下一课');v.regions.find(r=>r.id==='again')!.run();await idle(s);assert.equal(s.page,'battle');assert.equal(s.match!.battle.mapId,'L02');assert.equal(s.profile!.latestResult!.resultAcknowledged,true);
       await s.pause();v.draw(0);v.regions.find(r=>r.id==='forfeit')!.run();v.draw(0);v.regions.find(r=>r.id==='modal-confirm')!.run();await idle(s);assert.equal(s.page,'home');
       v.draw(0);v.regions.find(r=>r.id==='home-prepare')!.run();assert.equal(s.page,'prepare');
     }

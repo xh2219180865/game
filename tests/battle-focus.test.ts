@@ -21,6 +21,7 @@ async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promi
 for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]] as const)test(`camp card ${width}: real tap opens one bounded overlay, keeps battle live and rejects click-through`,async()=>{
   const h=await setup(width,height),{s,v,d,find,open,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!;c.garrison=30;
   const before=JSON.stringify(b);open(c.id);assert.equal(s.page,'battle');assert.equal(b.status,'running');assert.equal(JSON.stringify(b),before);
+  assert.equal(v.aiming,true,'camp detail card slows simulation clock for reading');
   const surface=find('camp-detail-surface');assert.ok(surface.w<=320&&surface.h<=300);assert.ok(surface.y>=44&&surface.y+surface.h<=height-28);
   assert.ok(!v.regions.some(r=>['back','camp-details','army-list'].includes(r.id)));assert.equal(v.regions.filter(r=>r.id==='close-camp').length,1);
   for(const label of ['产兵速率','驻军 / 容量','30 / 50','城防能力','升级 -10 兵','×']){const t=d.texts.find(t=>t.text===label);assert.ok(t?.visible,label);assert.ok(t.left>=surface.x&&t.right<=surface.x+surface.w);}
@@ -58,7 +59,7 @@ test('390×844: tapping the fitting selects, the top bar spends once at each tie
     camp().garrison=threshold;draw();const details=find('open-camp-details'),upgrade=find('upgrade');
     assert.equal(upgrade.label,`升级 -${cost} 兵`);assert.ok(upgrade.x>=details.x+details.w&&upgrade.h>=44&&upgrade.x+upgrade.w<390);
     const fitting=find(`ability-${camp().id}`),badge=find(`upgrade-camp-${camp().id}`);
-    assert.ok(fitting.y+fitting.h<badge.y&&fitting.x>=0&&fitting.x+fitting.w<=390);
+    assert.ok((fitting.x+fitting.w<=badge.x||fitting.y+fitting.h<=badge.y)&&fitting.x>=0&&fitting.x+fitting.w<=390);
     const edge=fitting.x+.1,cy=fitting.y+fitting.h/2;
     v.down(19,edge,cy);v.up(19,edge,cy);await idle(s);assert.equal(camp().tier,tier);
     const stale=upgrade.run;tap('open-camp-details');stale();await idle(s);assert.equal(camp().tier,tier);
@@ -77,9 +78,18 @@ test('v1.8 card tracks active recruitment to its extended cap, exhausted budget 
   c.garrison=20;c.feintUntil=2000;draw();assert.ok(d.texts.some(t=>t.text==='0.00 兵/秒'));assert.ok(d.texts.some(t=>t.text==='压制中'));
   c.feintUntil=0;c.bonusBudget={numerator:'0',denominator:'1'};draw();assert.ok(d.texts.some(t=>t.text==='1.17 兵/秒'));
 });
-test('pause: in-flight count stays in the pause panel without a full-screen army entry',async()=>{
-  const h=await setup(),{s,v,d,find,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!;
+test('pause: in-flight count stays in the pause panel without a full-screen army entry, scrollbar stays inside panel and details survive settings round-trip',async()=>{
+  const h=await setup(390,844),{s,v,d,find,draw}=h,b=s.match!.battle,c=b.camps.find(c=>c.owner==='P')!;
+  const rects:{x:number;y:number;w:number;h:number;fill:unknown}[]=[];
+  const origFillRect=d.ctx.fillRect.bind(d.ctx);
+  d.ctx.fillRect=((x:number,y:number,w:number,height:number)=>{rects.push({x,y,w,h:height,fill:d.ctx.fillStyle});origFillRect(x,y,w,height);}) as typeof d.ctx.fillRect;
   assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:c.id,targetId:neighbors(b,c.id)[0]!,faction:'P',sequence:1}).ok);
-  await s.pause();draw();find('pause-details').run();v.wheel(10000);draw();const before=JSON.stringify(s.match!.battle);
+  await s.pause();draw();find('pause-details').run();v.wheel(10000);rects.length=0;draw();const before=JSON.stringify(s.match!.battle);
   assert.ok(d.texts.some(t=>t.text==='在途行军 1 队'));assert.ok(!v.regions.some(r=>r.id.startsWith('army-')));s.tick(250);assert.equal(JSON.stringify(s.match!.battle),before);assert.ok(find('resume'));
+  const pw=Math.min(296,390-32),panelRight=(390-pw)/2+pw;
+  const scrollbars=rects.filter(r=>r.w===2&&r.h>=24&&r.fill==='#C1A16E99');
+  for(const bar of scrollbars)assert.ok(bar.x+bar.w<panelRight,`scrollbar x=${bar.x} must stay inside pause panel right=${panelRight}`);
+  find('pause-settings').run();draw();assert.equal(s.page,'settings');
+  find('back').run();draw();assert.equal(s.page,'pause');
+  assert.ok(d.texts.some(t=>t.text==='在途行军 1 队'),'returning from settings keeps battle intel expanded');
 });

@@ -2,7 +2,7 @@ import {parseCampaign,scoreOf} from './campaign.ts';
 import {knownWins} from './cosmetics.ts';
 import {isPreset,RANDOM_TEMPLATES,TEMPLATE_MAPS,TOPOLOGY_NAMES} from './topology.ts';
 import {betterScore,type WeekBest} from './weekly-honors.ts';
-import type {Profile} from './progress.ts';
+import type {Profile,Settlement} from './progress.ts';
 import type {MapId,TopologyTemplate} from './types.ts';
 
 export const MAIN_ROUTE=[...RANDOM_TEMPLATES,'guandu','chibi','hulao'] as const;
@@ -29,6 +29,30 @@ export function openStages(p:Profile):number{
 }
 
 export const STAGE_GOALS={radial:'派兵进前二',pass:'派兵独胜',poisson:'派兵独胜',guandu:'派兵独胜',chibi:'派兵独胜',hulao:'派兵独胜'} as const;
+export function conquestProgress(p:Profile){
+  const missing=MAIN_ROUTE.filter(key=>!p.conquest?.best[key]?.won);
+  const last=MAIN_ROUTE[MAIN_ROUTE.length-1]!;
+  const finished=!!p.conquest?.best[last]?.won;
+  const recommended=finished?missing[0]??last:MAIN_ROUTE[Math.max(0,openStages(p)-1)]!;
+  return {recommended,finished,cleared:MAIN_ROUTE.length-missing.length,complete:!missing.length};
+}
+
+// A random map can share the fixed map's ID. Inspect the settled topology, not the current selection.
+export function reportStage(record:Settlement){
+  if(record.modeId!=='arena-four'||record.settlementKind!=='natural'||record.daily||record.challengeCode)return;
+  const spec=parseCampaign(record.campaignCode)?.topology;
+  if(spec&&isPreset(spec)&&TEMPLATE_MAPS[spec.template]===record.mapId)return spec.template;
+}
+
+export function stageDestination(p:Profile,stage:TopologyTemplate,record:Settlement){
+  if(record.openedStage)return record.openedStage;
+  const progress=conquestProgress(p);
+  if(record.result?.independentWinner==='P'&&progress.finished){
+    if(progress.complete)return null;
+    if(stage===MAIN_ROUTE[MAIN_ROUTE.length-1])return progress.recommended;
+  }
+  return stage;
+}
 export function lockReason(p:Profile,template:TopologyTemplate):string|null{
   const index=MAIN_ROUTE.indexOf(template);
   if(index<openStages(p))return null;

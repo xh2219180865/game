@@ -44,7 +44,7 @@ const internalFields=[
   'transaction','watchReward','weekBoundary','weekNotice',
   // Puzzle previews and temporary runs never enter a save.
   'puzzle','puzzlePage','puzzlePreview','puzzleReport','puzzleSite','todayPuzzle','openPuzzle','startPuzzle',
-  'positions','solution','opening','practice','steps','waves',
+  'positions','solution','opening','practice','steps','waves','waitingStart','beginPuzzleClock',
   // GameView and local UI state
   'activeAccents','activeCard','armyLabels','board','boardHeaderHeight','boardScale','box','button',
   'cachedBoundary','campBadge','campDetailCard','campRate','campSummary','campUpgradeReady','cardHintY',
@@ -62,7 +62,16 @@ const internalFields=[
   'rewardPrompt','selectStrategy','settingPosition','shareResult','showCityHint','shownModal',
   'strategyCarousel','strategyContent','strategyHeight','strategyRegion','syncMatch',
   'targetHalo','text','threats','toastPage','toastUntil','troopGains','upgradeButton','upgradeFace',
-  'wardrobe','wide',
+  'wardrobe','wide','fromChallenges','atlasSection','openFriends','openAtlas','continueResult',
+  'playAfterResult','conquestHome','reportCache','routeLabel','reportRewards','toggleResultDetails',
+  'returnToConquest','showHelp','cancelLostRelay','armyBadges','toggleDeck','homeInvite','maneuverTarget',
+  'drawNeutralSentry','bgmVoices','bgmStep','bgmNextAt','bgmMode','musicTick','stopMusic','stopEffects','removeBgm','emitBgm',
+  'alternative','tease','chapter','subtitle','milestone','accent','created','settlingInterval','openingInterval',
+  'strongNeutralAt','settlingUntil','openingUntil','reserveHeading','formation','anchor',
+  'columns','column','starters','preferredAttackFloor','cancelLabel','thresholdReduction','mobilizeAt',
+  'upgradeGap','thread','emphasized','feetOffset','buildingId','firstAt','stagger','bridges','landforms',
+  'symbol','angle','recommended','lessonBase','lessonCavalry','closeHelp','acknowledgeWeeklyHonors',
+  'tier2At','tier3At','campShare','campLead','troopShare','troopRatio','leaderBonus','weakPenalty','finishBonus',
   // Effects, audio and presentation models
   'afterResume','context','playFeedback','available','bannerAge','boosted','burst','cancel','color','consume','createContext',
   'cursor','description','dismiss','drawSlot','drumEnds','drumTicks','emit','emphasis','entered','events',
@@ -83,6 +92,7 @@ const nativeKeys=[
   'ellipse','rotate','drawImage','lineCap','lineJoin','bezierCurveTo','createRadialGradient','shadowOffsetX','shadowOffsetY',
   'fillStyle','strokeStyle','beginPath','addColorStop','lineWidth','lineTo','globalAlpha','restore',
   'stroke','fillRect','moveTo','quadraticCurveTo','translate','createLinearGradient','closePath','setLineDash',
+  'setValueAtTime','disconnect','currentTime','frequency',
 ];
 // Computed keys reuse the same strings in object literals and property access.
 // Serialized fields, including puzzle scores, keep their original spelling.
@@ -140,7 +150,8 @@ const sharedKeys=[
   'reducedMotion','durationMs','topology','mobilizeUntil','rampartUntil','strategyStats','sourceId',
   'latestResult','tutorialFirstWins','activeMatch','arrivalAtMs','resultAcknowledged',
   'awaitingFirstDispatch','lastActionSequence','hasPlayerDispatch','strategyVersion','dailyChallenge',
-  'challengeCode','relayTargetId','candidateIds','maxObservedTime','recallUntil','unlockedActiveManeuvers'];
+  'challengeCode','relayTargetId','candidateIds','maxObservedTime','recallUntil','unlockedActiveManeuvers','music',
+  'summary','valid','cards','stone','tower','grain','archery','guandu','ambush','first','protection','danger','prize'];
 nativeKeys.push(...sharedKeys);
 const aliases=Object.fromEntries(nativeKeys.map(key=>[key,'__wxCanvas_'+key]));
 const minifyWechat={format:'iife',target:'es2020',minify:true,charset:'utf8'};
@@ -166,9 +177,33 @@ const literals=[
   'center','barracks','dispatch','arena-four','barrage','battle','tower-shot','prepare','pending',
   'fortification','feint','mobilize','march','upgrade','running','capture','ambush','arrival',
   'round','result','garrison-loss','right','natural','stone','rampart','supply','archery','secondary',
+  'army-loss','terrain-plains','logistics','primary','recovery','passive','horizontal','upgrade-camp-',
+  'recall','radial','volley','middle','cavalry','eliminated','relay','tower','settings','order-archive',
+  'choice-reroll','farming','tutorial','terrain-desert','finished','terrain-snow','infantry','card',
+  'war-table','preset','last-camp','garrison-change','silk-texture','merit-double','library','production',
+  'relay-mark-','fort','fire-spread','expired','guandu','grain','home','stratagem','sharpshooter',
+  'poisson','integrity','cancel-relay','active','selected','map-reroll','left','ability-','random',
+  'stretch','result-home','quiet','pause','nav-mansion','nav-library','command','camp-fort-3','fx-flame',
+  'deadline','invitation','forfeit','field-tent','challenges','atlas','appearance','formal','bottom',
+  'friendly','backward','puzzle','diversion','claimed','bulwark','arrow','wood','plain','guard','drum',
+  'spoils','banner','tactical','mountain','loading','hulao','daily','cover','cooldown','compact','chibi',
+  'string','boolean','fire','function','pass','object','date','spark','back','title','enemy','again','smoke',
+  'ranks','sine','iron','elite','paused','refund','rock','merit','number','normal','tc-v1','changed',
+  'beginner','lesson','A03-N6','archer','rookie','completed','reducedMotion','offensive','abandon-choice',
+  '600 11px sans-serif','600 12px sans-serif','#FFE09A','#FFE9AA','#FFF1D4','#B99A60','#DCCCAA',
+  '#FFFFFF','#FFE5A000','#CAAF7C77','#15110FEF','派兵独胜','兵法图鉴','返回布阵','策阵配置异常',
+  '请选择敌方营地','夺下底部中营','对局已变化','练兵解锁顺序异常','帮助与规则','放弃奖励',
+  '超过 24 小时不能续战，请确认放弃或保留待处理','并列第一','结束超时对局','记录数值超出安全范围，请恢复存档',
+  '设备时间早于已记录周，请校准时间','本局进行中，结束后可更换外观。','当前微信版本不支持输入战役令',
+  'px Arial, sans-serif','中转城已有续派，请先取消','受到火攻时，无法施放铁壁','700 14px sans-serif',
+  '前往战前布阵','请先通关新兵演武第 1 课','同图挑战','先用火烧连营压制敌城','unit-archer','camp-barracks-3',
+  '请先拖到提示的营地','并列第一，不计独胜','清除全部本地记录？','战报过程记录异常','随机首图军功异常',
+  '城数与总兵力相同','公平挑战','六境皆定','保存中…','每日一图','稍后领 · 回首页','请选择己方营地','首课通关后解锁',
+  'assets/props/prop_tower.png','assets/props/prop_stone.png','assets/props/prop_grain.png',
+  'assets/props/prop_fire.png','assets/props/prop_wood.png','assets/props/prop_drum.png',
 ];
 const names=Object.fromEntries(literals.map((value,i)=>[value,`__wxValue${i}`]));
-const pooled=marked.replace(new RegExp(`"(${literals.join('|')})"`,'g'),(_,value)=>` ${names[value]} `);
+const pooled=marked.replace(new RegExp(`"(${literals.join('|')})"(?!:)`,'g'),(_,value)=>` ${names[value]} `);
 const define=Object.fromEntries(literals.map(value=>[names[value],JSON.stringify(value)]));
 const expanded=await transform(pooled,{define});
 if(expanded.code!==(await transform(marked)).code)throw Error('WeChat literal pooling changed the program');

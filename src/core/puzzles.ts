@@ -19,6 +19,7 @@ export interface Puzzle {
 export interface PuzzleBest {date:string;id:string;moves:number}
 export interface PuzzleRun {
   date:string; puzzle:Puzzle; practice:boolean; steps:PuzzleStep[];
+  waitingStart?:boolean;
   outcome?:'cleared'|'failed'|'expired';
 }
 

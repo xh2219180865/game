@@ -96,7 +96,7 @@ function resize():void{
   view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom:Math.max(12,bottom)};
   view.cancel();
 }
-wx.onTouchStart(e=>{if(hidden)return;if(session.profile?.settings.sound){audio.unlock();audio.click(true);}for(const t of e.changedTouches)view.down(t.identifier,t.clientX,t.clientY);});
+wx.onTouchStart(e=>{if(hidden)return;if(session.profile?.settings.sound||session.profile?.settings.music){audio.unlock();if(session.profile?.settings.sound)audio.click(true);}for(const t of e.changedTouches)view.down(t.identifier,t.clientX,t.clientY);});
 wx.onTouchMove(e=>{for(const t of e.changedTouches)view.move(t.identifier,t.clientX,t.clientY);});
 wx.onTouchEnd(e=>{for(const t of e.changedTouches)view.up(t.identifier,t.clientX,t.clientY);});
 wx.onTouchCancel(e=>{for(const t of e.changedTouches)view.cancel(t.identifier);});
@@ -110,7 +110,8 @@ wx.onShow(options=>{
 if(typeof wx.onWindowResize==='function')wx.onWindowResize(resize);
 function frame():void{
   const now=Date.now();if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!hidden)session.tick(Math.min(250,Math.max(0,now-last)),view.aiming);last=now;
-  if(!session.profile?.settings.sound)audio.stop();
+  if(!session.profile?.settings.sound){if(audio.stopEffects)audio.stopEffects();else audio.stop();}
+  audio.musicTick?.(!!session.profile?.settings.music&&!hidden&&view.viewportUsable,session.page,session.match?.battle);
   // Resizing can pause a resumed match before its first battle frame.
   const page=view.viewportUsable?session.page:null;
   if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();

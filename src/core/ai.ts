@@ -327,7 +327,7 @@ function chooseFromSnapshot(b: Battle, id: FactionId, predictions:Map<number,Bat
   if(elite&&muster)return muster;
   const safety=forecast(b,b.gameMs+8000);
   const upgrades=owned.filter(c=>{
-    if(c.tier===3)return false;
+    if(c.tier===3||b.mapId==='L01')return false;
     // In Guandu a charge from an adjacent cavalry camp can arrive before
     // the next decision. A burning camp cannot replenish the upgrade cost.
     if(b.mapId==='A04'&&b.ai?.version===2&&c.feintUntil>b.gameMs&&

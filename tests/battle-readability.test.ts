@@ -183,3 +183,55 @@ test('a hold consumes release on its own slot, Escape and cancellation clear it,
   assert.ok(!draw(4000).includes(line));assert.equal(v.card,'supply');
   v.cancel(1);assert.deepEqual(b,before);
 });
+
+test('camp troop plaques render above passing army banners and crowded crossings keep banners clear of badges',()=>{
+  const b=createBattle('A01',{id:'avoid-badge',firstDragCompleted:true});
+  const source=b.camps.find(c=>c.id==='A01-P1')!,target=b.camps.find(c=>c.id==='A01-N2')!;
+  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sourceId:source.id,targetId:target.id,sequence:1}).ok);
+  const {v,d,draw}=battlefield(b,390,true);
+  b.gameMs=1200;draw(1200);
+  const armyIdx=d.texts.findIndex(t=>t.text==='10');
+  const campIdx=d.texts.findIndex(t=>t.text===String(target.garrison));
+  assert.ok(armyIdx>=0&&campIdx>armyIdx,'camp garrison numbers draw above passing army pennants');
+  for(const [i,id] of ['A01-E1','A01-E2'].entries()){
+    const c=b.camps.find(camp=>camp.id===id)!;
+    assert.ok(applyBattleAction(b,{kind:'dispatch',faction:c.owner!,sourceId:c.id,targetId:neighbors(b,c.id)[0]!,sequence:i+1}).ok);
+  }
+  b.gameMs=1600;draw(1600);
+  const probe=v as unknown as {
+    armyBadges:Map<string,{x:number;y:number;w:number;h:number}>;
+    campBadge(c:typeof source):{x:number;y:number;scale:number};
+  };
+  for(const armyRect of probe.armyBadges.values()){
+    for(const camp of b.camps){
+      const badge=probe.campBadge(camp),r=17*badge.scale;
+      const box={x:badge.x-r,y:badge.y-r,w:2*r,h:2*r};
+      const hit=armyRect.x<box.x+box.w&&armyRect.x+armyRect.w>box.x&&armyRect.y<box.y+box.h&&armyRect.y+armyRect.h>box.y;
+      assert.equal(hit,false,`crowded army label must not cover ${camp.id} troop count`);
+    }
+  }
+});
+
+test('neutral camps render troop-type sentries from battlefield unit sprites without adding floating text',async()=>{
+  const {ART_SOURCES,loadArt}=await import('../src/render/assets.ts');
+  const {BATTLE_SPRITE_CROPS}=await import('../src/render/battle-sprite-regions.ts');
+  await loadArt(()=>{
+    const image={width:256,height:256,onload:null as ((e:Event)=>void)|null,onerror:null,src:''};
+    queueMicrotask(()=>image.onload?.(new Event('load')));
+    return image as unknown as HTMLImageElement;
+  });
+  const b=createBattle('A02',{id:'neutral-sentry',firstDragCompleted:true});
+  const {d,draw}=battlefield(b,390,true);
+  const crops:string[]=[];
+  const orig=d.ctx.drawImage.bind(d.ctx);
+  d.ctx.drawImage=((img:CanvasImageSource,...args:number[])=>{
+    if((img as HTMLImageElement).src===ART_SOURCES.battlefield)crops.push(args.slice(0,4).map(n=>Math.round(n)).join(','));
+    return orig(img,...args as [number,number]);
+  }) as typeof d.ctx.drawImage;
+  const texts=draw(0);
+  assert.deepEqual(texts.filter(t=>/^(?:步|弓|骑|卫|铁卫)$/.test(t)),[]);
+  for(const unit of ['unit-infantry','unit-cavalry','unit-guard'] as const){
+    const expected=BATTLE_SPRITE_CROPS[unit].map(v=>Math.round(v*256)).join(',');
+    assert.ok(crops.includes(expected),`neutral ${unit} sentry sprite drawn`);
+  }
+});

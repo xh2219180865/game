@@ -262,7 +262,7 @@ export function validateProfile(value:unknown):asserts value is Profile {
     requireValue([r.requestedMerit,r.appliedMerit,r.meritBefore,r.meritAfter].every(integer)&&r.requestedMerit===weeklyMerit(r.champions,r.passiveLevels)&&r.appliedMerit===Math.min(r.requestedMerit,Number.MAX_SAFE_INTEGER-r.meritBefore)&&r.meritAfter===r.meritBefore+r.appliedMerit&&p.highestRankPoints>=r.meritAfter,'周封赏军功异常');
   }
   for(const id of PASSIVE_IDS)requireValue(p.passiveLevels[id]===0||unlocked.includes(id),'未解锁被动存在层数');
-  requireValue(record(p.settings)&&['sound','vibration','reducedMotion'].every(k=>typeof (p.settings as unknown as Record<string,unknown>)[k]==='boolean'),'设置异常');
+  requireValue(record(p.settings)&&['sound','music','vibration','reducedMotion'].every(k=>typeof (p.settings as unknown as Record<string,unknown>)[k]==='boolean'),'设置异常');
   requireValue(record(p.leaderboard)&&typeof p.leaderboard.optedIn==='boolean'&&['off','pending','synced','error'].includes(p.leaderboard.syncStatus)
     &&(p.leaderboard.pendingWins===null||integer(p.leaderboard.pendingWins))&&(p.leaderboard.lastSuccessAt===null||integer(p.leaderboard.lastSuccessAt)),'榜单偏好异常');
   if(p.activeMatch!==null){

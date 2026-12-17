@@ -1,4 +1,4 @@
-import {MAIN_ROUTE,openStages,fixedTemplate,lockReason,restoreConquest} from '../core/conquest.ts';
+import {conquestProgress,fixedTemplate,lockReason,reportStage,restoreConquest,stageDestination} from '../core/conquest.ts';
 import {observeFinale} from './finale-review.ts';
 import {acknowledgeHonors} from '../core/weekly-honors.ts';
 import { AIM_SPEED_PERCENT, DEFAULT_MATCH_DURATION, type MatchDuration } from '../core/pace.ts';
@@ -16,7 +16,7 @@ import { GUANDU, HULAO, copyTopology, randomTopology, generateTopology, isPreset
 import {dailyPuzzle,preparePuzzle,puzzleCleared,type PuzzleRun,type PlayerOrder} from '../core/puzzles.ts';
 import { advanceSimulation,cloneBattle } from '../core/ai.ts';
 import { applyBattleAction, createBattle, factionOf } from '../core/battle.ts';
-import { battleMap, MAPS, nextFormalMap } from '../core/maps.ts';
+import { battleMap, MAPS } from '../core/maps.ts';
 import { BASE_ACTIVE_IDS, emptyPassives, weeklyPassives } from '../core/config.ts';
 import { CARDS, canRefreshChoice, refreshChoice, passiveLevel, claimChoice, syncManeuverUnlocks, syncUnlocks, freshProfile, lessonOpen, observeTime, settleMatch, weekIdAt } from '../core/progress.ts';
 import { beijingDateAt, nextWeekAt, type Match, type Profile } from '../core/progress.ts';
@@ -37,8 +37,8 @@ export class GameSession {
   private regularDuration:MatchDuration=DEFAULT_MATCH_DURATION;
   private dailySelected=false;
   get mapMode(){return this.dailySelected?'daily':this.regularMode;}
-  get aiDifficulty(){return this.dailySelected?DAILY_DIFFICULTY:this.regularDifficulty;}
-  get matchDuration(){return this.dailySelected?DAILY_DURATION:this.regularDuration;}
+  get aiDifficulty(){return this.dailySelected?DAILY_DIFFICULTY:this.challenge?.difficulty??this.profile?.activeMatch?.battle.ai?.difficulty??this.regularDifficulty;}
+  get matchDuration(){return this.dailySelected?DAILY_DURATION:this.challenge?.durationMs??this.profile?.activeMatch?.battle.pace?.durationMs??this.regularDuration;}
   challenge:Campaign|null=null;
   deferredChallenge:string|null=null;
   challengeInvitation:string|null=null;
@@ -173,7 +173,6 @@ export class GameSession {
     this.regularMode=isPreset(campaign.topology)?'preset':'random';
     // Editing the match conditions leaves the imported map (including old generators) intact.
     this.selectedTopology=copyTopology(campaign.topology);
-    this.regularDuration=campaign.durationMs;this.regularDifficulty=campaign.difficulty;
   }
   preparationCode():string|null{
     if(!this.profile||this.match)return null;
@@ -383,8 +382,13 @@ export class GameSession {
     const now=this.options.now(),battle=cloneBattle(today.opening);
     battle.id+='/'+(++this.practiceVersion);
     this.temporary={battle,modeId:'tutorial',rankedCommitment:false,realStartedAt:now,startWeekId:weekIdAt(now),
-      puzzle:{date,puzzle:today.puzzle,practice,steps:[]}};
+      puzzle:{date,puzzle:today.puzzle,practice,steps:[],waitingStart:true}};
     this.inputSequence=0;this.aimRemainder=0;this.page='battle';return true;
+  }
+  beginPuzzleClock():boolean{
+    if(!this.puzzleRun?.waitingStart||this.page!=='battle'||this.match?.battle.status!=='running')return false;
+    this.puzzleRun.waitingStart=false;
+    return true;
   }
   weekNotice=false;
   get hasWeeklyActivity():boolean{
@@ -491,7 +495,7 @@ export class GameSession {
       this.leaveInvitation();
       this.dailySelected=!!p.activeMatch?.battle.dailyAffix;
       if(p.activeMatch){
-        if(!this.dailySelected){
+        if(!this.dailySelected&&!p.activeMatch.challengeCode){
           if(p.activeMatch.battle.ai)this.regularDifficulty=p.activeMatch.battle.ai.difficulty;
           this.regularDuration=p.activeMatch.battle.pace?.durationMs??DEFAULT_MATCH_DURATION;
         }
@@ -627,7 +631,10 @@ export class GameSession {
     if(this.temporary){
       const r=applyBattleAction(match.battle,action);
       if(!r.ok){this.options.notify(r.reason);return false;}
-      this.puzzleRun?.steps.push({atMs:match.battle.gameMs,move:{...input}});
+      if(this.puzzleRun){
+        this.puzzleRun.waitingStart=false;
+        this.puzzleRun.steps.push({atMs:match.battle.gameMs,move:{...input}});
+      }
       this.options.events(r.events);return true;
     }
     const id=match.battle.id,version=this.practiceVersion;let events:BattleEvent[]=[];
@@ -649,7 +656,7 @@ export class GameSession {
       if(now>=boundary||now<boundary-7*86400000){void this.transaction(()=>{});return;}
     }
     if(this.page!=='battle'||!this.match)return;
-    const b=this.match.battle;if(b.status!=='running')return;
+    const b=this.match.battle;if(b.status!=='running'||this.puzzleRun?.waitingStart)return;
     try{
       observeFinale(b,this.match.review);
       const before=b.gameMs;
@@ -728,11 +735,41 @@ export class GameSession {
     });this.enteringBattle--;
     if(ok&&version===this.practiceVersion&&!this.temporary)this.page='battle';
   }
+  returnToConquest():void{
+    if(this.match||this.busy||this.error||!this.profile)return;
+    this.leaveInvitation();
+    this.dailySelected=false;this.regularMode='preset';this.mapTemplate=null;this.selectedTopology=null;
+  }
   async acknowledge(destination:Page='home'):Promise<void>{
     this.replayAfterClaim=null;
     if(this.temporary){this.temporary=null;this.page=this.profile?destination:'recovery';return;}
     const version=this.practiceVersion;
-    if(await this.transaction(p=>{if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary)this.page=destination;
+    if(await this.transaction(p=>{if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary){
+      this.page=destination;
+      if(destination==='home'&&!this.challengeBlocked)this.returnToConquest();
+    }
+  }
+  async continueResult():Promise<void>{
+    const record=this.profile?.latestResult;
+    if(!record||this.page!=='result'||this.busy||this.rewardBusy||this.error||this.match||this.profile?.choice?.state==='pending')return;
+    const version=this.presentationVersion;
+    await this.acknowledge();
+    if(version===this.presentationVersion)await this.playAfterResult(record.matchId);
+  }
+  private async playAfterResult(matchId:string):Promise<void>{
+    const p=this.profile,record=p?.latestResult;
+    if(!p||!record||record.matchId!==matchId||this.page!=='home'||this.challengeBlocked)return;
+    if(record.daily||record.challengeCode){await this.restartChallenge(matchId);return;}
+    const stage=reportStage(record);
+    if(stage){
+      const target=stageDestination(p,stage,record);
+      if(!target){this.mapTemplate=null;this.page='home';return;}
+      if(!this.selectMap(target,'preset'))return;
+    }else{
+      const spec=parseCampaign(record.campaignCode)?.topology;
+      if(spec&&!isPreset(spec)&&!this.selectMap(spec.template,'random'))return;
+    }
+    await this.startFormal();
   }
   async claim(id:CardId,next:'home'|'again'|'atlas'='home'):Promise<void>{
     const choiceId=this.profile?.choice?.choiceId;if(!choiceId)return;
@@ -749,17 +786,24 @@ export class GameSession {
         if(next==='atlas'){this.returnPage='home';this.lessonsExpanded=false;this.page='atlas';return;}
         const record=p.latestResult;
         if(next==='again'||replay===p.choice.matchId){
-          if(record?.matchId!==p.choice.matchId)return;
-          if(record.daily||record.challengeCode)await this.restartChallenge(record.matchId);
-          else if(record.openedStage)this.page='prepare';
-          else await this.startFormal();
+          if(record)await this.playAfterResult(p.choice.matchId);
           return;
         }
       }
+      if(!this.challengeBlocked)this.returnToConquest();
       if(presentationVersion===this.presentationVersion&&before!==null&&after===before+1&&p?.choice?.choiceId===choiceId&&p.choice.state==='claimed'&&p.choice.weekId===p.weekId)this.options.present?.({kind:'passive-claim',choiceId,cardId:id as PassiveCardId,before,after});
     }
   }
-  async abandonChoice():Promise<void>{this.replayAfterClaim=null;const version=this.practiceVersion;if(await this.transaction(p=>{if(p.choice?.state==='pending')p.choice.state='abandoned';if(p.latestResult)p.latestResult.resultAcknowledged=true;})&&version===this.practiceVersion&&!this.temporary)this.page='home';}
+  async abandonChoice():Promise<void>{
+    this.replayAfterClaim=null;
+    const version=this.practiceVersion;
+    if(await this.transaction(p=>{
+      if(p.choice?.state==='pending')p.choice.state='abandoned';
+      if(p.latestResult)p.latestResult.resultAcknowledged=true;
+    })&&version===this.practiceVersion&&!this.temporary){
+      this.page='home';this.returnToConquest();
+    }
+  }
   async forfeit():Promise<void>{
     if(this.puzzleRun){await this.acknowledge('puzzle');return;}
     if(this.temporary){this.openLessons();return;}
@@ -794,8 +838,6 @@ export class GameSession {
   get nextMap():MapId{
     const p=this.profile;
     if(!p)return 'A01';
-    const n=openStages(p);
-    if(n===MAIN_ROUTE.length&&MAIN_ROUTE.every(key=>p.conquest?.best[key]?.won))return nextFormalMap(p.formalCompleted);
-    return TEMPLATE_MAPS[MAIN_ROUTE[Math.max(0,n-1)]!];
+    return TEMPLATE_MAPS[conquestProgress(p).recommended];
   }
 }

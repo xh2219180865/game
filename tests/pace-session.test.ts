@@ -67,7 +67,7 @@ for(const [width,duration,affix] of [[390,180000,undefined],[280,240000,undefine
     };
     const start=decisiveStart(b)!;
     assert.equal(start,affix==='decisive'?duration/2:duration*.75);
-    assert.ok(!frame(duration-start+1).labels.includes('我落后 5 兵'));
+    assert.equal(frame(duration-start+1).labels.includes('我落后 5 兵'),!affix,'main route compares equal cities before decisive time');
     assert.ok(frame(duration-start).labels.some(t=>t.startsWith('决战时刻')));
     assert.ok(!frame(30001).labels.includes('同城比兵'));
     const thirty=frame(30000);assert.ok(thirty.labels.includes('同城比兵')&&thirty.labels.includes('我落后 5 兵'));
@@ -118,8 +118,9 @@ for(const outcome of ['reversal','tie','loss','write failure'] as const){
     }
     assert.equal(s.error,'');assert.equal(s.page,'result');assert.equal(results,1);
     const report=draw();
-    assert.ok(report.some(t=>t.includes(outcome==='tie'?'并列第 1':margin)));
-    if(outcome==='reversal')assert.ok(report.includes('最后十秒 · 逆势夺冠'));
+    assert.ok(report.some(t=>t.includes(outcome==='tie'?'并列第一':outcome==='loss'?'已进前二':'领先 5 兵')));
+    assert.ok(report.includes('已开启 · 渡江争锋 · 三路渡河，浅滩慢行'));
+    if(outcome==='reversal'){v.regions.find(r=>r.id==='result-details')!.run();assert.ok(draw().some(t=>t.includes('最后十秒 · 逆势夺冠')));}
     assert.equal(s.profile!.formalCompleted,1);
     assert.equal(s.profile!.qualifiedArenaWins,outcome==='reversal'?1:0);
     const saved=structuredClone(s.profile!.latestResult);

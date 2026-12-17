@@ -77,13 +77,16 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`relay
   v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(219);assert.equal((v as any).gesture.relayVia,undefined);v.draw(220);assert.equal((v as any).gesture.relayVia,B);
   v.move(1,c.x,c.y);v.draw(360);assert.ok(d.texts.some(t=>t.text.includes('中转已选')));v.up(1,c.x,c.y);v.up(1,c.x,c.y);await idle(h.s);
   assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,C);
+  v.draw(380);v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(390);
+  assert.ok(d.texts.some(t=>t.text.includes('出兵将取消原续派')));v.cancel();
+  assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,C);
   v.draw(400);v.down(2,b.x,b.y);v.up(2,b.x,b.y);v.draw(401);const cancel=v.regions.find(r=>r.id==='cancel-relay');assert.ok(cancel);assert.ok(cancel.x>=0&&cancel.y+cancel.h<=height!-12);cancel.run();await idle(h.s);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);
 });
 for(const ending of ['cancel','back','blank','fast','pause','via-lost'] as const)test(`uncommitted gesture ${ending} sends no troops or route`,async()=>{
   const h=await sessionFixture(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);
   const point=(id:string)=>(v as any).point(h.s.match!.battle.camps.find(c=>c.id===id));const a=point(A),b=point(B),c=point(C);
   v.down(1,a.x,a.y);v.move(1,b.x,b.y);if(ending!=='fast')v.draw(350);
-  if(ending==='cancel')v.cancel();else if(ending==='pause'){await h.s.pause();v.draw(400);}else if(ending==='via-lost'){h.s.match!.battle.camps.find(c=>c.id===B)!.owner='E1';v.draw(400);}
+  if(ending==='cancel')v.cancel();else if(ending==='pause'){await h.s.pause();v.draw(400);}else if(ending==='via-lost'){h.s.match!.battle.camps.find(c=>c.id===B)!.owner='E1';v.draw(400);v.draw(401);assert.ok(d.texts.some(t=>t.text.includes('中转城易主')));}
   const end=ending==='back'?a:ending==='blank'?{x:1,y:300}:c;v.up(1,end.x,end.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,0);
 });
 

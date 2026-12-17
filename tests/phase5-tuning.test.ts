@@ -329,10 +329,11 @@ test('L01 gives three real choices. First title and second trail can be equipped
   assert.deepEqual(second.newCosmetics,['ember']);assert.equal(p.cosmetics!.skin,'iron');validateProfile(p);
   const {s}=session(p);await s.load();assert.equal(s.page,'result');
   const d=canvasRecorder(),view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};
-  view.draw(2000);assert.ok(d.texts.some(t=>t.visible&&t.text.includes('新外观')));
+  view.draw(2000);assert.ok(!d.texts.some(t=>t.visible&&t.text.includes('新外观')));
   view.regions.find(r=>r.id==='result-details')!.run();view.draw(2001);
   const pending=structuredClone(s.profile!.choice);
   for(let i=0;i<30&&!view.regions.some(r=>r.id==='wardrobe-ember');i++){view.wheel(24);view.draw(2002+i);}
+  assert.match(view.regions.find(r=>r.id==='wardrobe-ember')!.label,/新解锁.*查看外观/);
   view.regions.find(r=>r.id==='wardrobe-ember')!.run();view.draw(2050);
   assert.equal(s.page,'ranks');assert.equal(s.profile!.cosmetics.skin,'iron');assert.deepEqual(s.profile!.choice,pending);
   const equip=view.regions.find(r=>r.id==='skin-ember')!;assert.ok(equip&&equip.h>=44);

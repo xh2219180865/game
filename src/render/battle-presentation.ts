@@ -10,28 +10,29 @@ import type { ActiveCardId, Army, Battle, BattleEvent, BattleResult, Camp, Point
 import { VFX_LIMITS } from './vfx-budget.ts';
 
 /** Public, current standings; never predicts unissued orders or a guaranteed win. */
-export function standingSummary(b:Battle):string {
-  const stats=battleStats(b).filter(s=>!factionOf(b,s.faction)?.eliminated);
+export function standingSummary(b:Battle,scores=battleStats(b),rankOnly=false):string {
+  const stats=scores.filter(s=>!factionOf(b,s.faction)?.eliminated);
   const player=stats.find(s=>s.faction==='P');
   if(!player)return '已无营地';
   const ahead=stats.filter(s=>s.camps>player.camps||s.camps===player.camps&&s.troops>player.troops).length;
   const tied=stats.some(s=>s.faction!=='P'&&s.camps===player.camps&&s.troops===player.troops);
+  if(rankOnly)return `${tied?'并列':'暂列'}第 ${ahead+1} 名`;
   return `${player.camps}城 · ${tied?'并列':''}第${ahead+1}`;
 }
 
 export function incomingSummary(b:Battle,target:Camp) {
-  let first:Army|undefined,reinforcement:Army|undefined,attacker:Army|undefined,teams=0;
+  let first:Army|undefined,reinforcement:Army|undefined,attacker:Army|undefined,teams=0,ownTroops=0;
   const earlier=(a:Army,z?:Army)=>!z||a.arrivalAtMs<z.arrivalAtMs||a.arrivalAtMs===z.arrivalAtMs&&a.id.localeCompare(z.id)<0;
   for(const a of b.armies){
     if(a.targetId!==target.id||a.remainingCount<=0||a.arrivalAtMs<b.gameMs||a.arrivalAtMs>(b.deadlineMs??Infinity)||factionOf(b,a.faction)?.eliminated)continue;
     teams++;
     if(earlier(a,first))first=a;
-    if(a.faction==='P')continue;
+    if(a.faction==='P'){ownTroops+=a.remainingCount;continue;}
     if(a.faction===target.owner){
       if(earlier(a,reinforcement))reinforcement=a;
     }else if(earlier(a,attacker))attacker=a;
   }
-  return first?{faction:first.faction,count:first.remainingCount,etaMs:first.arrivalAtMs-b.gameMs,teams,reinforcement,attacker}:null;
+  return first?{faction:first.faction,count:first.remainingCount,etaMs:first.arrivalAtMs-b.gameMs,teams,ownTroops,reinforcement,attacker}:null;
 }
 
 export function arrivalComparison(deltaMs:number):string {
@@ -281,7 +282,7 @@ export function separateMarchCounts(labels:Map<string,Rect>,bounds:Rect,protecte
     if(blocked(r)){
       // At the edge of a short board a row can be boxed in by city counts.
       const candidate={...r};
-      search:for(const dx of [0,14,-14,28,-28])for(const dy of [0,-ROW_GAP,ROW_GAP,-2*ROW_GAP,2*ROW_GAP]){
+      search:for(const dx of [0,16,-16,32,-32])for(const dy of [0,-ROW_GAP,ROW_GAP,-2*ROW_GAP,2*ROW_GAP]){
         candidate.x=r.x+dx;candidate.y=r.y+dy;
         if(candidate.x<bounds.x||candidate.x+r.w>bounds.x+bounds.w||
           candidate.y<bounds.y||candidate.y+r.h>bounds.y+bounds.h||blocked(candidate))continue;

@@ -72,7 +72,7 @@ test('a tie-break win surfaces the banner before pending rewards even on a repor
  p.choice={choiceId:'prize',matchId:'glory',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'pending',selected:null};
  h.s.page='result';const before=JSON.stringify(p);h.draw();assert.ok(h.d.texts.some(t=>t.text==='同城争锋 · 兵力险胜'));
  h.tap('result-rewards');assert.equal(h.s.page,'result');assert.ok(!h.v.regions.some(r=>r.id==='claim'));
- h.tap('choice-farming');assert.equal(h.find('claim').label,'领屯田回首页');assert.equal(h.find('result-atlas').label,'领赏换图');
+ h.tap('choice-farming');assert.equal(h.find('claim').label,'领屯田回首页');assert.ok(!h.v.regions.some(r=>r.id==='result-atlas'));assert.equal(h.find('again').label,'领赏再战');
  assert.equal(JSON.stringify(p),before);
 });
 test('session observes the late reversal during real ticks and forgets transient evidence on reload',async()=>{

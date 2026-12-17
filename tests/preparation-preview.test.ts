@@ -122,10 +122,10 @@ test('fixed radial previews explain both routes and the same tower that opens in
     const info=v.modal!;v.escape();return info;
   };
   s.selectMap('radial','random');
-  assert.doesNotMatch(inspect('P1').body,/右侧步兵营/);
+  assert.doesNotMatch(inspect('P1').body,/上方弓兵营/);
   assert.ok(!d.texts.some(t=>t.text===route));
   s.selectMap('radial','preset');
-  assert.match(inspect('P1').body,/先占右侧步兵营，增援后再争中心/);
+  assert.match(inspect('P1').body,/先占上方弓兵营，增援后再争中心/);
   assert.ok(d.texts.some(t=>t.visible&&t.text===route));
   assert.ok(v.regions.find(r=>r.id==='prepare-atlas')!.label.includes(route));
   const first=inspect('N4'),center=inspect('N5');
@@ -244,9 +244,11 @@ test('only the linked preset advertises a cavalry exit, including after switchin
       }else if(!cavalry.length){
         assert.ok(!d.texts.some(t=>t.visible&&t.text.includes('骑兵')));
       }
-      assert.equal(label('prepare-atlas').includes('向右夺骑兵营'),spec.version===8);
+      assert.equal(label('prepare-atlas').includes('战鼓骑兵突袭'),spec.version===8);
+      assert.doesNotMatch(label('prepare-atlas'),/向右夺骑兵营|向上抢箭塔/);
       v.regions.find(r=>r.id==='preview-A03-P1')!.run();
       assert.equal(v.modal!.body.includes('骑兵'),spec.version===8);
+      assert.doesNotMatch(v.modal!.body,/向右夺|向上抢/);
       v.escape();
     }
   }

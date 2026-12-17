@@ -105,7 +105,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
       const id=session.profile!.choice!.candidateIds[0]!;
       seek('choice-'+id).run();draw();
       assert.match(seek('claim').label,/^领.+回首页$/);
-      assert.ok(seek('result-atlas').h>=44&&seek('again').h>=44);
+      assert.ok(!h.view.regions.some(r=>r.id==='result-atlas'));assert.ok(seek('again').h>=44&&seek('again').w===width-40);
     }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0,'viewing results must never settle or grant twice');
   });

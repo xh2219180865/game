@@ -26,6 +26,7 @@ async function setup(now=midnight){
   return {s,make,data,events,messages,fail(){offline=true;},time(t){now=t;}};
 }
 function advance(s,until){
+  s.beginPuzzleClock();
   while(s.page==='battle'&&!s.busy&&s.match.battle.gameMs<until)s.tick(Math.min(137,until-s.match.battle.gameMs));
 }
 async function finish(s){
@@ -240,14 +241,22 @@ test('portrait controls, Escape pause, protected viewport, retry and result repo
   const draw=()=>{d.texts.length=0;v.draw(2000);assert.equal(d.depth(),0);};
   const tap=id=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,id);r.run();draw();};
   v.viewport={width:390,height:844,top:47,bottom:34};draw();tap('puzzle-start');
+  assert.equal(s.puzzleRun.waitingStart,true);
+  assert.ok(d.texts.some(t=>t.text==='待开表'));
+  assert.ok(v.regions.some(r=>r.id==='puzzle-begin'));
+  s.tick(500);assert.equal(s.match.battle.gameMs,0,'puzzle clock stays frozen before first move or tap');
   assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),['card-rampart','card-barrage']);
   assert.ok(!d.texts.some(t=>t.text==='城多者胜'));
+  tap('puzzle-begin');assert.equal(s.puzzleRun.waitingStart,false);
   advance(s,300);v.escape();draw();assert.equal(s.page,'pause');
   s.returnPage='prepare';tap('pause-settings');tap('back');assert.equal(s.page,'pause');assert.equal(s.returnPage,'prepare');
   const frozen=structuredClone(s.match);s.tick(250);assert.deepEqual(s.match,frozen);
   tap('resume');assert.equal(s.match.battle.gameMs,300);
   v.viewport={width:240,height:400,top:0,bottom:0};draw();assert.equal(v.regions.length,0);assert.equal(s.page,'pause');
-  v.viewport={width:280,height:508,top:16,bottom:12};draw();tap('puzzle-restart');assert.equal(s.match.battle.gameMs,0);
+  v.viewport={width:280,height:508,top:16,bottom:12};draw();tap('puzzle-restart');assert.equal(s.match.battle.gameMs,0);assert.equal(s.puzzleRun.waitingStart,true);
+  // First valid action also unfreezes the puzzle clock automatically.
+  assert.ok(await s.action(s.puzzleRun.puzzle.solution[0].move));assert.equal(s.puzzleRun.waitingStart,false);
+  v.escape();draw();tap('puzzle-restart');assert.equal(s.puzzleRun.waitingStart,true);
   await solve(s);draw();assert.ok(d.texts.some(t=>t.visible&&t.text==='破局成功'));
   assert.ok(d.texts.some(t=>t.text.includes('铁壁')));tap('puzzle-retry');await finish(s);draw();
   assert.ok(d.texts.some(t=>t.text==='未能破局'));v.escape();draw();assert.equal(s.page,'puzzle');

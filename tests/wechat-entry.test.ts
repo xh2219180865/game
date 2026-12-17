@@ -222,7 +222,7 @@ test('WeChat entry: end-only drags dispatch troops and cannot masquerade as a bu
 
 test('WeChat entry: settings silence active audio, and failed pause storage cannot postpone sound cleanup',async()=>{
   const h=await harness();await h.start();await h.dispatch();assert.ok(h.oscillators.some(o=>!o.disconnected));
-  await h.s.setting('sound');h.frame();assert.equal(h.s.profile!.settings.sound,false);assert.ok(h.oscillators.every(o=>o.disconnected));
+  await h.s.setting('sound');await h.s.setting('music');h.frame();assert.equal(h.s.profile!.settings.sound,false);assert.equal(h.s.profile!.settings.music,false);assert.ok(h.oscillators.every(o=>o.disconnected));
   const played=h.oscillators.length;await h.s.action({kind:'dispatch',sourceId:h.s.match!.battle.camps.find(c=>c.owner==='P')!.id,targetId:h.s.match!.battle.camps.find(c=>c.owner===null)!.id});assert.equal(h.oscillators.length,played);
   await h.s.setting('sound');h.touch('start',10,10);h.touch('cancel',10,10);h.frame(120);h.audio.click(true);assert.ok(h.oscillators.some(o=>!o.disconnected));
   h.failWrites();h.listeners.hide!();assert.ok(h.oscillators.every(o=>o.disconnected));await idle(h.s);assert.equal(h.s.page,'recovery');assert.ok(h.s.error);assert.ok(h.data.size>0,'previous committed slots remain available');
@@ -292,7 +292,7 @@ test('menu invites promise a matching map only when the current page can issue a
   const generic=()=>{const menu=h.shareMenu()!;assert.equal(menu.query,'');assert.doesNotMatch(menu.title,/同图|挑战/);};
   generic();await h.tap('home-prepare');
   assert.match(h.shareMenu()!.title,/同图/);assert.match(h.shareMenu()!.query,/^campaign=MD/);
-  await h.tap('map-daily');generic();await h.tap('start-arena');generic();
+  await h.tap('prepare-challenges');await h.tap('atlas-daily');generic();await h.tap('start-arena');generic();
   await h.tap('pause');generic();
 });
 test('hot challenge confirms one-click same-map start, no duplicate popup or overwrite',async()=>{
@@ -504,7 +504,7 @@ test('fair invites from preparation and the report use the native menu payload, 
   for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=b.deadlineMs!+1;
   sender.frame(1);await idle(sender.s);sender.frame();assert.equal(sender.s.page,'result',sender.s.error);
   const before=JSON.stringify(sender.s.profile);
-  await sender.tap('result-invite');
+  await sender.tap('result-details');await sender.tap('result-challenge');await sender.tap('result-rewards');
   assert.equal(sender.shares.length,2);assert.equal(JSON.stringify(sender.s.profile),before);
   const card=sender.shares[1]!,menu=sender.shareMenu()!;
   assert.equal(menu.query,card.query);assert.equal(menu.title,card.title);assert.match(card.title,/公平挑战/);
@@ -525,7 +525,7 @@ test('report shortcut preserves the scored invitation and prioritizes the record
   const h=await finishedChallenge(),record=h.s.profile!.latestResult!;
   record.highlight={id:'sharpshooter',armies:2};
   const before=JSON.stringify(h.s.profile);
-  await h.tap('result-invite');assert.equal(JSON.stringify(h.s.profile),before);
+  await h.tap('result-details');await h.tap('result-challenge');assert.equal(JSON.stringify(h.s.profile),before);
   assert.match(h.shares[0]!.title,/箭无虚发/);assert.equal(h.shares[0]!.title,h.shareMenu()!.title);
   assert.equal(new URLSearchParams(h.shares[0]!.query).get('campaign'),record.campaignCode);
 });

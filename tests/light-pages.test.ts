@@ -67,7 +67,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
     for(let i=0;i<120&&!view.regions.some(r=>r.id===id);i++){view.wheel(12);view.draw(5+i);}
     return find(id);
   };
-  seek('prepare-atlas').run();seek('atlas-random').run();view.draw(130);
+  seek('prepare-challenges').run();seek('atlas-random').run();view.draw(130);
   const reroll=find('map-reroll'),reached=new Set<string>();
   for(let i=0;i<80;i++){
     for(const r of view.regions){
@@ -113,7 +113,7 @@ test('scroll clipping retains 44 px targets and required entries across pause, s
   });
   const required={
     pause:['back','resume','save-home','forfeit','pause-settings','pause-details'],
-    settings:['back','setting-sound','setting-vibration','setting-reducedMotion','about','reset'],
+    settings:['back','setting-sound','setting-music','setting-vibration','setting-reducedMotion','about','reset'],
     ranks:['back','profile-career','profile-rank','profile-appearance','title-rookie','banner-plain','skin-iron'],
     library:['back',...['mobilize','march','supply','feint','farming','logistics','fortification'].map(id=>`library-${id}`)],
   };

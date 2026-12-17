@@ -66,7 +66,7 @@ test('narrow review distinguishes returning to the report from going directly to
   const stale=seek(h,'result-home');
   seek(h,'result-rewards').run();h.draw();stale.run();
   assert.equal(cards().length,h.s.profile!.choice!.candidateIds.length);
-  assert.ok(cards().every(r=>r.h===88));assert.equal(h.v.selectedChoice,null);
+  assert.ok(cards().every(r=>r.h===66));assert.equal(h.v.selectedChoice,null);
   assert.equal(h.s.busy,0);assert.equal(h.s.page,'result');assert.deepEqual(h.s.profile,before);
 });
 test('narrow report can scroll every comparison, merit and standing above a fixed primary action',async()=>{
@@ -84,9 +84,9 @@ test('collapsed challenge report shows the decisive margin and replays the invit
   assert.ok(h.d.texts.some(t=>t.visible&&t.text==='惜败，仅差 1 城'));
   const before=structuredClone(s.profile),selected=s.profile!.choice!.candidateIds[0]!;
   seek(h,'choice-'+selected).run();h.draw();
-  const again=seek(h,'again'),map=seek(h,'result-atlas');
+  const again=seek(h,'again');assert.ok(!h.v.regions.some(r=>r.id==='result-atlas'));
   assert.equal(again.label,'领赏再战此图');
-  assert.ok(map.x>=again.x+again.w&&again.h>=44&&map.x+map.w<=390);
+  assert.ok(again.h>=44&&again.x+again.w<=390&&again.w>=340);
   assert.equal(s.page,'result');assert.deepEqual(s.profile,before);
   again.run();again.run();await idle(s);
   assert.equal(s.profile!.choice!.selected,selected);assert.equal(s.profile!.choice!.state,'claimed');
@@ -99,9 +99,10 @@ test('visible cards compare real gains in place without selecting or spending a 
   const h=await harness(390,844),p=h.s.profile!,before=structuredClone(p);
   const ids=p.choice!.candidateIds,card='choice-'+ids[0];
   const y=seek(h,card).y,compare=seek(h,'result-rewards');
-  assert.equal(compare.label,'对比兵法增益');compare.run();compare.run();h.draw();
-  assert.equal(seek(h,card).y,y);assert.equal(seek(h,'result-rewards').label,'收起增益对比');
-  for(const id of ids)assert.ok(h.d.texts.some(t=>t.visible&&t.text.includes(passiveRewardPreview(id,0,1).bonus)));
+  assert.equal(compare.label,'先选一项兵法');compare.run();compare.run();h.draw();
+  assert.equal(seek(h,card).y,y);assert.equal(seek(h,'result-rewards').label,'先选一项兵法');
+  for(const id of ids){const gain=passiveRewardPreview(id,0,1).bonus;assert.ok(seek(h,'choice-'+id).label.includes(gain));
+    assert.ok(h.d.texts.filter(t=>t.visible).map(t=>t.text).join(' ').includes(gain));}
   assert.equal(h.v.selectedChoice,null);assert.ok(!h.v.regions.some(r=>r.id==='again'||r.id==='claim'));
   seek(h,'result-rewards').run();h.draw();assert.equal(seek(h,card).y,y);
   assert.deepEqual(h.s.profile,before);

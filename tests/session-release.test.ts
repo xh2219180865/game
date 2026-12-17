@@ -171,7 +171,7 @@ test('home help opens without changing the return route, daily preview explains 
   const {s}=await setup(),h=ui(s),before=structuredClone(s.profile);
   h.tap('settings');h.tap('about');assert.equal(s.page,'settings');assert.match(h.shown(),/取消续派/);
   h.tap('about-rules');h.tap('about-section-0');assert.match(h.shown(),/快战最后 45 秒.*标准局最后 60 秒/);
-  h.tap('back');assert.equal(s.page,'settings');h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');
+  h.tap('back');assert.equal(s.page,'settings');h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');h.tap('atlas-daily');
   assert.equal(s.mapMode,'daily');assert.doesNotMatch(h.shown(),/北京时间当日开局并结算/);
   h.tap('prepare-info');assert.match(h.v.modal!.body,/北京时间当日开局并结算/);h.tap('modal-confirm');
   h.tap('map-daily');const base=s.formalPreview.camps.find(c=>c.owner==='P')!;

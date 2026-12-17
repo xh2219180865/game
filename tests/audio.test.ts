@@ -324,3 +324,28 @@ test('FX-09: explicit preview reports a failed retry even after a warning on a d
   audio.unlock();audio.unlock();assert.equal(reports,1);
   audio.preview();audio.click(true);audio.unlock();assert.equal(reports,2);
 });
+
+test('BGM: procedural camp and battle loops respect independent music/sfx mute, pause and suspend cleanup',()=>{
+  const {audio,ctx,oscillators,event,time}=harness();
+  // Camp ambience emits melody + bass on beat 0, waits 1250ms for beat 1.
+  audio.musicTick(true,'home');
+  assert.equal(oscillators.length,2);
+  time(2249);audio.musicTick(true,'home');
+  assert.equal(oscillators.length,2);
+  time(2250);audio.musicTick(true,'home');
+  assert.equal(oscillators.length,3);
+  // Muting SFX via play(..., false) must not silence active BGM.
+  audio.play([event(1,'capture')],false,'bgm-check');
+  assert.ok(oscillators.some(o=>!o.disconnected),'muting SFX keeps BGM running');
+  // Switching to battle mode resets phrase with war-drum beat; pausing immediately disconnects all BGM voices.
+  const b=createBattle('A01',{id:'bgm',ruleRevision:'1.8',pace:{version:1,durationMs:180000}});
+  time(3000);ctx.currentTime=2;audio.musicTick(true,'battle',b);
+  assert.ok(oscillators.length>=5);
+  audio.musicTick(true,'pause',b);
+  assert.ok(oscillators.every(o=>o.disconnected),'pause disconnects every BGM oscillator');
+  // Disabling music stays silent while SFX still plays normally.
+  const before=oscillators.length;
+  time(5000);audio.musicTick(false,'home');assert.equal(oscillators.length,before);
+  audio.play([event(2,'capture')],true,'bgm-check');assert.equal(oscillators.length,before+1);
+  audio.suspend();assert.ok(oscillators.every(o=>o.disconnected));
+});

@@ -130,7 +130,7 @@ interface BaseProfile {
   generation:string; nextMatchSequence:number; rankPoints:number; highestRankPoints:number; tutorialFirstWins:MapId[]; unlockedCardIds:CardId[];
   firstDragCompleted:boolean; formalCompleted:number; weekId:string; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
   maxObservedWeek:string; maxObservedTime:number; activeMatch:Match|null; latestResult:Settlement|null; choice:Choice|null;
-  settings:{sound:boolean;vibration:boolean;reducedMotion:boolean};
+  settings:{sound:boolean;music:boolean;vibration:boolean;reducedMotion:boolean};
   strategyLoadout?:ActiveCardId[];
   manualLoadout?:ActiveCardId[];
   weeklyRecord?:WeeklyRecord;
@@ -165,7 +165,7 @@ export function freshProfile(now:number,generation:string):Profile {
   const weekId=weekIdAt(now);
   return {...initialProgress(ALL_ACTIVE_IDS,[]),generation,nextMatchSequence:1,rankPoints:0,highestRankPoints:0,tutorialFirstWins:[],unlockedCardIds:[],firstDragCompleted:false,formalCompleted:0,
     weekId,passiveLevels:emptyPassives(),qualifiedArenaWins:0,maxObservedWeek:weekId,maxObservedTime:now,
-    activeMatch:null,latestResult:null,choice:null,cosmetics:defaultCosmetics(),settings:{sound:true,vibration:false,reducedMotion:false},
+    activeMatch:null,latestResult:null,choice:null,cosmetics:defaultCosmetics(),settings:{sound:true,music:true,vibration:false,reducedMotion:false},
     leaderboard:{optedIn:false,pendingWins:null,syncStatus:'off',lastSuccessAt:null}};
 }
 export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {

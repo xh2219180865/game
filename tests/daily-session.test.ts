@@ -190,11 +190,11 @@ function view(s:GameSession,width=390,height=844){
 
 test('a narrow screen keeps the entire daily switch and description reachable after changing mode',async()=>{
   const {s}=await setup();const h=view(s,280,508);
-  h.v.wheel(50);h.draw();h.v.wheel(-50);h.draw();h.find('map-daily').run();h.draw();
+  h.v.wheel(50);h.draw();h.v.wheel(-50);h.draw();h.find('prepare-challenges').run();h.draw();h.find('atlas-daily').run();h.draw();
   assert.equal(h.find('map-daily').label,'切回常规');
   h.v.wheel(50);h.draw();assert.ok(h.text().includes(DAILY_AFFIXES.swift.description));
   h.v.wheel(-50);h.draw();
-  h.find('map-daily').run();h.draw();assert.equal(h.find('map-daily').label,'每日一图');
+  h.find('map-daily').run();h.draw();assert.equal(h.find('prepare-challenges').label,'挑战');
 });
 
 test('daily cooldowns use approximate previews and exact details with stratagem',async()=>{
@@ -222,7 +222,7 @@ test('daily cooldowns use approximate previews and exact details with stratagem'
 test('preparation, live AI simulation, pause details, recovery and the report read the battle affix',async()=>{
   for(let day=0;day<3;day++){
     const h=await setup(midnight-1+day*86400000),s=h.s,ui=view(s);
-    ui.find('map-daily').run();ui.draw();
+    ui.find('prepare-challenges').run();ui.draw();ui.find('atlas-daily').run();ui.draw();
     const affix=DAILY_AFFIXES[dailyChallenge(s.today).affix];
     assert.ok(ui.text().includes(affix.description));
     assert.ok(ui.find('start-arena').label.includes(affix.name));

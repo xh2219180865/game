@@ -106,6 +106,10 @@ test('power bar uses owned camps, omits neutral and redistributes after a captur
     d.balanced();const spans=d.calls.filter(c=>c.op==='fillRect'&&c.args[1]===59&&c.args[3]===5);
     assert.equal(spans.length,counts.filter(Boolean).length);
     for(const span of spans){const id=ids.find(id=>factionColor(id)===span.state.fillStyle)!;assert.equal(span.args[2],240*counts[ids.indexOf(id)]!/counts.reduce((a,b)=>a+b,0));}
+    const pips=d.calls.filter(c=>c.op==='fillRect'&&c.args[1]===70&&c.args[2]===5&&c.args[3]===8);
+    const labels=d.calls.filter(c=>c.op==='fillText'&&c.args[2]===74);
+    assert.equal(pips.length,4);assert.equal(labels.length,4);
+    for(let i=0;i<4;i++)assert.equal(labels[i]!.args[1]-pips[i]!.args[0],9,'faction colour pip stays snugly adjacent to label');
   }
 });
 

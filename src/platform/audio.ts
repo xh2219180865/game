@@ -1,5 +1,8 @@
-import { decisiveStart } from '../core/pace.ts';
+import { decisiveStart, isDecisive } from '../core/pace.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
+
+const CAMP_NOTES=[293.7,349.2,392,440,392,349.2,293.7,220] as const;
+const BATTLE_NOTES=[146.8,220,174.6,196,220,261.6,293.7,220] as const;
 
 interface AudioParamPort {setValueAtTime(value:number,time:number):unknown;exponentialRampToValueAtTime(value:number,time:number):unknown}
 interface AudioNodePort {connect(destination:AudioNodePort):unknown;disconnect():void}
@@ -61,6 +64,10 @@ export class GameAudio {
   private previous:number|undefined;
   private lastAt=new Map<string,number>();
   private voices:{osc:OscillatorPort;gain:GainPort;priority:number;end:number}[]=[];
+  private bgmVoices:{osc:OscillatorPort;gain:GainPort;end:number}[]=[];
+  private bgmStep=0;
+  private bgmNextAt=0;
+  private bgmMode='';
   private createContext:()=>AudioContextPort;
   private now:()=>number;
   private resumePending:Promise<void>|null=null;
@@ -118,8 +125,9 @@ export class GameAudio {
       if(candidate&&(!sound||candidate.priority>sound.priority))sound=candidate;
       if(event.type==='capture'&&event.faction==='P')playerCapture=true;
     }
-    if(!enabled){this.stop();return;}
+    if(!enabled){this.stopEffects();return;}
     if(!sound)return;
+    if(sound.key==='result')this.stopMusic();
     const current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
     this.afterResume(sound,current);
     if(sound.key==='upgrade')this.afterResume(tone('upgrade-ring',6,2630,2500,.10,'sine'),current);
@@ -158,6 +166,44 @@ export class GameAudio {
   private remove(voice:GameAudio['voices'][number],stop:boolean):void {
     this.voices=this.voices.filter(v=>v!==voice);this.releaseOscillator(voice.osc,stop);try{voice.gain.disconnect();}catch{/* Best-effort native cleanup. */}
   }
-  stop():void {this.stopVersion++;for(const voice of [...this.voices])this.remove(voice,true);}
+  private removeBgm(voice:GameAudio['bgmVoices'][number],stop:boolean):void {
+    this.bgmVoices=this.bgmVoices.filter(v=>v!==voice);this.releaseOscillator(voice.osc,stop);try{voice.gain.disconnect();}catch{/* Best-effort native cleanup. */}
+  }
+  private emitBgm(frequency:number,end:number,duration:number,wave:Sound['wave'],volume:number):void {
+    let osc:OscillatorPort|undefined,gain:GainPort|undefined,voice:GameAudio['bgmVoices'][number]|undefined;
+    try{
+      const ctx=this.context;if(!ctx||ctx.state!=='running')return;
+      for(const expired of [...this.bgmVoices])if(expired.end<=ctx.currentTime)this.removeBgm(expired,true);
+      if(this.bgmVoices.length>=4)this.removeBgm(this.bgmVoices[0]!,true);
+      const start=ctx.currentTime;osc=ctx.createOscillator();gain=ctx.createGain();voice={osc,gain,end:start+duration+.02};
+      osc.type=wave;osc.frequency.setValueAtTime(frequency,start);osc.frequency.exponentialRampToValueAtTime(end,start+duration);
+      gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(volume,start+Math.min(.035,duration*.25));
+      gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+      osc.connect(gain);gain.connect(ctx.destination);this.bgmVoices.push(voice);
+      const active=voice;osc.onended=()=>this.removeBgm(active,false);osc.start(start);osc.stop(voice.end);
+    }catch{
+      if(voice)this.removeBgm(voice,true);else{if(osc)this.releaseOscillator(osc,true);try{gain?.disconnect();}catch{/* Best-effort native cleanup. */}}
+    }
+  }
+  musicTick(enabled:boolean,page:string,battle?:Readonly<Battle>):void {
+    if(!enabled||page==='pause'||page==='loading'||page==='recovery'||page==='result'||(page==='battle'&&!!battle?.result)){this.stopMusic();return;}
+    const ctx=this.context;if(!ctx||ctx.state!=='running')return;
+    const mode=page==='battle'&&battle?.status==='running'?(isDecisive(battle)?'decisive':'battle'):'camp';
+    const now=this.now();
+    if(this.bgmMode!==mode){this.bgmMode=mode;this.bgmStep=0;this.bgmNextAt=now;}
+    if(now<this.bgmNextAt)return;
+    const step=this.bgmStep++,interval=mode==='camp'?1250:mode==='decisive'?560:780;
+    this.bgmNextAt=now+interval;
+    const notes=mode==='camp'?CAMP_NOTES:BATTLE_NOTES,freq=notes[step%notes.length]!;
+    this.emitBgm(freq,freq*.997,mode==='camp'?.95:.44,'triangle',mode==='camp'?.015:.017);
+    if(step%4===0){
+      if(mode==='camp')this.emitBgm(step%8===0?146.8:110,step%8===0?146.4:109.7,1.05,'sine',.012);
+      else this.emitBgm(96,46,.24,'sine',.022);
+    }
+  }
+  stopEffects():void {this.stopVersion++;for(const voice of [...this.voices])this.remove(voice,true);}
+  stopMusic():void {for(const voice of [...this.bgmVoices])this.removeBgm(voice,true);this.bgmNextAt=0;this.bgmMode='';}
+  stop():void {this.stopEffects();this.stopMusic();}
   suspend():void {this.stop();try{if(this.context?.state==='running')void this.context.suspend().catch(()=>{});}catch{/* Audio failure cannot block a game pause. */}}
 }

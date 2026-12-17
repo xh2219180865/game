@@ -56,8 +56,8 @@ test('home follows preparation settings without rolling a random map or changing
   const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
   assert.ok(visible('8 策 · 6 兵法'));assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   s.profile!.tutorialFirstWins=['L01'];h.draw();
-  assert.ok(visible('主线 1/6'));assert.ok(visible('主线战役 · 逐鹿中原'));
-  assert.ok(visible('3 分钟 · 入门电脑 · 已配 6 策'));assert.ok(!h.view.regions.some(r=>r.id==='library'));
+  assert.ok(visible('已征服 0/6'));assert.ok(visible('第一关 · 逐鹿中原'));
+  assert.ok(visible('派兵进前二，开启渡江争锋'));assert.ok(!h.view.regions.some(r=>r.id==='library'));
   ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
   const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
   assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
@@ -190,13 +190,13 @@ test('a deferred invite previews its own match, then starts that exact campaign 
   assert.equal(s.match!.challengeCode,code);assert.equal(s.profile!.nextMatchSequence,2);
 });
 
-test('challenge goes straight to daily preparation and the home action starts the selected daily map',async()=>{
+test('challenge lists daily preparation and restores the main route on return',async()=>{
   const h=await harness(390,844,47),s=h.session;ready(s);h.draw();
-  const before=h.snapshot();assert.match(h.find('home-daily').label,/挑战，每日一图，每日首胜/);
-  h.tap('home-daily');h.draw();assert.equal(s.page,'prepare');assert.equal(s.mapMode,'daily');
+  const before=h.snapshot();assert.match(h.find('home-daily').label,/挑战，今日残局、每日一图/);
+  h.tap('home-daily');h.draw();assert.equal(s.page,'atlas');h.tap('atlas-daily');h.draw();assert.equal(s.page,'prepare');assert.equal(s.mapMode,'daily');
   const expected=s.nextTopology;h.tap('back');h.draw();assert.deepEqual(h.snapshot(),before);
-  assert.equal(h.find('primary').label,'挑战每日一图');assert.ok(!h.view.regions.some(r=>r.id==='home-daily'));
-  h.tap('primary');await idle(s);assert.equal(s.page,'battle');assert.ok(s.match!.battle.dailyAffix);
+  assert.equal(s.page,'atlas');assert.equal(s.mapMode,'preset');h.tap('back');h.draw();assert.equal(h.find('primary').label,'进军逐鹿中原');
+  h.tap('home-daily');h.draw();h.tap('atlas-daily');h.draw();h.tap('start-arena');await idle(s);assert.equal(s.page,'battle');assert.ok(s.match!.battle.dailyAffix);
   assert.deepEqual(s.match!.battle.topology,expected);
 });
 

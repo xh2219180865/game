@@ -120,7 +120,7 @@ for(const map of ['A01','A02','A03','L01','L02','L03'] as const)for(const width 
       assert.equal(region.w,22*count.scale);assert.equal(region.h,region.w);
       assert.ok(region.x>=0&&region.x+region.w<=width);
       const upgrade=v.regions.find(r=>r.id===`upgrade-camp-${b.camps[i]!.id}`);
-      if(upgrade)assert.ok(region.y+region.h<upgrade.y);
+      if(upgrade)assert.ok(region.x+region.w<=upgrade.x||region.y+region.h<=upgrade.y);
       if(width===390&&version===1){
         assert.equal(region.w,22,'the ability keeps its tap area');
         assert.ok(Math.abs(count.right-count.left-70)<1e-8);

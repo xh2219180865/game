@@ -7,7 +7,7 @@ import {CARD_IDS} from '../src/core/progress.ts';
 import {DECISIVE_PRODUCTION,DECISIVE_SPEED} from '../src/core/pace.ts';
 import type {BattleEvent,Camp} from '../src/core/types.ts';
 import {GameView} from '../src/render/game.ts';
-import {lessonCue} from '../src/render/lesson-guidance.ts';
+import {lessonCue,openingCue} from '../src/render/lesson-guidance.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 
 async function harness(played=true){
@@ -110,10 +110,14 @@ for(const retry of [false,true])test(`first lesson includes the supply route and
   }
 });
 
-test('a single camp under attack never asks a nonexistent ally to send troops',()=>{
+test('a single camp under attack never asks a nonexistent ally to send troops and L01 AI stays tier 1',()=>{
   const b=createBattle('L01',{id:'last'});
   assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:'L01-P1',targetId:'L01-N1',faction:'P',sequence:1}).ok);
-  advanceSimulation(b,165000);assert.equal(b.camps.filter(c=>c.owner==='P').length,1);
+  advanceSimulation(b,180000);
+  assert.equal(b.camps.find(c=>c.id==='L01-E1')!.tier,1,'L01 AI never snowballs to higher tiers');
+  const mid=b.camps.find(c=>c.id==='L01-N1')!;mid.owner='E';mid.garrison=20;
+  assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:'L01-N1',targetId:'L01-P1',faction:'E',sequence:999}).ok);
+  assert.equal(b.camps.filter(c=>c.owner==='P').length,1);
   const cue=lessonCue(b)!;assert.match(cue.message,/守住最后一城/);assert.equal(cue.source,undefined);
 });
 
@@ -160,7 +164,7 @@ for(const duration of [180000,240000] as const)test(`${duration}ms countdown rou
 for(const [width,height] of [[280,466],[320,568],[390,844]] as const)test(`${width}px: opening guidance and card errors never block orders or survive a page change`,async()=>{
   const {s,v,draw,tap,tapCity,find}=await harness();v.viewport={width,height,top:44,bottom:28};
   s.page='prepare';v.notify('同图挑战已载入');assert.ok(await s.startFormal());
-  const opened=draw();assert.match(opened,/点「征兵」再点红城/);assert.doesNotMatch(opened,/(?:步|弓|骑|卫)\s*·\s*[粮塔石木火鼓]/);assert.doesNotMatch(opened,/挑战已载入/);
+  const opened=draw();assert.match(opened,/拖到亮起的邻城/);assert.doesNotMatch(opened,/点「征兵」/);assert.doesNotMatch(opened,/(?:步|弓|骑|卫)\s*·\s*[粮塔石木火鼓]/);assert.doesNotMatch(opened,/挑战已载入/);
   const neutral=s.match!.battle.camps.find(c=>!c.owner)!;
   tap('card-supply');assert.equal(v.card,'supply');tapCity(neutral);
   assert.match(draw(),/请选择己方营地，不消耗/);const notice=find('battle-notice');
@@ -181,7 +185,7 @@ test('expired pause has one explicit exit that opens confirmation and allows can
 });
 
 test('three formations sharing a road retain distinct counts and visible player markers',async()=>{
-  const {s,v,d,draw}=await harness();assert.ok(await s.startFormal());const b=s.match!.battle;
+  const {s,v,d,draw,tap}=await harness();assert.ok(await s.startFormal());const b=s.match!.battle;
   for(let sequence=1;sequence<=3;sequence++)assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4',faction:'P',sequence}).ok);
   for(const [width,height] of [[280,466],[320,568],[390,844]] as const){
     v.viewport={width,height,top:44,bottom:28};draw();
@@ -191,8 +195,11 @@ test('three formations sharing a road retain distinct counts and visible player 
       assert.ok(d.texts.some(t=>t.y===label.y&&/^\d+$/.test(t.text)&&t.left>label.right));
       if(i)assert.ok(label.y-labels[i-1]!.y>=19);
     }
-    assert.equal(d.texts.filter(t=>/^\d+ 兵$/.test(t.text)&&t.size>=12).length,4);
+    assert.equal(d.texts.filter(t=>t.visible&&/^[我蓝绿黄] \d+ 城$/.test(t.text)&&t.size>=12).length,4);
+    assert.ok(!d.texts.some(t=>t.visible&&/^\d+ 兵$/.test(t.text)));
   }
+  await s.pause();draw();tap('pause-details');
+  assert.equal(d.texts.filter(t=>t.visible&&/方　\d+ 城　\d+ 兵/.test(t.text)).length,4);
 });
 
 test('neutral, blue and friendly camp details retain player-relative incoming totals and first arrival times',async()=>{
@@ -207,4 +214,37 @@ test('neutral, blue and friendly camp details retain player-relative incoming to
     tap('close-camp');
   }
   s.page='pause';assert.match(draw(),/蓝方 10 兵 .*秒后到/);
+});
+
+test('opening adjusts to legal targets and equipped cards without steering the first dispatch',async()=>{
+  const {s,v,point,draw,tap,tapCity,idle}=await harness();assert.ok(await s.startFormal());
+  let b=s.match!.battle;const home=b.camps.find(c=>c.owner==='P')!;
+  const upper=openingCue(b)!.target!;assert.equal(upper.id,'A01-N2');
+  upper.owner='E1';const other=openingCue(b)!.target!;assert.equal(other.id,'A01-N4');
+  home.garrison=1;assert.equal(openingCue(b),null);home.garrison=20;upper.owner=null;
+  draw();tapCity(home);assert.doesNotMatch(draw(),/拖到亮起的邻城/);
+  const a=point(home),z=point(other);v.down(1,a.x,a.y);v.move(1,z.x,z.y);v.up(1,z.x,z.y);await idle();
+  b=s.match!.battle;const orders=b.factions.find(f=>f.id==='P')!.orders!;
+  assert.equal(b.armies[0]!.targetId,other.id);
+  assert.match(draw(),/点「征兵」再点红城/);
+  const later=structuredClone(b);later.gameMs=16000;
+  later.armies[0]!.arrivalAtMs+=later.gameMs;
+  assert.equal(openingCue(later)?.order,'mobilize');later.armies=[];assert.equal(openingCue(later),null);
+  const saved=orders.equipped;orders.equipped=['supply','march','feint','barrage','rampart','recall'];
+  assert.equal(openingCue(b)?.order,'supply');
+  orders.equipped[0]='ambush';assert.equal(openingCue(b),null);orders.equipped=saved;
+  tap('card-mobilize');tapCity(home);await idle();assert.ok(s.match!.review!.casts);
+  assert.doesNotMatch(draw(),/点「征兵」|点「驰援」/);
+});
+
+test('repeated dispatch preview separates current split from surviving troops already en route',async()=>{
+  const {s,v,draw,point}=await harness();assert.ok(await s.startFormal());
+  const home=s.match!.battle.camps.find(c=>c.owner==='P')!,target=openingCue(s.match!.battle)!.target!;
+  for(let i=0;i<2;i++)assert.ok(await s.action({kind:'dispatch',sourceId:home.id,targetId:target.id}));
+  const b=s.match!.battle;draw();const a=point(home),z=point(target);
+  v.down(1,a.x,a.y);v.move(1,z.x,z.y);const preview=draw();
+  assert.match(preview,/出征 2 \/ 留守 3.*我方在途 15 兵/);assert.match(preview,/首队 10 兵/);
+  b.armies[0]!.remainingCount=3;assert.match(draw(),/我方在途 8 兵/);
+  b.armies[0]!.arrivalAtMs=b.deadlineMs!+1;assert.match(draw(),/我方在途 5 兵/);
+  v.cancel();assert.equal(b.armies.length,2);assert.doesNotMatch(draw(),/我方在途/);
 });

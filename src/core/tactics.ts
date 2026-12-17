@@ -9,14 +9,14 @@ export const TUNED_ORDER_TEXT = {
   feint:`敌城停产 ${FEINT.durationMs/1000} 秒，守军每秒损失 ${FEINT.burnPerSecond} 兵。城池能力受压制，无法施放铁壁。已有铁壁的减伤降至 ${RAMPART.suppressed}%。`,
 };
 export const TACTICS: Record<ActiveCardId, { cooldown: number; role: string; description: string }> = {
-  recall:{cooldown:24000,role:'回师守城',description:TUNED_ORDER_TEXT.recall+`回到己城后，驻军减伤 ${RECALL.reduction}%，持续 ${RECALL.guardMs/1000} 秒。与铁壁取较高值，不防箭雨和火攻灼烧。`},
-  ambush:{cooldown:30000,role:'据道设伏',description:`点选或拖到道路上，在中段设伏 ${AMBUSH.durationMs/1000} 秒，重复设伏只延时。首队折兵 ${AMBUSH.burstPercent}%，向上取整，至多 ${AMBUSH.maximum} 兵。敌军仅在伏击区内减速 ${AMBUSH.slowPercent}%。己军不受影响。`},
-  barrage:{cooldown:32000,role:'箭雨破阵',description:`相邻己城须有驻军且未受压制。箭雨无视减伤，守军损失 ${BARRAGE.percent}%，向上取整。至少 ${BARRAGE.minimum} 兵，至多 ${BARRAGE.maximum} 兵，不足则清空。半径 ${BARRAGE.radius} 内最近的 ${BARRAGE.armies} 队敌军各损失至多 ${BARRAGE.perArmy} 兵。`},
-  rampart:{cooldown:26000,role:'铁壁护城',description:`铁壁保护己城 ${RAMPART.durationMs/1000} 秒，驻军减伤 ${RAMPART.reduction}%。叠加其他防护后，最多减伤 ${RAMPART.maximum}%。火攻期间不能施放，已有铁壁降至 ${RAMPART.suppressed}%。铁壁无法抵挡箭雨和火攻灼烧。`},
-  mobilize:{cooldown:34000,role:'鸣鼓聚兵',description:TUNED_ORDER_TEXT.mobilize+'遇火攻时征兵和计时暂停，火攻结束后继续。'},
-  supply:{cooldown:24000,role:'临阵救援',description:`选一座己城，立即补充最多 ${SUPPLY_CAP} 兵。空位不足时，只补到满营。`},
-  march:{cooldown:24000,role:'抢先抵达',description:`下一队首段行军最快 ${MARCH.multiplier} 倍，移速上限 ${MARCH.speedLimit}。抵达敌城时，按急行净兵力的 ${MARCH.chargePercent}% 追加伤害。向下取整，至多 ${MARCH.maximum} 点。与战鼓合计不超过攻方净兵力的 ${MARCH.combinedPercent}%。`},
-  feint:{cooldown:34000,role:'压制城防',description:TUNED_ORDER_TEXT.feint+'征兵和倒计时暂停，火攻结束后继续。'},
+  recall:{cooldown:24000,role:`回援减伤${RECALL.reduction}%`,description:TUNED_ORDER_TEXT.recall+`回到己城后，驻军减伤 ${RECALL.reduction}%，持续 ${RECALL.guardMs/1000} 秒。与铁壁取较高值，不防箭雨和火攻灼烧。`},
+  ambush:{cooldown:30000,role:`伏击减${AMBUSH.slowPercent}%速`,description:`点选或拖到道路上，在中段设伏 ${AMBUSH.durationMs/1000} 秒，重复设伏只延时。首队折兵 ${AMBUSH.burstPercent}%，向上取整，至多 ${AMBUSH.maximum} 兵。敌军仅在伏击区内减速 ${AMBUSH.slowPercent}%。己军不受影响。`},
+  barrage:{cooldown:32000,role:`削敌${BARRAGE.percent}%兵`,description:`相邻己城须有驻军且未受压制。箭雨无视减伤，守军损失 ${BARRAGE.percent}%，向上取整。至少 ${BARRAGE.minimum} 兵，至多 ${BARRAGE.maximum} 兵，不足则清空。半径 ${BARRAGE.radius} 内最近的 ${BARRAGE.armies} 队敌军各损失至多 ${BARRAGE.perArmy} 兵。`},
+  rampart:{cooldown:26000,role:`${RAMPART.durationMs/1000}秒减伤${RAMPART.reduction}%`,description:`铁壁保护己城 ${RAMPART.durationMs/1000} 秒，驻军减伤 ${RAMPART.reduction}%。叠加其他防护后，最多减伤 ${RAMPART.maximum}%。火攻期间不能施放，已有铁壁降至 ${RAMPART.suppressed}%。铁壁无法抵挡箭雨和火攻灼烧。`},
+  mobilize:{cooldown:34000,role:`${MOBILIZE.durationMs/1000}秒+${MOBILIZE.budget}兵`,description:TUNED_ORDER_TEXT.mobilize+'遇火攻时征兵和计时暂停，火攻结束后继续。'},
+  supply:{cooldown:24000,role:`瞬补${SUPPLY_CAP}兵`,description:`选一座己城，立即补充最多 ${SUPPLY_CAP} 兵。空位不足时，只补到满营。`},
+  march:{cooldown:24000,role:`${MARCH.multiplier}倍速突击`,description:`下一队首段行军最快 ${MARCH.multiplier} 倍，移速上限 ${MARCH.speedLimit}。抵达敌城时，按急行净兵力的 ${MARCH.chargePercent}% 追加伤害。向下取整，至多 ${MARCH.maximum} 点。与战鼓合计不超过攻方净兵力的 ${MARCH.combinedPercent}%。`},
+  feint:{cooldown:34000,role:`封城${FEINT.durationMs/1000}秒烧兵`,description:TUNED_ORDER_TEXT.feint+'征兵和倒计时暂停，火攻结束后继续。'},
 };
 export const ALL_ACTIVE_IDS=BASE_ACTIVE_IDS;
 export const SELECTABLE_ACTIVE_IDS:ActiveCardId[]=[...ALL_ACTIVE_IDS,...MANEUVER_UNLOCKS.map(rule=>rule.id)];

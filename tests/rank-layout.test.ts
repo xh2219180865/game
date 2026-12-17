@@ -36,7 +36,15 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`comma
     assert.doesNotMatch(text,/周战绩纪念|2026-11-23|军衔路线/);
     const seen=new Set<string>();
     for(const page of ['profile-career','profile-rank','profile-chronicle','profile-appearance','appearance-banner','appearance-skin']){
+      if(page==='profile-rank'){
+        v.wheel(-2000);render();
+        assert.match(v.regions.find(r=>r.id===page)!.label,/查看军衔门槛/);
+      }
       const tab=v.regions.find(r=>r.id===page);assert.ok(tab,page);tab.run();
+      if(page==='profile-rank'){
+        assert.match(render(),/军衔不影响战力/);
+        assert.match(v.regions.find(r=>r.id===page)!.label,/收起军衔门槛/);
+      }
       if(page==='profile-chronicle'){
         const text=render();
         assert.ok(text.includes(mode==='new'?'已获 0 / 6':'已获 2 / 6'));

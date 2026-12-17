@@ -133,7 +133,8 @@ test('Beijing midnight uses the start day, keeps tied choices, and a failed save
   const r=await finish(s,true);
   assert.equal(r.rankDeltaApplied,TIERED_MERIT.tied+FIRST_RANDOM_MERIT);
   assert.equal(r.fixedChoices.length,2);assert.equal(s.profile!.firstRandomUsedOn,'2026-12-12');
-  await s.abandonChoice();assert.ok(await s.startFormal());assert.equal(s.match!.firstRandom,true);
+  await s.abandonChoice();assert.equal(s.mapMode,'preset');assert.ok(s.selectMap('pass','random'));
+  assert.ok(await s.startFormal());assert.equal(s.match!.firstRandom,true);
   assert.equal(s.profile!.firstRandomUsedOn,'2026-12-13');
   const bad=structuredClone(s.profile!);bad.firstRandomUsedOn='2026-12-12';
   assert.throws(()=>validateProfile(bad),/首图/);

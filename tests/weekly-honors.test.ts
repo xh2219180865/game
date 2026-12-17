@@ -105,10 +105,11 @@ test('empty weeks stay quiet and below-threshold summaries never promise a start
  v.viewport={width:280,height:508,top:44,bottom:28};
  s.profile!.qualifiedArenaWins=2;h.time(MONDAY);await s.setting('sound');v.draw(0);
  const summary=()=>v.regions.find(r=>r.id==='week-honors');
- assert.equal(summary()?.label,'周封赏 · 军功 +28 · 查看详情');
- summary()!.run();v.draw(1);const stale=v.regions.find(r=>r.id==='modal-confirm')!;
+ assert.equal(summary(),undefined);v.regions.find(r=>r.id==='mansion')!.run();v.draw(0);v.wheel(1000);v.draw(0);
+ assert.equal(summary()?.label,'周结算封赏');
+ summary()!.run();v.draw(1);assert.match(v.modal!.emphasis!,/军功 \+28/);const stale=v.regions.find(r=>r.id==='modal-confirm')!;
  h.time(MONDAY+7*86400000);await s.setting('sound');stale.run();v.draw(2);
- assert.equal(v.modal,null);assert.equal(summary(),undefined);
+ assert.equal(v.modal,null);s.page='home';v.draw(3);assert.equal(summary(),undefined);
  assert.equal(s.profile!.weeklyHonors!.acknowledged,false);assert.equal(s.profile!.weeklyStarterBonusClaimed,false);
 });
 

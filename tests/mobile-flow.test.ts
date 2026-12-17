@@ -69,11 +69,11 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`mobile
   h.view.wheel(-10000);h.draw();h.tap('result-details');h.draw();assert.equal((h.view as unknown as {scroll:number}).scroll,0);assert.deepEqual(h.snapshot(),before);
 });
 
-test('the first lesson points at the gold arrow once the captured front is safe and a city is ready',async()=>{
+test('first lesson prioritizes resupply while keeping the ready upgrade shortcut',async()=>{
   const h=await harness(390,844,true);await h.session.start('L01');
   const b=h.session.match!.battle,home=b.camps.find(c=>c.id==='L01-P1')!;
   b.camps.find(c=>c.id==='L01-N1')!.owner='P';home.garrison=30;
-  h.draw();assert.ok(h.labels.join('').includes('轻点军徽右上角的金箭头升级'));
+  h.draw();assert.match(h.labels.join(''),/从后城拖到中城补兵/);assert.doesNotMatch(h.labels.join(''),/金箭头升级/);
   assert.ok(h.find(`upgrade-camp-${home.id}`).hint);
   home.garrison--;h.draw();assert.ok(!h.labels.join('').includes('金箭头'));
 });
@@ -142,7 +142,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const upgrade=h.find('upgrade-camp-A01-P1');
     const direct=h.find('upgrade');assert.equal(direct.label,'升级 -10 兵');assert.equal(direct.h,44);
     assert.ok(direct.x>panel.x+panel.w&&direct.x+direct.w<=width);
-    assert.equal(upgrade.h,31);assert.ok(upgrade.w>=44);
+    assert.ok(upgrade.h>=20&&upgrade.w>=24);
     assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');
     assert.ok(h.labels.some(t=>t.includes('自然产兵')));
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);

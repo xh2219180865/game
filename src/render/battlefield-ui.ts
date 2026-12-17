@@ -16,9 +16,9 @@ export function fieldOrderLift(height:number,top:number,bottom:number):number{
 }
 
 type FieldScore={faction:FactionId;camps:number;troops?:number};
-function gap(player:FieldScore,rival:FieldScore):string{
+function gap(player:FieldScore,rival:FieldScore,cutoff=false):string{
   const cities=player.camps-rival.camps,diff=cities||((player.troops??0)-(rival.troops??0));
-  return diff?`我${diff>0?'领先':'落后'} ${Math.abs(diff)} ${cities?'城':'兵'}`:'我方并列第一';
+  return diff?`${cutoff?'距第二名差':diff>0?'我领先':'我落后'} ${Math.abs(diff)} ${cities?'城':'兵'}`:'我方并列第一';
 }
 
 /** A finished match uses awarded ranks, including early elimination and shared first place. */
@@ -32,7 +32,7 @@ export function finalMargin(r:BattleResult):string{
 }
 
 /** Ink, timber and cloth replace boxed dashboard controls. All text is live battle data. */
-export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,clock:string,standing:string,mapName:string,pressed:boolean,stats:readonly FieldScore[]=[],ending=false,decisive?:{clock:number;reduced:boolean;remainingMs?:number},mid=false,aiming=false,final?:BattleResult|null,puzzleGoal?:string):void{
+export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,clock:string,standing:string,mapName:string,pressed:boolean,stats:readonly FieldScore[]=[],ending=false,decisive?:{clock:number;reduced:boolean;remainingMs?:number},mid=false,aiming=false,final?:BattleResult|null,puzzleGoal?:string,stageGoal?:{topTwo:boolean;dispatched:boolean}):void{
   c.save();c.setLineDash([]);c.lineJoin='round';
   const shade=c.createLinearGradient(0,0,0,top+92);
   shade.addColorStop(0,'#181D1CD9');shade.addColorStop(.55,'#181C1AC9');shade.addColorStop((top+78)/(top+92),'#1B1A15B9');shade.addColorStop(1,'#20272100');
@@ -51,10 +51,10 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
   c.font=`${urgent?700:500} ${size}px Georgia, "Songti SC", serif`;
   c.fillText(clock,w/2,top+(urgent?22:24),tutorial?w-144:w-(last?192:212));c.shadowBlur=0;
   c.textAlign='right';c.font=`500 11px ${displayFont()}`;c.fillStyle='#F0E3C5';
-  const compare=mid||ending||!!decisive||!!final;
+  const compare=!!stageGoal||mid||ending||!!decisive||!!final;
   const sorted=compare?[...stats].sort((a,b)=>b.camps-a.camps||(b.troops??0)-(a.troops??0)):[];
   const first=sorted[0],second=sorted[1];
-  if(!compare)c.fillText(tutorial?(stats.find(s=>s.faction==='E')?.camps===1?'夺下蓝方末城':'夺下全部蓝城'):'城数优先',w-10,top+24);
+  if(!compare&&!puzzleGoal)c.fillText(tutorial?(stats.find(s=>s.faction==='E')?.camps===1?'夺下蓝方末城':'夺下全部蓝城'):'城数优先',w-10,top+24);
   const total=stats.reduce((n,s)=>n+s.camps,0),barWidth=Math.min(240,w-40),left=(w-barWidth)/2;
   c.fillStyle='#15191F';c.fillRect(left-1,top+42,barWidth+2,7);
   let offset=left;
@@ -68,17 +68,37 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,c
   const slot=(w-24)/sides.length,labels=['我','蓝','绿','黄'];
   for(const [i,id]of sides.entries()){
     const side=stats.find(s=>s.faction===id||(id==='E1'&&s.faction==='E'));
-    const x=12+(i+.5)*slot;
-    c.fillStyle=factionColor(id);c.fillRect(x-slot/2+2,top+54,5,8);
-    c.textAlign='center';c.font=compare?'500 12px sans-serif':'700 13px sans-serif';c.fillStyle='#FFF1D4';
-    c.fillText(`${labels[i]} ${side?.camps??0} 城`,x+3,top+58);
-    if(side?.troops!==undefined){
+    const x=12+(i+.5)*slot,label=`${labels[i]} ${side?.camps??0} 城`;
+    c.font=compare?'500 12px sans-serif':'700 13px sans-serif';
+    const maxText=Math.max(16,slot-12),tw=Math.min(maxText,c.measureText(label).width),startX=x-(9+tw)/2;
+    c.fillStyle=factionColor(id);c.fillRect(startX,top+54,5,8);
+    c.textAlign='left';c.fillStyle='#FFF1D4';
+    c.fillText(label,startX+9,top+58,maxText);
+    if(side?.troops!==undefined&&(!stageGoal||!!final)){
       const lead=first&&side.camps===first.camps&&side.troops===first.troops;
-      c.fillStyle=lead?'#FFDB83':id==='P'?'#FFE6A6':'#F2E7D1';
+      c.textAlign='center';c.fillStyle=lead?'#FFDB83':id==='P'?'#FFE6A6':'#F2E7D1';
       c.font=compare?'700 14px sans-serif':'500 12px sans-serif';c.fillText(`${side.troops} 兵`,x+3,top+73,slot-10);
     }
   }
-  if(puzzleGoal){
+  if(stageGoal&&!final){
+    const player=stats.find(s=>s.faction==='P');
+    const behind=player&&second&&(player.camps<second.camps||player.camps===second.camps&&(player.troops??0)<(second.troops??0));
+    const sharedLead=first&&second&&first.camps===second.camps&&first.troops===second.troops;
+    const cutoff=stageGoal.topTwo&&behind&&!sharedLead;
+    const rival=first===player||cutoff?second:first;
+    const tied=sharedLead&&player?.camps===first.camps&&player?.troops===first.troops;
+    const margin=player&&rival&&(!tied||ending)&&(decisive||player.camps===rival.camps)?gap(player,rival,cutoff):'';
+    const goal=stageGoal.topTwo?(behind?'进前二':'保持前二'):'需独胜';
+    c.fillStyle='#FFE09A';c.font='600 12px sans-serif';c.textAlign='right';
+    c.fillText(standing,w-10,top+15,w/2-55);
+    c.fillText(stageGoal.dispatched?goal:stageGoal.topTwo?'派兵进前二':'派兵独胜',w-10,top+30,w/2-55);
+    c.textAlign='center';c.fillStyle='#FFF1CB';
+    c.fillText(margin||'城多者胜 · 同城比兵',w/2,top+73,w-30);
+    if(ending&&!aiming&&margin){
+      c.textAlign='left';c.font='600 11px sans-serif';
+      if(!last){c.fillText('城多者胜',58,top+16,w/2-105);c.fillText('同城比兵',58,top+30,w/2-105);}
+    }
+  }else if(puzzleGoal){
     c.fillStyle='#FFE09A';c.font='600 12px sans-serif';c.textAlign='right';
     c.fillText(puzzleGoal,w-10,top+24,w/2-53);
   }else if(final){

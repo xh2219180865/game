@@ -94,7 +94,8 @@ let last=performance.now(),remainder=0,previousPage:GameSession['page']|null=ses
 function frame(now:number):void{
   const delta=Math.min(250,Math.max(0,now-last))+remainder;remainder=delta-Math.floor(delta);last=now;
   if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!document.hidden)session.tick(Math.floor(delta),view.aiming);
-  if(!session.profile?.settings.sound)audio.stop();
+  if(!session.profile?.settings.sound){if(audio.stopEffects)audio.stopEffects();else audio.stop();}
+  audio.musicTick?.(!!session.profile?.settings.music&&!document.hidden&&view.viewportUsable,session.page,session.match?.battle);
   // Resizing can pause a resumed match before its first battle frame.
   const page=view.viewportUsable?session.page:null;
   if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();

@@ -31,11 +31,13 @@ for(const offset of [12,16,17])test(`upgrade touch jitter boundary ${offset}px c
   assert.equal(c.tier,1,'old state reference is never mutated by a UI transaction');
   assert.equal(h.s.match!.battle.camps.find(v=>v.id===c.id)!.tier,offset<=16?2:1);assert.equal(h.s.match!.battle.armies.length,0);
 });
-test('formal opening cue expires without moving the board, changing simulation or blocking cards',async()=>{
-  const h=await harness();await h.s.startFormal();const b=h.s.match!.battle;
-  assert.ok(h.draw().includes('拖动己城派兵'));const board=structuredClone((h.v as any).board);
-  for(const at of [4499,4500,10000]){
-    b.gameMs=at;const before=JSON.stringify(b),text=h.draw(at);assert.equal(text.includes('拖动己城派兵'),at<4500);
+for(const played of [false,true])test(`formal cue expires without moving the board, changing simulation or blocking cards, played=${played}`,async()=>{
+  const h=await harness();h.s.profile!.formalCompleted=played?1:0;
+  await h.s.startFormal();const b=h.s.match!.battle;
+  const message=played?'先占上方弓兵营':'拖到亮起的邻城',until=played?4500:15000;
+  assert.ok(h.draw().includes(message));const board=structuredClone((h.v as any).board);
+  for(const at of [4499,4500,10000,14999,15000]){
+    b.gameMs=at;const before=JSON.stringify(b),text=h.draw(at);assert.equal(text.includes(message),at<until);
     assert.deepEqual((h.v as any).board,board);assert.equal(JSON.stringify(b),before);
     for(const r of h.v.regions.filter(r=>r.id.startsWith('card-')))assert.ok(r.h>=44&&r.y+r.h<=568-28-17);
   }
