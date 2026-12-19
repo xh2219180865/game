@@ -1,3 +1,4 @@
+import {CLIPS,clipPath,SOUND_ROOT} from '../src/platform/sound-bank.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rm, symlink, open } from 'node:fs/promises';
@@ -11,13 +12,19 @@ import {emptyPassives} from '../src/core/config.ts';
 import {freshProfile,syncUnlocks} from '../src/core/progress.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS } from '../src/render/assets.ts';
 import { artPaths } from '../scripts/city-art.mjs';
-import { checkWechatPackageSize, WECHAT_PACKAGE_LIMIT } from '../scripts/wechat-package.mjs';
+import { checkWechatPackageSize, WECHAT_PACKAGE_LIMIT, WECHAT_TOTAL_LIMIT } from '../scripts/wechat-package.mjs';
+import { SUBPACKAGE_ART_PATHS, WECHAT_SUBPACKAGE_NAME, WECHAT_SUBPACKAGE_ROOT } from '../src/render/subpackage-art.ts';
 
 const run=promisify(execFile),root=resolve('.');
-async function checkArtwork(output:string,paths:string[]){
+async function checkArtwork(output:string,paths:string[],hasSubpackage=false){
+  const subSet=new Set(hasSubpackage?SUBPACKAGE_ART_PATHS:[]);
   for(const folder of ['assets/art','assets/props']){
-    const expected=paths.filter(path=>path.startsWith(folder+'/')).map(path=>basename(path));
-    assert.deepEqual((await readdir(join(output,folder))).sort(),expected.sort());
+    const expectedMain=paths.filter(path=>path.startsWith(folder+'/')&&!subSet.has(path)).map(path=>basename(path));
+    assert.deepEqual((await readdir(join(output,folder))).sort(),expectedMain.sort());
+    if(hasSubpackage){
+      const expectedSub=paths.filter(path=>path.startsWith(folder+'/')&&subSet.has(path)).map(path=>basename(path));
+      assert.deepEqual((await readdir(join(output,WECHAT_SUBPACKAGE_ROOT,folder))).sort(),expectedSub.sort());
+    }
   }
 }
 async function temporary(t:test.TestContext){
@@ -89,9 +96,9 @@ async function exercisePackagedGame(source:string){
   profile.firstHighlightAt={diversion:Date.parse('2024-01-01T16:00:00Z')};
   data.clear();data.set(SLOT_KEYS[1],JSON.stringify(envelopeFor(profile,1,now)));
   const career=await boot();
-  career.tap('新卒',60);await career.frame();
+  career.tap('Lv.1 新卒',60);await career.frame();
   career.tap('名战录',240);await career.frame();
-  for(const text of ['已获 1 / 6','围魏救赵','2 次','首次 2024-01-02'])assert.ok(career.targets.has(text),text);
+  for(const text of ['已获 1 / 6','围魏救赵','已获 · 2 次  首次 2024-01-02'])assert.ok(career.targets.has(text),text);
 
   const challenger=freshProfile(now,'fair');
   challenger.tutorialFirstWins=['L01','L02','L03'];challenger.firstDragCompleted=true;syncUnlocks(challenger);
@@ -121,12 +128,20 @@ test('real repeated builds remove retired images and maps, retain current art, a
     for(const file of ['game.js.map','game-core.js.map'])await writeFile(join(output,file),'old debug map');
     const result=await run(process.execPath,[join(root,'scripts/build.mjs')],{cwd:directory});
     assert.match(result.stdout,/WeChat package: \d+ \/ 4194304 bytes/);
-    await checkArtwork(output,artPaths);
+    await checkArtwork(output,artPaths,true);
     if(pass===0)await exercisePackagedGame(await readFile(join(output,'game-core.js'),'utf8'));
     const report=await checkWechatPackageSize(output);
-    assert.ok(report.bytes<3.5*1024*1024,'all troop strips fit while retaining at least 512 KiB of headroom');
+    assert.ok(report.bytes<3.5*1024*1024,'main package retains at least 512 KiB of headroom');
+    assert.ok(report.totalBytes<WECHAT_TOTAL_LIMIT,'total package including subpackages stays under 30 MiB');
     assert.ok(!report.files.some(file=>file.path.endsWith('.map')));
+    const clips=report.files.filter(f=>f.path.endsWith('.mp3'));
+    assert.deepEqual(clips.map(f=>f.path).sort(),CLIPS.map(id=>SOUND_ROOT+'/'+clipPath(id)).sort());
+    const musicBytes=clips.reduce((n,f)=>n+f.bytes,0);
+    assert.ok(musicBytes>=650000&&musicBytes<900000);
+    for(const id of CLIPS)assert.deepEqual(await readFile(join(directory,'dist/browser',clipPath(id))),await readFile(join(output,SOUND_ROOT,clipPath(id))));
     const config=JSON.parse(await readFile(join(output,'game.json'),'utf8'));
+    assert.deepEqual(config.subpackages,[{name:WECHAT_SUBPACKAGE_NAME,root:WECHAT_SUBPACKAGE_ROOT+'/'},{name:'audio',root:SOUND_ROOT+'/'}]);
+    assert.ok((await readFile(join(output,WECHAT_SUBPACKAGE_ROOT,'game.js'),'utf8')).includes('module.exports'));
     const entry=await readFile(join(output,config.openDataContext,'index.js'),'utf8');
     let receive!:(message:unknown)=>void;
     const clears:number[][]=[];
@@ -138,7 +153,10 @@ test('real repeated builds remove retired images and maps, retain current art, a
     receive({type:'weekly-score-updated',key:'territory_weekly_v1',weekId:'2026-12-07'});
     assert.deepEqual(clears,[[0,0,390,844]]);
     assert.doesNotThrow(()=>runInNewContext(entry,{}));
-    for(const source of artPaths)assert.deepEqual(await readFile(join(output,source)),await readFile(join(root,source)),'no reduction of artwork quality');
+    for(const source of artPaths){
+      const target=SUBPACKAGE_ART_PATHS.includes(source)?join(output,WECHAT_SUBPACKAGE_ROOT,source):join(output,source);
+      assert.deepEqual(await readFile(target),await readFile(join(root,source)),'no reduction of artwork quality');
+    }
     for(const name of ['game.js','game-core.js'])assert.doesNotMatch(await readFile(join(output,name),'utf8'),/sourceMappingURL/);
     assert.equal(await readFile(join(directory,'project.config.json'),'utf8'),accountConfig);
     assert.ok((await readFile(join(directory,'dist/browser/game.js.map'))).length>0,'browser debugging remains available');
@@ -149,7 +167,7 @@ test('only installed city attachments ship, in both builds, without changing the
   const directory=await temporary(t);
   await mkdir(join(directory,'assets/art'),{recursive:true});
   await mkdir(join(directory,'assets/props'),{recursive:true});
-  for(const name of ['src','assets/fonts','index.html',...Object.values(ART_SOURCES)]){
+  for(const name of ['src','assets/fonts','assets/audio','index.html',...Object.values(ART_SOURCES)]){
     await symlink(join(root,name),join(directory,name));
   }
   const present=[CITY_ART_SLOTS.relay,CITY_ART_SLOTS.fire,...Object.values(CITY_BADGE_SLOTS)];
@@ -158,7 +176,7 @@ test('only installed city attachments ship, in both builds, without changing the
   await run(process.execPath,[join(root,'scripts/build.mjs')],{cwd:directory});
   for(const platform of ['browser','wechat']){
     const dist=join(directory,'dist',platform);
-    await checkArtwork(dist,[...Object.values(ART_SOURCES),...present]);
+    await checkArtwork(dist,[...Object.values(ART_SOURCES),...present],platform==='wechat');
     for(const path of present)assert.deepEqual(await readFile(join(dist,path)),png);
     const js=await readFile(join(dist,platform==='browser'?'game.js':'game-core.js'),'utf8');
     for(const path of present)assert.ok(js.includes(path));

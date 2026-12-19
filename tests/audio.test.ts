@@ -18,6 +18,31 @@ function harness(){
   const event=(id:number,type:BattleEvent['type'],reason?:string):BattleEvent=>({id,type,atMs:0,reason});
   return {audio,ctx,oscillators,event,time:(ms:number)=>{now=ms;}};
 }
+test('decoded SFX share the music loader, failed clips fall back individually, suspension releases both',async()=>{
+  const {ctx,audio,oscillators,event}=harness();
+  const nodes:{loop:boolean;stopped:boolean;started:boolean}[]=[];
+  Object.assign(ctx,{
+    decodeAudioData(_:ArrayBuffer,ok:(sound:{duration:number})=>void){ok({duration:.35});},
+    createBufferSource(){
+      const source={loop:false,started:false,stopped:false,playbackRate:{value:1},connect(){},disconnect(){},
+        start(){this.started=true;},stop(){this.stopped=true;}};
+      nodes.push(source);return source;
+    },
+  });
+  audio.setSampleLoader(async path=>{
+    if(path.includes('tower_bow'))throw Error('missing clip');
+    return new ArrayBuffer(1);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.musicTick(true,'home');audio.musicTick(true,'home');
+  audio.play([event(1,'dispatch')],true,'clips');audio.play([event(2,'tower-shot')],true,'clips');
+  assert.deepEqual(nodes.map(n=>[n.loop,n.started]),[[true,true],[false,true]]);
+  assert.deepEqual(oscillators.map(o=>o.hz),[650]);
+  audio.play([{...event(3,'card'),combo:'firestorm'}],true,'clips');
+  assert.equal(nodes.length,4,'combo and arrow samples are both mixed');
+  assert.deepEqual(oscillators.map(o=>o.hz),[650,587.33],'the rising tone is synthesized with decoded samples');
+  audio.suspend();assert.ok(nodes.every(n=>n.stopped));
+});
 test('U16: categories coalesce within 100 ms but a result is not suppressed by a recent dispatch',()=>{
   const {audio,oscillators,event}=harness();audio.play([event(1,'dispatch')],true,'game');audio.play([event(2,'dispatch')],true,'game');assert.equal(oscillators.length,1);
   audio.play([{...event(3,'result'),faction:'P'}],true,'game');assert.equal(oscillators.length,2);assert.equal(oscillators[1]!.hz,523);
@@ -348,4 +373,16 @@ test('BGM: procedural camp and battle loops respect independent music/sfx mute, 
   time(5000);audio.musicTick(false,'home');assert.equal(oscillators.length,before);
   audio.play([event(2,'capture')],true,'bgm-check');assert.equal(oscillators.length,before+1);
   audio.suspend();assert.ok(oscillators.every(o=>o.disconnected));
+});
+
+test('six combo pitches survive sample fallback, respect mute and play once per committed event',()=>{
+  const pitches=new Set<number>();
+  for(const combo of ['raid','firestorm','fortress','muster','cutoff','return'] as const){
+    const {audio,oscillators,event,time}=harness(),e={...event(1,'card'),combo};
+    audio.play([e],false,'match');audio.play([e],true,'match');assert.equal(oscillators.length,0);
+    audio.play([{...e,id:2}],true,'match');time(2000);audio.play([{...e,id:2}],true,'match');
+    assert.equal(oscillators.length,1);pitches.add(oscillators[0]!.hz);
+    assert.equal(eventSound(e)!.end,2*oscillators[0]!.hz);
+  }
+  assert.equal(pitches.size,6);
 });

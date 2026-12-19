@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import {encodeCampaign,parseCampaign,sameCampaign,scoreOf} from '../src/core/campaign.ts';
 import {randomTopology} from '../src/core/topology.ts';
 import {CARD_IDS} from '../src/core/progress.ts';
@@ -99,7 +100,7 @@ test('WeChat home uses the larger top inset, remeasures the capsule on show and 
   const h=await harness('available','success',{width:390,height:844,safeTop:0,safeBottom:810,statusBarHeight:59,menu:()=>({bottom:42})});
   h.frame();assert.equal(h.v.viewport.top,59+44);
   for(const [safeTop,statusBarHeight,bottom,expected] of [
-    [47,59,95,101],[59,47,0,103],[47,NaN,0,91],[NaN,47,86,92],[47,900,86,92],
+    [47,59,95,107],[59,47,0,103],[47,NaN,0,91],[NaN,47,86,98],[47,900,86,98],
   ] as const){
     h.setWindow({safeTop,statusBarHeight,menu:()=>({bottom})});h.listeners.show!();h.frame();
     assert.equal(h.v.viewport.top,expected);
@@ -109,15 +110,15 @@ test('WeChat home uses the larger top inset, remeasures the capsule on show and 
   await h.tap('settings');assert.equal(h.s.page,'settings');
 });
 
-test('WeChat viewport: valid finite menu bottoms retain the measured bottom plus six pixels, including the window edge',async()=>{
+test('WeChat viewport: valid finite menu bottoms retain the measured bottom plus twelve pixels, including the window edge',async()=>{
   for(const bottom of [48,60,120,844]){
     const h=await harness('available','success',{width:390,height:844,safeTop:47,safeBottom:810,menu:()=>({bottom})});
-    assert.equal(h.v.viewport.top,bottom+6);assert.equal(h.v.viewport.bottom,34);
+    assert.equal(h.v.viewport.top,bottom+12);assert.equal(h.v.viewport.bottom,34);
   }
 });
 
 for(const event of ['resize','show'] as const)test(`WeChat viewport: ${event} recalculates menu fallback and cancels old home and troop touches without storage effects`,async()=>{
-  const h=await harness();h.frame();assert.equal(h.v.viewport.top,66);
+  const h=await harness();h.frame();assert.equal(h.v.viewport.top,72);
   const settings=h.v.regions.find(r=>r.id==='settings')!,sx=settings.x+settings.w/2,sy=settings.y+settings.h/2;
   h.touch('start',sx,sy);const bytes=[...h.data],writes=h.stats().writes;
   h.setWindow({width:390,height:844,safeTop:47,safeBottom:810,menu:()=>({})});h.listeners[event]!();h.frame();h.touch('end',sx,sy);await idle(h.s);
@@ -127,7 +128,7 @@ for(const event of ['resize','show'] as const)test(`WeChat viewport: ${event} re
   const a=point(from),z=point(to);h.touch('start',a.x,a.y);h.touch('move',z.x,z.y);
   const battleBefore=JSON.stringify(b),saved=[...h.data],battleWrites=h.stats().writes;
   h.setWindow({safeTop:60,menu:()=>({bottom:110})});h.listeners[event]!();h.frame();const target=point(to);h.touch('end',target.x,target.y);await idle(h.s);
-  assert.equal(h.v.viewport.top,116);assert.equal(h.s.match!.battle.armies.length,0);assert.equal(JSON.stringify(h.s.match!.battle),battleBefore);assert.deepEqual([...h.data],saved);assert.equal(h.stats().writes,battleWrites);
+  assert.equal(h.v.viewport.top,122);assert.equal(h.s.match!.battle.armies.length,0);assert.equal(JSON.stringify(h.s.match!.battle),battleBefore);assert.deepEqual([...h.data],saved);assert.equal(h.stats().writes,battleWrites);
 });
 
 test('WeChat art: native image factory loads the complete registered package without DOM or remote URLs',async()=>{
@@ -149,7 +150,7 @@ test('WeChat art: delayed images do not block storage or touch and failed images
 
 for(const mode of ['available','missing','create-failure','start-failure'] as const)test(`WeChat entry: ${mode} audio preserves DOM-free startup, native touch dispatch and atomic storage`,async()=>{
   const h=await harness(mode);assert.equal(h.s.page,'home');for(const name of ['window','document','localStorage','AudioContext','navigator'])assert.equal(name in h.vm,false,name);
-  assert.equal(h.canvas.width,750);assert.equal(h.canvas.height,1624);assert.equal(h.v.viewport.top,66);assert.equal(h.v.viewport.bottom,34);
+  assert.equal(h.canvas.width,750);assert.equal(h.canvas.height,1624);assert.equal(h.v.viewport.top,72);assert.equal(h.v.viewport.bottom,34);
   await h.start();await h.dispatch();assert.ok(h.data.size>0);assert.ok(h.stats().writes>0);assert.equal(h.s.error,'');
   if(mode==='available')assert.ok(h.oscillators.some(o=>o.started));
   if(mode==='missing'||mode==='create-failure')assert.equal(h.oscillators.length,0);
@@ -247,7 +248,7 @@ test('WeChat entry is inert with missing wx or an incomplete runtime',()=>{
 test('cold launch challenge displays friend target without bypassing first lesson',async()=>{
  const h=await harness('available','success',{}, {campaign:invitationCode()});h.frame();
  assert.equal(h.v.modal?.title,'好友挑战帖');assert.match(h.v.modal!.body,/7 城／123 兵/);assert.match(h.v.modal!.body,/首关/);
- assert.match(h.v.modal!.body,/第 1 名（独胜）/);assert.match(h.v.modal!.body,/先比名次/);assert.match(h.v.modal!.body,/各用自己的兵法/);
+ assert.match(h.v.modal!.body,/第 1 名（独胜）/);assert.match(h.v.modal!.body,/先比名次/);assert.match(h.v.modal!.body,/默认公平切磋/);
  assert.match(h.v.modal!.body,/仅本次游戏有效/);
  assert.equal(h.v.modal?.label,'保留挑战');
  await h.tap('modal-confirm');assert.equal(h.s.match,null);assert.equal(h.s.deferredChallenge,invitationCode());
@@ -267,7 +268,7 @@ test('a saved invite continues from the first lesson report and acknowledges it 
   await h.tap('continue-challenge');assert.equal(h.s.page,'prepare');
   assert.equal(h.s.profile!.latestResult!.resultAcknowledged,true);assert.equal(h.s.deferredChallenge,null);
   assert.equal(h.s.challenge!.topology.seed,998);assert.equal(h.s.match,null);
-  await h.tap('start-arena');assert.equal(h.s.match!.challengeCode,invitationCode());
+  await h.tap('start-arena');assert.equal(h.s.match!.challengeCode,fairCode(invitationCode()));
 });
 test('pending invite survives background, cancel drops it, reopening allows deferral and home continuation',async()=>{
   const h=await harness('available','success',{width:280,height:508,safeTop:20,safeBottom:496,menu:()=>({bottom:50})});
@@ -291,8 +292,8 @@ test('menu invites promise a matching map only when the current page can issue a
   const h=await harness();unlockArena(h.s);
   const generic=()=>{const menu=h.shareMenu()!;assert.equal(menu.query,'');assert.doesNotMatch(menu.title,/同图|挑战/);};
   generic();await h.tap('home-prepare');
-  assert.match(h.shareMenu()!.title,/同图/);assert.match(h.shareMenu()!.query,/^campaign=MD/);
-  await h.tap('prepare-challenges');await h.tap('atlas-daily');generic();await h.tap('start-arena');generic();
+  assert.match(h.shareMenu()!.title,/公平挑战/);assert.match(h.shareMenu()!.query,/^campaign=MF/);
+  await h.tap('back');await h.tap('home-daily');await h.tap('atlas-daily');generic();await h.tap('start-arena');generic();
   await h.tap('pause');generic();
 });
 test('hot challenge confirms one-click same-map start, no duplicate popup or overwrite',async()=>{
@@ -370,7 +371,7 @@ async function finishedChallenge(loss=false){
   for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1;
   for(const c of b.camps)if(c.nextShotAtMs!==null)c.nextShotAtMs=b.deadlineMs!+1;
   h.frame(1);await idle(h.s);h.frame();
-  assert.equal(h.s.page,'result',h.s.error);assert.equal(h.s.profile!.latestResult!.challengeCode,code);
+  assert.equal(h.s.page,'result',h.s.error);assert.equal(h.s.profile!.latestResult!.challengeCode,fairCode(code));
   return h;
 }
 test('same-map preparation shares only the latest matching local score and strips it when rules change',async()=>{
@@ -384,7 +385,7 @@ test('same-map preparation shares only the latest matching local score and strip
 });
 test('a lost challenge replays once with the full original MD4 campaign and keeps another pending invitation',async()=>{
   const h=await finishedChallenge(true),record=h.s.profile!.latestResult!;
-  assert.equal(h.s.profile!.choice?.state,undefined);assert.ok(record.challengeCode!.startsWith('MD4.'));
+  assert.equal(h.s.profile!.choice?.state,undefined);assert.ok(record.challengeCode!.startsWith('MF1.'));
   h.listeners.show!({query:{campaign:invitationCode()}});await h.tap('modal-confirm');
   h.frame();const replay=h.v.regions.find(r=>r.id==='again')!;
   assert.equal(replay.label,'再战此图');replay.run();replay.run();await idle(h.s);
@@ -420,7 +421,7 @@ test('a report invite opens the same map in a second WeChat session with the sen
 
   const friend=await harness('available','success',{},params);unlockArena(friend.s);
   friend.listeners.show!({query:params});friend.frame();
-  assert.equal(friend.v.modal?.title,'好友挑战帖');assert.equal(friend.s.match,null);
+  assert.equal(friend.v.modal?.title,'公平挑战帖');assert.equal(friend.s.match,null);
   assert.ok(friend.v.modal!.body.includes(`${campaign.score.camps} 城／${campaign.score.troops} 兵`));
   await friend.tap('modal-confirm');
   assert.equal(friend.s.page,'battle',friend.s.error);
@@ -432,9 +433,9 @@ test('sharing only the result omits the challenge even when a map invite is also
   await h.tap('result-details');
   for(let i=0;i<60&&!h.v.regions.some(r=>r.id==='result-share');i++){h.v.wheel(20);h.frame();}
   await h.tap('result-share');assert.equal(h.shares.length,1);
-  const card=h.shares[0]!;assert.equal(card.query,'');assert.doesNotMatch(card.title,/同图挑战/);
+  const card=h.shares[0]!;assert.equal(card.query,'');assert.doesNotMatch(card.title,/公平挑战/);
   assert.ok(card.title.includes(`第 ${result.playerRank} 名`));assert.match(card.title,/城.+兵/);
-  await h.tap('result-challenge');assert.ok(h.shares[1]!.query);assert.match(h.shares[1]!.title,/同图挑战/);
+  await h.tap('result-challenge');assert.ok(h.shares[1]!.query);assert.match(h.shares[1]!.title,/公平挑战/);
 });
 test('a temporary lesson report cannot forward the previous arena result from the WeChat menu',async()=>{
   const h=await finishedChallenge();
@@ -487,7 +488,7 @@ test('FX-09: a small viewport pauses audio even before the first resumed battle 
 
 test('fair invites from preparation and the report use the native menu payload, with no automatic send',async()=>{
   const sender=await harness();unlockArena(sender.s);
-  await sender.tap('home-prepare');await sender.tap('prepare-options');await sender.tap('campaign-fair');
+  await sender.tap('home-prepare');await sender.tap('prepare-options');await sender.tap('prepare-options');
   sender.frame();assert.equal(sender.s.challenge?.fair,true);
   assert.ok(!sender.v.regions.some(r=>r.id==='prepare-deck'));
   assert.equal(sender.shares.length,0);
@@ -528,4 +529,21 @@ test('report shortcut preserves the scored invitation and prioritizes the record
   await h.tap('result-details');await h.tap('result-challenge');assert.equal(JSON.stringify(h.s.profile),before);
   assert.match(h.shares[0]!.title,/箭无虚发/);assert.equal(h.shares[0]!.title,h.shareMenu()!.title);
   assert.equal(new URLSearchParams(h.shares[0]!.query).get('campaign'),record.campaignCode);
+});
+
+test('offline art and audio retry downloads both packs, preserving the profile',async()=>{
+  const calls:string[]=[];
+  let offline=true;
+  const packs={
+    loadSubpackage(o:{name:string;success():void;fail():void}){calls.push(o.name);if(offline)o.fail();else o.success();},
+    getFileSystemManager(){return {readFile(){}};},
+  };
+  const h=await harness('available','success',{},undefined,packs as WechatLeaderboardApi);
+  const before=JSON.stringify(h.s.profile);
+  h.s.page='settings';h.frame();
+  assert.ok(h.v.resources?.failed());assert.deepEqual(calls,['art-hd','audio']);
+  offline=false;await h.tap('retry-art');await new Promise(resolve=>setImmediate(resolve));h.frame();
+  assert.deepEqual(calls,['art-hd','audio','art-hd','audio']);
+  assert.equal(h.v.resources?.failed(),false);
+  assert.ok(!h.v.regions.some(r=>r.id==='retry-art'));assert.equal(JSON.stringify(h.s.profile),before);
 });

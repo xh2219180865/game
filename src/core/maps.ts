@@ -43,7 +43,7 @@ export const MAPS: Record<MapId, MapDefinition> = {
     ['E2',90,115,'E','archery',1,16], ['N1',75,275,null,'relay',2,10], ['N2',285,275,null,'relay',2,10], ['N3',180,270,null,'fort',2,18],
   ]),
   L04: map('L04', '奇策破敌', '火烧连营压制箭塔、削弱铁壁，再用急行强袭夺城。', [
-    ['P1',120,385,'P','relay',2,64], ['E1',240,155,'E','fort',2,48],
+    ['P1',120,385,'P','relay',2,64], ['E1',240,155,'E','fort',2,42],
   ]),
   A01: { ...baseA01, camps: baseA01.camps.map(c => ({ ...c,
     x: 180 + (c.x - 180) * a01Cos - (c.y - 270) * a01Sin,

@@ -61,12 +61,12 @@ test('aim uses one fractional simulation clock for cooldown, AI and deadline, ca
   s.tick(100,v.aiming);assert.equal(b.gameMs,385);
   v.escape();assert.equal(v.aiming,false);s.tick(100,v.aiming);assert.equal(b.gameMs,485);
   assert.equal(b.deadlineMs,180000);
-  const reference=structuredClone(b);advanceSimulation(reference,5035);
+  const reference=structuredClone(b);advanceSimulation(reference,5100);
   advanceSimulation(b,5000);v.draw(1100);tap(center('card-march'));assert.ok(v.aiming);
   s.tick(100,v.aiming);await idle();assert.deepEqual(s.match!.battle,reference);
   await s.pause();v.draw(1200);assert.equal(v.aiming,false);s.tick(250,true);
   await s.resume();v.draw(1300);assert.equal(v.card,null);s.tick(100,v.aiming);
-  assert.equal(s.match!.battle.gameMs,5135);
+  assert.equal(s.match!.battle.gameMs,5200);
 });
 
 for(const drag of [false,true])test(`ambush ${drag?'drag':'tap'} snaps along the visible road and rejects city centres and UI`,async()=>{
@@ -232,7 +232,7 @@ test('new orders, losses and ownership changes select the first live defender in
 
 for(const width of [280,390])test(`switch to march replans ambush, fire and race without covering the drop site at ${width}`,async()=>{
   const {b,v,d,probe,source,target,aid,draw,drag}=await raceField(width);
-  placeAmbush(b,roadId(source.id,target.id),'E1');
+  placeAmbush(b,roadId(source.id,target.id),'E1');b.ambushes![0]!.triggered=true;
   const p=dispatchPreview(b,source,target,true);
   target.feintUntil=aid.arrivalAtMs=b.gameMs+Math.floor((p.normalMs+p.travelMs)/2);
   const before=structuredClone(b);
@@ -248,7 +248,7 @@ for(const width of [280,390])test(`switch to march replans ambush, fire and race
 });
 
 for(const durationMs of [180000,240000] as const)test(`aim crosses decisive and challenge deadline in game time at ${durationMs}`,async()=>{
-  const challenge=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:4,template:'radial',seed:101},
+  const challenge=encodeCampaign({fair:true,engagementVersion:1,tuningVersion:1,topology:{version:4,template:'radial',seed:101},
     durationMs,difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0},
     score:{atMs:durationMs-1000,camps:5,troops:75,rank:1,won:true}});
   const {s,v,center,tap,idle}=await field(challenge);
@@ -264,4 +264,35 @@ for(const durationMs of [180000,240000] as const)test(`aim crosses decisive and 
   assert.equal(record.challengeCode,challenge);
   assert.equal(parseCampaign(record.campaignCode)!.score!.atMs,durationMs);
   assert.equal(v.aiming,false);
+});
+
+test('aim expires at 2500 real ms, stays selected and needs a fresh selection after six seconds',async()=>{
+  const {s,v,tap,center,idle}=await field();
+  tap(center('card-feint'));
+  for(let i=0;i<10;i++)s.tick(250,v.aiming);
+  assert.equal(s.slowing,false);assert.equal(v.card,'feint');
+  const before=s.match!.battle.gameMs;
+  assert.equal(before,940);
+  v.escape();s.tick(100,false);tap(center('card-feint'));s.tick(100,v.aiming);
+  assert.equal(s.match!.battle.gameMs,before+200);
+  v.escape();
+  for(let i=0;i<23;i++){s.tick(250,false);await idle();}
+  s.tick(50,false);tap(center('card-feint'));s.tick(100,v.aiming);assert.ok(s.slowing);
+});
+
+test('pausing a live aim starts cooldown and cannot immediately refill slow time',async()=>{
+  const {s,v,center,tap}=await field();
+  tap(center('card-feint'));s.tick(100,v.aiming);assert.equal(s.match!.battle.gameMs,35);
+  await s.pause();v.draw(100);assert.equal(s.slowing,false);
+  await s.resume();v.draw(120);tap(center('card-feint'));s.tick(100,v.aiming);
+  assert.equal(s.match!.battle.gameMs,135);assert.ok(!s.slowing);
+});
+
+test('disabling slow aim keeps selection and the full simulation clock',async()=>{
+  const {s,v,tap,center}=await field();
+  s.profile!.settings.slowAim=false;
+  tap(center('card-feint'));v.draw(10);
+  const before=s.match!.battle.gameMs;
+  s.tick(200,v.aiming);assert.equal(s.match!.battle.gameMs,before+200);
+  assert.equal(s.slowing,false);assert.equal(v.card,'feint');
 });

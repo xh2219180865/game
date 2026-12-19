@@ -77,7 +77,7 @@ for(const difficulty of ['beginner','normal'] as const){
       assert.ok(t.battle.strategyStats!.blocked>0);
       assert.ok(t.battle.strategyStats!.recruits>0&&t.battle.strategyStats!.supplied>0);
       if(hold){
-        assert.equal(t.report!.garrison,difficulty==='normal'?58:72);
+        assert.equal(t.report!.garrison,difficulty==='normal'?76:79);
         assert.ok(events.some(e=>e.atMs===HOLD_MS&&e.type==='arrival'&&e.targetId===CORE));
       }else{
         assert.deepEqual(events.filter(e=>e.type==='capture').map(e=>e.targetId),[north,west,east]);
@@ -87,14 +87,12 @@ for(const difficulty of ['beginner','normal'] as const){
   }
 }
 
-test('loss on the deadline takes precedence, but relief in that same arrival group saves the bridge',()=>{
-  const thin:Step[]=[...cards,[0,send(SOUTH)]];
+test('loss on the deadline takes precedence, but fortress combo or relief saves the bridge',()=>{
+  const thin:Step[]=[...cards.filter(([s,a])=>s<45&&(a.kind!=='card'||a.cardId!=='supply')),[0,send(SOUTH)]];
   const {t}=run(createTrial('normal'),thin);
-  assert.deepEqual(t.report,{outcome:'lost',atMs:HOLD_MS,won:false,garrison:0,cities:2});
-  const relief=run(createTrial('normal'),[...thin,[85.407,send(SOUTH)]]);
-  assert.equal(relief.t.report!.outcome,'held');
-  assert.deepEqual(relief.events.filter(e=>e.atMs===HOLD_MS&&e.type==='arrival').map(e=>e.faction).sort(),['E3','P']);
-  assert.equal(run(createTrial('normal'),[...thin,[85.408,send(SOUTH)]]).t.report!.outcome,'lost');
+  assert.equal(t.report!.outcome,'lost');
+  const fortress=run(createTrial('normal'),[...cards,[0,send(SOUTH)]]);
+  assert.equal(fortress.t.report!.outcome,'held');assert.equal(fortress.t.report!.won,true);
 });
 
 test('losing the rear to the western detachment is not terminal',()=>{

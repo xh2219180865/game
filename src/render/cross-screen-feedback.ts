@@ -129,8 +129,8 @@ export class CrossScreenFeedback {
       if(reduced){c.strokeStyle='#B77942';c.globalAlpha*=.16;c.lineWidth=3;c.strokeRect(1.5,1.5,w-3,h-3);}
       else{
         c.translate(w/2,h/2);c.scale(w/2,h/2);
-        if(!this.glow||this.glowContext!==c||this.glowWidth!==w||this.glowHeight!==h){this.glow=c.createRadialGradient(0,0,.65,0,0,1.42);this.glow.addColorStop(0,'#B95B3000');this.glow.addColorStop(.4,'#C93817B3');this.glow.addColorStop(1,'#FA9436');this.glowContext=c;this.glowWidth=w;this.glowHeight=h;}
-        c.globalAlpha*=Math.max(decisive?.24+.08*Math.sin(b.gameMs/410):0,heat?.24*(1-heatAge/250):0);c.fillStyle=this.glow;
+        if(!this.glow||this.glowContext!==c||this.glowWidth!==w||this.glowHeight!==h){this.glow=c.createRadialGradient(0,0,.65,0,0,1.42);this.glow.addColorStop(0,'#B95B3000');this.glow.addColorStop(.4,'#9C150DCC');this.glow.addColorStop(1,'#CA321B');this.glowContext=c;this.glowWidth=w;this.glowHeight=h;}
+        c.globalAlpha*=Math.max(decisive?.23+.09*Math.sin(b.gameMs/360):0,heat?.24*(1-heatAge/250):0);c.fillStyle=this.glow;
         // Feather the 24px clip inward; a single clipped fill would leave a hard rectangular seam.
         const alpha=c.globalAlpha;
         for(let i=0;i<12;i++){const dx=i*4/w,dy=i*4/h,sx=4/w,sy=4/h;c.globalAlpha=alpha*(1-i/12)**2;

@@ -31,8 +31,8 @@ for(const [width,height,top,bottom]of [[280,508,44,28],[320,568,20,16],[375,812,
   const before=JSON.stringify(h.s.profile),bytes=[...h.data],start={...h.find('start-arena')};
   assert.equal(start.label,'快速开始');assert.equal(h.s.matchDuration,180000);assert.ok(start.h>=56&&start.y+start.h<=height!-bottom!);
   assert.ok(!h.v.regions.some(r=>['map-mode','campaign-copy','prepare-card-supply'].includes(r.id)));
-  h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,180000);h.tap('modal-confirm');assert.equal(h.s.matchDuration,240000);
-  h.tap('prepare-options');h.seek('campaign-copy');h.tap('campaign-advanced');const stale=h.find('campaign-import');
+  h.seek('prepare-duration');h.tap('prepare-duration');assert.equal(h.s.matchDuration,180000);h.tap('prepare-duration-long');assert.equal(h.v.modal,null);assert.equal(h.s.matchDuration,240000);
+  h.v.wheel(-10000);h.draw();  h.seek('prepare-options');h.tap('prepare-options');h.seek('campaign-copy');h.tap('campaign-advanced');const stale=h.find('campaign-import');
   h.tap('campaign-advanced');assert.ok(!h.v.regions.some(r=>r.id==='campaign-import'||r.id==='campaign-code'));
   stale.run();h.draw();assert.ok(!h.d.texts.some(t=>t.text.includes('未连接输入接口')));
   h.v.wheel(-10000);h.draw();h.seek('prepare-options');h.tap('prepare-options');
@@ -72,7 +72,7 @@ test('a tie-break win surfaces the banner before pending rewards even on a repor
  p.choice={choiceId:'prize',matchId:'glory',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'pending',selected:null};
  h.s.page='result';const before=JSON.stringify(p);h.draw();assert.ok(h.d.texts.some(t=>t.text==='同城争锋 · 兵力险胜'));
  h.tap('result-rewards');assert.equal(h.s.page,'result');assert.ok(!h.v.regions.some(r=>r.id==='claim'));
- h.tap('choice-farming');assert.equal(h.find('claim').label,'领屯田回首页');assert.ok(!h.v.regions.some(r=>r.id==='result-atlas'));assert.equal(h.find('again').label,'领赏再战');
+ h.tap('choice-farming');assert.equal(h.find('claim').label,'领取并返回');assert.ok(!h.v.regions.some(r=>r.id==='result-atlas'));assert.equal(h.find('again').label,'领取【屯田积谷】并再战');
  assert.equal(JSON.stringify(p),before);
 });
 test('session observes the late reversal during real ticks and forgets transient evidence on reload',async()=>{

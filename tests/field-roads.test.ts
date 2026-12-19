@@ -2,47 +2,69 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBattle} from '../src/core/battle.ts';
 import {MAPS} from '../src/core/maps.ts';
-import {drawRoads} from '../src/render/tactical-art.ts';
+import {loadPaintedFixture} from './painted-fixture.ts';
+import {drawRoads,roadPoint,ChainFire} from '../src/render/tactical-art.ts';
 
+await loadPaintedFixture();
 function drawing(){
-  let state:Record<string,unknown>={fillStyle:'#123',strokeStyle:'#456',globalAlpha:.7,lineWidth:4,lineCap:'butt',lineJoin:'miter'},path:number[][]=[];
-  const initial={...state},stack:typeof state[]=[],fills:{color:unknown;path:number[][]}[]=[],calls:string[]=[];
-  const ctx=new Proxy({}, {get(_t,key){if(key in state)return state[String(key)];return (...args:unknown[])=>{
-    calls.push(String(key));for(const n of args)if(typeof n==='number')assert.ok(Number.isFinite(n));
-    if(key==='save')stack.push({...state});if(key==='restore')state=stack.pop()!;
-    if(key==='beginPath')path=[];if(key==='moveTo'||key==='lineTo')path.push(args as number[]);
-    if(key==='fill')fills.push({color:state.fillStyle,path:[...path]});
-  };},set(_t,key,value){state[String(key)]=value;return true;}}) as CanvasRenderingContext2D;
-  return {ctx,fills,calls,balanced(){assert.equal(stack.length,0);assert.deepEqual(state,initial);}};
+  const stack:unknown[]=[],segments:number[][]=[],images:number[][]=[],smoke:number[][]=[];
+  const ctx=new Proxy({globalAlpha:1} as unknown as CanvasRenderingContext2D,{get(obj,key){
+    if(key==='createRadialGradient')return ()=>({addColorStop(){}});
+    if(key in obj)return Reflect.get(obj,key);
+    return (...args:number[])=>{
+      if(key==='save')stack.push({...obj});
+      if(key==='restore'){assert.ok(stack.length);Object.assign(obj,stack.pop());}
+      if(key==='translate')segments.push(args);
+      if(key==='drawImage')images.push(args.slice(1));
+      if(key==='fillRect')smoke.push(args);
+    };
+  }});
+  return {ctx,segments,images,smoke,balanced(){assert.equal(stack.length,0);assert.equal(ctx.globalAlpha,1);}};
 }
 
-for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])test(`${id}: every real road has irregular earth edges and worn ground, with no invented branch or state mutation`,()=>{
+for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])test(`${id}: every real road follows a reversible curved texture strip, with no invented branch or state mutation`,()=>{
   const b=createBattle(id,{id:'roads-art',firstDragCompleted:true}),before=JSON.stringify(b);
   for(const scale of [.6,1,1.15]){
     const d=drawing(),point=(p:{x:number;y:number})=>({x:p.x*scale,y:p.y*scale});drawRoads(d.ctx,b,point,null,scale);d.balanced();
-    assert.equal(d.fills.length,MAPS[id].roads.length*4,'each authoritative road has three translucent ground layers and one batch of wear marks');
-    for(let i=0;i<MAPS[id].roads.length;i++){
-      const [a,z]=MAPS[id].roads[i]!,from=point(b.camps.find(c=>c.id===a)!),to=point(b.camps.find(c=>c.id===z)!);
+    const edges=MAPS[id].roads;
+    assert.equal(d.segments.length,edges.length*6);
+    let ferries=0;
+    for(const [i,[a,z]] of edges.entries()){
+      const from=point(b.camps.find(c=>c.id===a)!),to=point(b.camps.find(c=>c.id===z)!);
       const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
-      for(const [index,layer]of d.fills.slice(i*4,i*4+4).entries()){
-        if(index<3)assert.ok(layer.path.length>=10,'natural edges cannot be a four-corner diagram bar');
-        else assert.ok(layer.path.length>=8&&layer.path.length<=16,'wear remains a bounded batch of two to four ground patches');
-        assert.match(String(layer.color),/^#[0-9A-F]{8}$/i,'soil layers expose the terrain beneath them');
-        assert.ok(parseInt(String(layer.color).slice(7),16)<255,'no opaque ribbon covers the ground texture');
-        const widths=new Set<number>();let start=Infinity,end=-Infinity;
-        for(const [x,y]of layer.path){
-          const along=((x!-from.x)*dx+(y!-from.y)*dy)/length,across=((x!-from.x)*-dy+(y!-from.y)*dx)/length;
-          assert.ok(along>=-1e-8&&along<=length+1e-8,'no road overshoots the cities');
-          start=Math.min(start,along);end=Math.max(end,along);
-          assert.ok(Math.abs(across)<=8*scale+1e-8,'soil detail stays within the new 16px shoulder around the real straight army route');widths.add(Math.round(Math.abs(across)*100));
-        }
-        if(index<3){
-          assert.ok(start<1e-8&&end>length-1e-8,'each layer reaches both ground centres');
-          assert.ok(widths.size>3,'road edges vary without diverting the army centreline');
-        }
+      const ship=(id:string)=>/^A05-N[5-8]$/.test(id),chain=ship(a)&&ship(z);
+      if(ship(a)!==ship(z))ferries++;
+      for(let j=0;j<6;j++){
+        const [x,y]=d.segments[i*6+j]!,reverse=roadPoint(to,from,1-j/6,chain);
+        assert.ok(Math.hypot(x!-reverse.x,y!-reverse.y)<1e-8);
+        const along=((x!-from.x)*dx+(y!-from.y)*dy)/(length*length);
+        const bend=Math.abs((x!-from.x)*dy-(y!-from.y)*dx)/(length*length);
+        assert.ok(Math.abs(along-j/6)<1e-8&&bend<=.1);
+        if(j===3)assert.ok(bend>=.05);
       }
     }
-    assert.equal(JSON.stringify(b),before);assert.ok(!d.calls.includes('fillText')&&!d.calls.includes('drawImage'));
-    const repeat=drawing();drawRoads(repeat.ctx,b,point,null,scale);assert.deepEqual(repeat.fills,d.fills,'redraw never flickers or changes road geometry');
+    assert.equal(d.images.length,(edges.length-ferries)*6);
+    for(const [sx,sy,w,h] of d.images)assert.ok(sx!>=0&&sy!>=0&&w!>0&&h!>0&&sx!+w!<=840&&sy!+h!<=560);
+    assert.equal(JSON.stringify(b),before);
+    const repeat=drawing();drawRoads(repeat.ctx,b,point,null,scale);assert.deepEqual(repeat.images,d.images);
   }
+});
+
+test('fire uses the same chain in reverse, freezes in place and only smokes on an early break',()=>{
+  const b=createBattle('A05',{id:'chain'}),fx=new ChainFire();
+  const draw=(at:number,reduced=false)=>{
+    b.gameMs=at;const d=drawing(),before=JSON.stringify(b);
+    fx.draw(d.ctx,b,p=>p,reduced);d.balanced();assert.equal(JSON.stringify(b),before);return d;
+  };
+  b.fireWarnings=[{sourceId:'A05-N6',targetId:'A05-N5',owner:'E1',faction:'P',atMs:2000}];
+  const start=draw(0),mid=draw(1000);
+  assert.ok(start.images[0]![5]!>mid.images[0]![5]!);
+  assert.deepEqual(draw(1000).images,mid.images);
+  b.fireWarnings=[];const broken=draw(1000);
+  assert.equal(broken.images.length,0);assert.equal(broken.smoke.length,1);
+  assert.equal(draw(1360).smoke.length,0);
+  b.fireWarnings=[{sourceId:'A05-N6',targetId:'A05-N7',owner:'E1',faction:'P',atMs:4000}];
+  assert.deepEqual(draw(2000,true).images,draw(3500,true).images);
+  b.fireWarnings=[];assert.equal(draw(4000).smoke.length,0);
+  fx.reset();assert.equal(draw(0).images.length,0);
 });

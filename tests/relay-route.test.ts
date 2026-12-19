@@ -80,7 +80,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`relay
   v.draw(380);v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(390);
   assert.ok(d.texts.some(t=>t.text.includes('出兵将取消原续派')));v.cancel();
   assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,C);
-  v.draw(400);v.down(2,b.x,b.y);v.up(2,b.x,b.y);v.draw(401);const cancel=v.regions.find(r=>r.id==='cancel-relay');assert.ok(cancel);assert.ok(cancel.x>=0&&cancel.y+cancel.h<=height!-12);cancel.run();await idle(h.s);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);
+  v.draw(400);v.down(2,b.x,b.y);v.up(2,b.x,b.y);v.draw(401);const cancel=v.regions.find(r=>r.id===`relay-mark-${B}`);assert.ok(cancel);assert.ok(cancel.x>=0&&cancel.y+cancel.h<=height!-12);cancel.run();await idle(h.s);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);
 });
 for(const ending of ['cancel','back','blank','fast','pause','via-lost'] as const)test(`uncommitted gesture ${ending} sends no troops or route`,async()=>{
   const h=await sessionFixture(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);

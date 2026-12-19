@@ -1,4 +1,4 @@
-import {BASE_ACTIVE_IDS} from './config.ts';
+import {BASE_ACTIVE_IDS,emptyPassives} from './config.ts';
 import {DAILY_DIFFICULTY,DAILY_DURATION,dailyChallenge} from './daily.ts';
 import type {Battle, BattleResult, PassiveLevels, TopologySpec} from './types.ts';
 import {AI_DIFFICULTIES,validAi,type AiDifficulty} from './ai-config.ts';
@@ -85,6 +85,12 @@ export function campaignFromBattle(b:Battle,fair=false):Campaign|null{
   if(b.dailyAffix||!b.topology||!b.pace||!b.ai)return null;
   const score=b.result?scoreOf(b.result):undefined;if(b.result&&!score)return null;
   return {...(fair?{fair:true as const}:{}),tuningVersion:1,engagementVersion:1,topology:copyTopology(b.topology),durationMs:b.pace.durationMs,difficulty:b.ai.difficulty,aiVersion:b.ai.version,passives:{...b.factions.find(f=>f.id==='P')!.passives},...(score?{score}:{})};
+}
+// Never present a weekly-boosted result as a fair score.
+export function fairInvitation(c:Campaign):Campaign{
+  if(c.fair)return c;
+  const {score,...rules}=c;
+  return {...rules,fair:true,passives:emptyPassives(),...(score&&!Object.values(c.passives).some(Boolean)?{score}:{})};
 }
 export function scoreOf(r:BattleResult):ChallengeScore|null{const p=r.stats.find(s=>s.faction==='P');return p?{atMs:r.atMs,camps:p.camps,troops:p.troops,rank:r.playerRank,won:r.independentWinner==='P'}:null;}
 export function sameCampaign(c:Campaign,b:Battle):boolean{

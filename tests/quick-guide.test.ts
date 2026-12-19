@@ -40,7 +40,7 @@ async function harness(width:number,height:number,origin:'home'|'pause'='home',r
 test('manual chapter change fades only the new illustration and instructions for 120 ms with stable controls',async()=>{
   for(const reduced of [false,true]){
     const h=await harness(375,812,'pause',reduced);h.draw(50000);const before=h.snapshot(),alpha:number[]=[],titles:number[]=[];
-    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('1.'))alpha.push(h.ctx.globalAlpha);if(label==='帮助与规则')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
+    const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(label.startsWith('6 秒窗口'))alpha.push(h.ctx.globalAlpha);if(label==='帮助与规则')titles.push(h.ctx.globalAlpha);original.call(h.ctx,label,x,y);};
     const rects=()=>h.v.regions.map(({run,...r})=>r);
     h.tap(h.find('about-chapter-2'));h.draw(50000);const controls=rects();h.draw(50060);h.draw(50120);
     assert.deepEqual(alpha,reduced?[1,1,1]:[.55,.775,1]);assert.deepEqual(titles,[1,1,1]);assert.deepEqual(rects(),controls);assert.deepEqual(h.snapshot(),before);
@@ -52,12 +52,11 @@ test('upgrade illustrations pair each required garrison with its real post-upgra
   const h=await harness(375,812),before=h.snapshot(),counts:string[]=[],levels:string[]=[];
   const original=h.ctx.fillText;h.ctx.fillText=(label,x,y)=>{if(h.ctx.font===CAMP_COUNT_FONT)counts.push(label);if(['一级','二级','三级'].includes(label))levels.push(label);original.call(h.ctx,label,x,y);};
   h.tap(h.find('about-chapter-1'));h.draw(100000);
-  assert.ok(h.labels.some(l=>l.text.includes('轻点军徽右上角的金箭头升级')));
+  assert.ok(h.labels.some(l=>l.text.includes('双击发光己城')));
   assert.equal(h.labels.filter(l=>l.text==='↑').length,2,'when art is unavailable only the two eligible examples show the arrow');
-  assert.ok(h.labels.some(l=>l.text.includes('军徽顶部亮起 1～3 格表示等级')));
-  assert.ok(h.labels.some(l=>l.text.includes('三格全亮即满级')));
-  const cells=(h.calls as unknown[][]).filter(c=>c[0]==='fillRect'&&c[3]===6&&c[4]===5&&c[2]===-23);
-  assert.equal(cells.length,12,'all four examples use the three slots from battle');
+  assert.equal(h.labels.filter(l=>l.text==='升级前').length,2);
+  assert.equal(h.labels.filter(l=>l.text==='升级后').length,2);
+  assert.deepEqual(h.labels.filter(l=>/^★+$/.test(l.text)).map(l=>l.text),['★','★★','★★','★★★']);
   const expected:string[]=[];
   for(const tier of [1,2] as const){
     const b=createBattle('L01',{id:'manual-upgrade-check',firstDragCompleted:true}),c=b.camps.find(c=>c.owner==='P')!;c.tier=tier;c.garrison=UPGRADE[tier].threshold;expected.push(String(c.garrison));
@@ -71,8 +70,8 @@ for(const [width,height]of SIZES){
     const h=await harness(width,height),before=h.snapshot();
     const fixed=['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);assert.ok(w>=44&&rh>=44);assert.ok(y>=48&&y+rh<=height-12);return {id,x,y,w,h:rh};});
     assert.ok(!h.v.regions.some(r=>r.id.startsWith('about-section-')));
-    let text='';for(const chapter of [0,1,2,3]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','驰援','急行'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/邻城|相邻/);
-    assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-library','about-chapter-0','about-chapter-1','about-chapter-2','about-chapter-3','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
+    let text='';for(const chapter of [0,1,2]){h.tap(h.find(`about-chapter-${chapter}`));h.draw();text+=h.scan();}for(const term of ['一半','升级','策略','续派','连携'])assert.ok(text.includes(term),`visible guide retains ${term}`);assert.match(text,/己城/);
+    assert.ok(h.v.regions.every(r=>['back','about-guide','about-rules','about-library','about-chapter-0','about-chapter-1','about-chapter-2','about-combos','about-replay','about-lessons'].includes(r.id)),'demonstration figures never register real battle targets');
     assert.deepEqual(['back','about-guide','about-rules'].map(id=>{const {x,y,w,h:rh}=h.find(id);return {id,x,y,w,h:rh};}),fixed);
     h.v.down(9,2,height/2);h.v.up(9,2,height/2);h.draw();assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);
   });
@@ -148,7 +147,7 @@ test('pause help keeps the expanded panel and paused clock through diagrams, car
 
 for(const reduced of [false,true])test(`combo replay returns to the diagram and respects reduced motion=${reduced}`,async()=>{
   const h=await harness(280,508,'pause',reduced),before=h.snapshot();
-  h.tap(h.find('about-chapter-3'));h.draw(5000);h.v.wheel(10000);h.draw(5200);
+  h.tap(h.find('about-chapter-2'));h.draw(5000);h.v.wheel(10000);h.draw(5200);
   h.tap(h.find('about-replay'));h.draw(5300);
   assert.equal(h.v['scroll'],0);
   const caption=()=>h.labels.find(l=>l.text.startsWith('先用火攻')||l.text.startsWith('再点急行'))?.text;

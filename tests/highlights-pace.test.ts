@@ -160,7 +160,7 @@ test('wood and guard damage add across attacks; suppressing wood removes its con
   home.feintUntil=b.gameMs+6000;source.garrison=100;raid(b,2);
   advanceBattle(b,b.armies[0]!.arrivalAtMs);assert.equal(b.highlights?.blocked,10);
   home.garrison=90;home.type='fort';home.ability='grain';source.garrison=100;raid(b,3);
-  advanceBattle(b,b.armies[0]!.arrivalAtMs);assert.equal(b.highlights?.blocked,15);
+  advanceBattle(b,b.armies[0]!.arrivalAtMs);assert.equal(b.highlights?.blocked,20);
 });
 test('passive mitigation alone earns nothing and a volley and its subsequent arrival each count once',()=>{
   for(const rampart of [false,true]){
@@ -207,7 +207,7 @@ test('malformed highlight evidence and forged rewards are rejected, forfeits are
   assert.deepEqual(p.medals,[]);p.latestResult!.highlight={id:'sweep'};assert.throws(()=>validateProfile(p),/高光/);
 });
 for(const [duration,min] of [[180000,35000],[240000,60000]] as const)test(`${duration}: merit at exact cutoff, legacy receipt and report explanation`,()=>{
-  for(const [rank,award] of [[1,20],[2,15],[3,5],[4,0]] as const){
+  for(const [rank,award] of [[1,20],[2,15],[3,8],[4,5]] as const){
     const r=report(min,rank,false);
     assert.equal(tieredMerit(r,false,true,duration),award);
     assert.equal(tieredMerit(r,false,false,duration),0);

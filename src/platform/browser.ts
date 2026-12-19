@@ -21,13 +21,17 @@ const storage:StoragePort={
   async remove(key){localStorage.removeItem(key);},
 };
 const audio=new GameAudio(()=>new AudioContext(),()=>Date.now(),()=>{if(!document.hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
+if(typeof fetch==='function')audio.setSampleLoader(async path=>{
+  const response=await fetch(path);if(!response.ok)throw Error('Audio unavailable');
+  return response.arrayBuffer();
+});
 let view:GameView;
 const feedback=feedbackPort({enabled:()=>!document.hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
   if(typeof navigator.vibrate==='function')navigator.vibrate(type==='medium'?25:15);
 }});
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
-const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
+const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,boonsEnabled:true,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
   view.events(events);
   const battle=session.match?.battle,match=battle?.id??session.profile?.latestResult?.matchId??'';
   // The terminal tick precedes the saved result. Reserve its sound and vibration for that receipt.
@@ -38,6 +42,7 @@ const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:RE
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
 view.sharing=browserSharing();
+view.createTerrainCanvas=()=>document.createElement('canvas');
 function resize():void{
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(window.devicePixelRatio||1,3);
   const style=getComputedStyle(canvas),safeTop=parseFloat(style.getPropertyValue('--safe-area-top'))||0,safeBottom=parseFloat(style.getPropertyValue('--safe-area-bottom'))||0;
@@ -59,7 +64,7 @@ window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:'
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
   if((e.key==='PageDown'||e.key==='PageUp')&&view.viewportUsable&&
-    (view.modal||['settings','atlas','puzzle','prepare','result','ranks','library','pause'].includes(session.page))){
+    (view.modal||['settings','atlas','prepare','result','ranks','library','pause'].includes(session.page))){
     e.preventDefault();
     const step=Math.floor(view.viewport.height*.4);
     view.wheel(e.key==='PageDown'?step:-step);

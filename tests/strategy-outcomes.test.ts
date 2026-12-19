@@ -72,7 +72,7 @@ test('return activates protection on landing only, excludes overflow and rejects
   const room=50-c.garrison;advanceBattle(b,a.arrivalAtMs);
   assert.equal(c.recallUntil,b.gameMs+RECALL.guardMs);assert.equal(b.strategyStats!.returned,room);
   assert.equal(b.strategyStats!.marchMs,0);validateBattle(b);
-  const broken=structuredClone(b);city(broken,home).recallUntil!++;assert.throws(()=>validateBattle(broken),/收兵/);
+  const broken=structuredClone(b);city(broken,home).recallUntil!+=2001;assert.throws(()=>validateBattle(broken),/收兵/);
   advanceBattle(b,c.recallUntil!);assert.equal(c.recallUntil,undefined);validateBattle(b);
 });
 

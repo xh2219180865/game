@@ -99,8 +99,12 @@ export function validateBoats(b:Battle,boats:Boats,completed:number){
       const capacity=campCapacity(h);
       if(h.id<=lastId||!time(h.atMs)||h.atMs<lastMs||h.atMs>=(d.capturedAt??expires(d))||
         ![1,2,3].includes(h.tier)||!Number.isSafeInteger(h.before)||h.before<1||h.before>mobilizeCapacity(capacity))invalid();
-      const expected=split(barrageLoss(b,h.before),h.before,capacity,left);
-      if(h.blocked!==expected.blocked||h.deaths!==expected.deaths||h.converted!==expected.converted)invalid();
+      const base=barrageLoss(b,h.before);
+      const ok=[base,Math.min(h.before,base+4)].some(dmg=>{
+        const expected=split(dmg,h.before,capacity,left);
+        return h.blocked===expected.blocked&&h.deaths===expected.deaths&&h.converted===expected.converted;
+      });
+      if(!ok)invalid();
       left-=h.converted;lastId=h.id;lastMs=h.atMs;
     }
   }

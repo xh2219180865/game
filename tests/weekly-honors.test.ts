@@ -81,7 +81,7 @@ for(const [width,height]of [[280,508],[375,812],[390,844],[430,932]])test(`weekl
  assert.ok(summary());assert.deepEqual([...h.data],disk);
  await h.s.load();v.draw(2);assert.equal(v.modal,null);assert.ok(summary());assert.deepEqual([...h.data],disk);
  summary()!.run();v.draw(2);assert.equal(v.modal?.title,'周结算封赏');v.regions.find(r=>r.id==='modal-confirm')!.run();for(let i=0;i<100&&h.s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(h.s.profile!.weeklyHonors!.acknowledged,true);
- v.draw(3);assert.equal(v.modal,null);assert.ok(d.texts.some(t=>t.text==='起步礼 · 屯田积谷 +1 层'));
+ v.draw(3);assert.equal(v.modal,null);assert.ok(d.texts.some(t=>t.text==='新周起步礼已领 · 【屯田积谷】+1 层'));
  assert.equal(h.s.profile!.passiveLevels.farming,1);assert.equal(h.s.profile!.weeklyStarterBonusClaimed,true);
  await h.s.load();v.draw(4);assert.equal(v.modal,null);assert.equal(summary(),undefined);assert.equal(h.s.profile!.rankPoints,128);
 });

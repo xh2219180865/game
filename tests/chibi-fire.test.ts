@@ -11,6 +11,7 @@ const id=(n:number)=>'A05-N'+n;
 const ship=(b:Battle,n:number)=>b.camps.find(c=>c.id===id(n))!;
 function fleet(){
   const b=createBattle('A05',{id:'fleet',ai:{version:2,difficulty:'normal'},pace:{version:1,durationMs:180000}});
+  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // physics-only fleet
   for(const n of [5,6,7,8])ship(b,n).owner='E1';
   return b;
 }

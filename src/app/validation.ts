@@ -5,10 +5,11 @@ import {betterScore,STARTER_WINS,weeklyMerit} from '../core/weekly-honors.ts';
 import { validPace } from '../core/pace.ts';
 import {parseCampaign,sameCampaign,scoreOf} from '../core/campaign.ts';
 import {HIGHLIGHT_RULES,selectHighlight,validReview,validStrategyStats} from '../core/battle-review.ts';
-import {bonusAvailable,validCosmetics} from '../core/cosmetics.ts';
+import {bonusAvailable,SKIN_IDS,validCosmetics} from '../core/cosmetics.ts';
+import {COMBO_RULES,COMBOS} from '../core/strategy-combos.ts';
 import {DAILY_DIFFICULTY,DAILY_DURATION,dailyChallenge,isDailyAffix} from '../core/daily.ts';
 import { ELITE_ORDERS, validAi } from '../core/ai-config.ts';
-import { bulwarkLayers, cityAbilityLayout, weaponOf, weaponInterval } from '../core/city-abilities.ts';
+import { bulwarkLayers, cityAbilityLayout, weaponOf, STONE, weaponInterval } from '../core/city-abilities.ts';
 import { isPreset, roadKind, sameTopology, validTopology, TEMPLATE_MAPS } from '../core/topology.ts';
 import { BARRAGE, FEINT, MARCH, MOVEMENT, ROAD_SPEED, RAMPART, RECALL, RANK_MERIT, isRankedPassive, movementSpeed, campCapacity, mobilizeCapacity } from '../core/config.ts';
 import { compare, isFraction, ONE, ZERO } from '../core/fraction.ts';
@@ -44,6 +45,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
     b.strategyVersion===1&&validStrategyStats(b.strategyStats),'策略规则或贡献记录异常');
   if(b.dailyAffix!==undefined)requireValue(isDailyAffix(b.dailyAffix)&&b.tuningVersion===1&&b.topology?.version===5&&
     b.ai?.version===2&&b.ai.difficulty===DAILY_DIFFICULTY&&b.pace?.durationMs===DAILY_DURATION,'每日一图词缀或赛制异常');
+  if(b.playerSkin!==undefined)requireValue(!MAPS[b.mapId].tutorial&&SKIN_IDS.includes(b.playerSkin),'皮肤配置异常');
   const map=battleMap(b);
   requireValue(integer(b.gameMs)&&integer(b.nextEntityId)&&b.nextEntityId>0&&integer(b.nextEventId)&&b.nextEventId>0,'战场时钟或序号异常');
   requireValue(['running','paused','finished'].includes(b.status)&&typeof b.awaitingFirstDispatch==='boolean'&&typeof b.hasPlayerDispatch==='boolean','战场状态异常');
@@ -97,13 +99,14 @@ export function validateBattle(value:unknown):asserts value is Battle {
     requireValue(c.owner!==null||(compare(c.credit,ZERO)===0&&c.mobilizeUntil===0&&c.feintUntil===0),'中立营地不能生产或携带效果');
     if(c.spreadUntil!==undefined)requireValue(b.mapId==='A05'&&linkedShips(c.id).length&&integer(c.spreadUntil)&&
       c.spreadUntil>b.gameMs&&c.spreadUntil<=b.gameMs+SPREAD.durationMs&&c.spreadUntil>=SPREAD.delayMs+SPREAD.durationMs&&
-      c.feintUntil>=c.spreadUntil&&(c.feintUntil-c.spreadUntil)%FEINT.durationMs===0,'连船燃烧时段异常');
+      c.feintUntil>=c.spreadUntil&&(c.feintUntil-c.spreadUntil)%1000===0,'连船燃烧时段异常');
     if(c.playerFire!==undefined)requireValue(b.strategyVersion===1&&!!c.owner&&c.owner!=='P'&&Array.isArray(c.playerFire)&&
       c.playerFire.length>0&&c.playerFire.length<=(b.maneuverUses?.feint??0)&&c.playerFire.every((from,i,starts)=>
         integer(from)&&(!i||from>starts[i-1]!)&&(
           c.spreadUntil===from+SPREAD.durationMs||
-          from>=(c.spreadUntil??0)&&from+FEINT.durationMs>b.gameMs&&from+FEINT.durationMs<=c.feintUntil&&
-          (c.feintUntil-from)%FEINT.durationMs===0)),'火攻时段异常');
+          from>=(c.spreadUntil??0)&&from+FEINT.durationMs<=c.feintUntil&&
+          (c.feintUntil-from)%1000===0)),'火攻时段异常');
+    if(c.comboTag!==undefined)requireValue(record(c.comboTag)&&SELECTABLE_ACTIVE_IDS.includes(c.comboTag.card)&&integer(c.comboTag.atMs)&&c.comboTag.atMs<=b.gameMs,'连携标记异常');
     if(c.fireHit!==undefined){
       const hit=c.fireHit;
       requireValue(record(hit)&&eventId(hit.eventId)&&c.playerFire&&c.playerFire[0]!<=b.gameMs&&
@@ -112,11 +115,14 @@ export function validateBattle(value:unknown):asserts value is Battle {
     }
     if(c.returnEvent!==undefined)requireValue(c.owner==='P'&&c.recallUntil&&eventId(c.returnEvent)&&b.maneuverUses?.recall,'回防组合记录异常');
     if(c.recallUntil!==undefined)requireValue(b.strategyVersion===1&&!!owner&&owner.orders?.equipped?.includes('recall')&&
-      integer(c.recallUntil)&&c.recallUntil>b.gameMs&&c.recallUntil<=b.gameMs+RECALL.guardMs,'收兵守城期限异常');
+      integer(c.recallUntil)&&c.recallUntil>b.gameMs&&c.recallUntil<=b.gameMs+RECALL.guardMs+COMBO_RULES.return.extendMs,'收兵守城期限异常');
     requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<10000&&(b.engagementVersion===1&&c.type==='fort'||c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.recallUntil!==undefined||bulwarkLayers(b,c)>0||c.defenseCredit===0),'城池能力或减伤余量异常');
-    requireValue(integer(c.rampartUntil)&&(c.rampartUntil===0||c.owner!==null&&c.rampartUntil>b.gameMs&&c.rampartUntil<=b.gameMs+RAMPART.durationMs),'铁壁期限异常');
+    requireValue(integer(c.rampartUntil)&&(c.rampartUntil===0||c.owner!==null&&c.rampartUntil>b.gameMs&&c.rampartUntil<=b.gameMs+RAMPART.durationMs+COMBO_RULES.fortress.extendMs),'铁壁期限异常');
+    if(c.controlHits!==undefined)requireValue(!map.tutorial&&c.owner&&record(c.controlHits)&&
+      Object.entries(c.controlHits).every(([id,at])=>id!==c.owner&&['E1','E2','E3'].includes(id)&&integer(at)&&at<=b.gameMs),'控场记录异常');
     const weapon=weaponOf(b,c);
-    requireValue(weapon&&c.owner ? integer(c.nextShotAtMs)&&c.nextShotAtMs>b.gameMs&&(c.nextShotAtMs<=b.gameMs+weaponInterval(weapon,1)) : c.nextShotAtMs===null,'塔射节拍异常');
+    requireValue(weapon&&c.owner ? integer(c.nextShotAtMs)&&(weapon==='fire'||c.nextShotAtMs>b.gameMs)&&(c.nextShotAtMs<=b.gameMs+weaponInterval(weapon,1)) : c.nextShotAtMs===null,'塔射节拍异常');
+    requireValue(c.nextSiegeAtMs===undefined||weapon==='stone'&&c.owner&&integer(c.nextSiegeAtMs)&&c.nextSiegeAtMs>b.gameMs&&c.nextSiegeAtMs<=b.gameMs+STONE.siegeMs,'炮击节拍异常');
   }
   if(b.fireWarnings!==undefined){
     const warnings=b.fireWarnings;
@@ -128,7 +134,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
       const source=b.camps.find(c=>c.id===w.sourceId)!,cast=w.atMs-SPREAD.delayMs;
       const actor=b.factions.find(f=>f.id===w.faction),key=w.sourceId+w.targetId;
       requireValue(!pairs.has(key)&&actor?.lastActionSequence&&actor.orders?.equipped.includes('feint')&&
-        (source.feintUntil-cast)%FEINT.durationMs===0&&(source.playerFire?.[0]===cast)===(w.faction==='P')&&
+        (source.feintUntil-cast)%1000===0&&(source.playerFire?.[0]===cast)===(w.faction==='P')&&
         warnings.filter(v=>v?.sourceId===w.sourceId).every(v=>v.faction===w.faction&&v.atMs===w.atMs),'连船火源异常');
       pairs.add(key);
     }
@@ -154,6 +160,8 @@ export function validateBattle(value:unknown):asserts value is Battle {
     const minimumSpeed=map.tutorial?MOVEMENT.lessonBase:MOVEMENT.base*ROAD_SPEED[roadKind(b.topology,source.id,target.id)]/100;
     const maximumSpeed=map.tutorial?MOVEMENT.lessonBase*MOVEMENT.lessonCavalry*MARCH.multiplier:MARCH.speedLimit;
     requireValue(Number.isFinite(a.speed)&&a.speed>=minimumSpeed&&a.speed<=maximumSpeed&&integer(a.departedAtMs)&&a.departedAtMs<=b.gameMs&&integer(a.arrivalAtMs)&&a.arrivalAtMs>b.gameMs,'在途时间或速度异常');
+    if(a.interceptedAt!==undefined)requireValue(b.engagementVersion===1&&integer(a.interceptedAt)&&a.interceptedAt>a.departedAtMs&&a.interceptedAt<=b.gameMs&&a.remainingCount<a.initialCount&&
+      (a.maneuver?.returning?source:target).type==='archery','迎击记录异常');
     const home=a.maneuver?.returning?b.camps.find(c=>c.id===a.maneuver!.homeId)!:source;
     const troop={barracks:'infantry',archery:'archer',relay:'cavalry',fort:'guard'}[home.type];
     requireValue(typeof a.inspired==='boolean'&&(!a.inspired||home.ability==='drum'),'出征鼓舞异常');
@@ -222,9 +230,11 @@ function validateProgress(p:Profile):void {
   const first=p.firstHighlightAt;
   if(first!==undefined)requireValue(record(first)&&Object.entries(first).every(([id,at])=>
     p.medals.some(key=>key===id&&h[key]>0)&&integer(at)&&at<=p.maxObservedTime),'高光首次获得时间异常');
-  const best=p.puzzleBest;
-  if(best!==undefined)requireValue(record(best)&&validDay(best.date,p.maxObservedTime)&&text(best.id)&&
-    integer(best.moves)&&best.moves>0&&Object.keys(best).length===3,'残局成绩异常');
+  const last=p.lastHighlightAt;
+  if(last!==undefined)requireValue(record(last)&&Object.entries(last).every(([id,at])=>
+    p.medals.some(key=>key===id&&h[key]>0)&&integer(at)&&at<=(p.maxObservedTime)&&at>=(first?.[id as keyof typeof h]??0)),'高光最近时间异常');
+  if(p.comboCounts!==undefined)requireValue(record(p.comboCounts)&&Object.entries(p.comboCounts).every(([id,n])=>
+    Object.hasOwn(COMBOS,id)&&integer(n)),'连携次数异常');
   if(p.dailyChallenge!==null)requireValue(record(p.dailyChallenge)&&validDay(p.dailyChallenge.date,p.maxObservedTime)&&validWeekBest(p.dailyChallenge.best),'每日一图记录异常');
   requireValue(typeof p.weeklyStarterBonusClaimed==='boolean','新周起步礼记录异常');
   requireValue(Array.isArray(lessons)&&lessons.every((id,i)=>id===TUTORIAL_LESSONS[i]&&p.tutorialFirstWins.includes(id)),'练兵课程记录异常');
@@ -262,7 +272,8 @@ export function validateProfile(value:unknown):asserts value is Profile {
     requireValue([r.requestedMerit,r.appliedMerit,r.meritBefore,r.meritAfter].every(integer)&&r.requestedMerit===weeklyMerit(r.champions,r.passiveLevels)&&r.appliedMerit===Math.min(r.requestedMerit,Number.MAX_SAFE_INTEGER-r.meritBefore)&&r.meritAfter===r.meritBefore+r.appliedMerit&&p.highestRankPoints>=r.meritAfter,'周封赏军功异常');
   }
   for(const id of PASSIVE_IDS)requireValue(p.passiveLevels[id]===0||unlocked.includes(id),'未解锁被动存在层数');
-  requireValue(record(p.settings)&&['sound','music','vibration','reducedMotion'].every(k=>typeof (p.settings as unknown as Record<string,unknown>)[k]==='boolean'),'设置异常');
+  requireValue(record(p.settings)&&['sound','music','vibration','reducedMotion'].every(k=>typeof (p.settings as unknown as Record<string,unknown>)[k]==='boolean')&&
+    [p.settings.doubleUpgrade,p.settings.slowAim,p.settings.compactDamage].every(v=>v===undefined||typeof v==='boolean'),'设置异常');
   requireValue(record(p.leaderboard)&&typeof p.leaderboard.optedIn==='boolean'&&['off','pending','synced','error'].includes(p.leaderboard.syncStatus)
     &&(p.leaderboard.pendingWins===null||integer(p.leaderboard.pendingWins))&&(p.leaderboard.lastSuccessAt===null||integer(p.leaderboard.lastSuccessAt)),'榜单偏好异常');
   if(p.activeMatch!==null){
@@ -311,6 +322,10 @@ export function validateProfile(value:unknown):asserts value is Profile {
       const owned=[...p.cosmetics?.unlockedTitles??[],...p.cosmetics?.unlockedSkins??[]];
       requireValue(Array.isArray(r.newCosmetics)&&new Set(r.newCosmetics).size===r.newCosmetics.length&&r.newCosmetics.every(id=>owned.includes(id)),'战报外观异常');
     }
+    if(r.newBanners!==undefined){
+      const owned=p.cosmetics?.unlockedBanners??['plain'];
+      requireValue(Array.isArray(r.newBanners)&&new Set(r.newBanners).size===r.newBanners.length&&r.newBanners.every(id=>owned.includes(id)),'战报军旗异常');
+    }
     if(r.campaignCode!==undefined){const code=parseCampaign(r.campaignCode);requireValue(code&&(!code.fair||r.challengeCode!==undefined)&&r.result&&TEMPLATE_MAPS[code.topology.template]===r.mapId&&JSON.stringify(code.score)===JSON.stringify(scoreOf(r.result)),'战役令与结算不一致');}
     if(r.challengeCode!==undefined){const code=parseCampaign(r.challengeCode),own=parseCampaign(r.campaignCode);requireValue(code&&own&&code.fair===own.fair&&sameTopology(code.topology,own.topology)&&code.durationMs===own.durationMs&&code.aiVersion===own.aiVersion&&code.difficulty===own.difficulty&&code.engagementVersion===own.engagementVersion&&code.tuningVersion===own.tuningVersion,'挑战战报配置异常');}
     requireValue(text(r.matchId)&&Object.prototype.hasOwnProperty.call(MAPS,r.mapId)&&integer(r.settledAt)&&week(r.settlementWeek)&&typeof r.resultAcknowledged==='boolean'&&typeof r.qualified==='boolean','结果基础字段异常');
@@ -327,7 +342,7 @@ export function validateProfile(value:unknown):asserts value is Profile {
       requireValue(typeof r.playerDispatched==='boolean','阶梯军功派兵记录异常');
       const participated=r.playerDispatched;
       requireValue(!r.qualified||(natural&&participated&&r.result?.independentWinner==='P'&&r.result.playerRank===1),'冠军资格异常');
-      const base=natural?tieredMerit(r.result,r.qualified,participated,r.durationMs):drillReward;
+      const base=natural?tieredMerit(r.result,r.qualified,participated,r.durationMs,r.review?.combos?.length??0):drillReward;
       if(r.firstRandomMerit!==undefined)requireValue(r.firstRandomMerit===firstRandomAward(r.rankPointsBefore,base),'随机首图军功异常');
       if(r.daily){
         const {date,merit}=r.daily,sameDay=date===beijingDateAt(r.settledAt);

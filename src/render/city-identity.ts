@@ -2,7 +2,7 @@ import { UI } from './ui-theme.ts';
 import { CAMP_RADIUS, PLAQUE, PLAQUE_ABILITY_WIDTH } from './plaque-material.ts';
 import type { Rect } from './battle-presentation.ts';
 import type { Battle, Camp, CityAbility, Point } from '../core/types.ts';
-import { CITY_ABILITIES, DRUM_PERCENT, FIRE_OIL, WOOD_PERCENT, weaponDamage, weaponOf, weaponRange } from '../core/city-abilities.ts';
+import { CITY_ABILITIES, DRUM_PERCENT, FIRE_OIL, STONE, WOOD_PERCENT, weaponDamage, weaponOf, weaponRange } from '../core/city-abilities.ts';
 import { CENTER_PRODUCTION, depotBit, depotBonus, depotSources, DEPOT_PERCENT, GRAIN_PERCENT, isStrategicCity } from '../core/config.ts';
 import { armyPosition, distance } from '../core/geometry.ts';
 import { campRingRadius } from './battle-polish.ts';
@@ -36,7 +36,7 @@ export function drawCitySelection(c:CanvasRenderingContext2D,p:Point):void{
 }
 const cityShadows=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
 /** The guard uses the painted tower at its natural aspect ratio. In 1.8 ability cues are separate. */
-export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,withAbilities:boolean,aim?:number):void{
+export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,withAbilities:boolean,aim?:number,mapId?:string):void{
   if(![x,y,size].every(Number.isFinite)||size<=0)return;
   let shadow=cityShadows.get(c);
   if(!shadow){
@@ -44,14 +44,15 @@ export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,
     shadow.addColorStop(0,'#000000A6');shadow.addColorStop(.54,'#00000068');shadow.addColorStop(1,'#00000000');
     cityShadows.set(c,shadow);
   }
-  const radius=CAMP_ART_BOX[camp.tier].width*size/56;
-  c.save();c.translate(x,y+size*.68);c.scale(radius,radius*.36);
+  const radius=CAMP_ART_BOX[camp.tier].width*size/52;
+  c.save();c.translate(x,y+size*.66);c.scale(radius,radius*.38);
   c.fillStyle=shadow;c.fillRect(-1,-1,2,2);c.restore();
   // Use the transparent roofline as the mask, with no extra sprite pass.
   c.save();
-  c.shadowColor=camp.tier===3?'#FFDA75':camp.tier===2?'#E6EDF2':UI.field.shadow;
-  c.shadowOffsetX=0;c.shadowOffsetY=camp.tier===1?size*.08:-size*.06;c.shadowBlur=size*.1;
-  drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson');
+  const cold=mapId==='A02'||mapId==='L02',sand=mapId==='A03'||mapId==='L03';
+  c.shadowColor=cold?'#35475A99':sand?'#975D27A8':UI.field.shadow;
+  c.shadowOffsetX=size*.06;c.shadowOffsetY=size*.09;c.shadowBlur=size*.1;
+  drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson',mapId);
   c.restore();
 }
 export function hasActiveGarrison(b:Battle,camp:Camp):boolean{
@@ -84,8 +85,9 @@ function facilityEffect(b:Battle,camp:Camp,full:boolean):string{
   }
   if(camp.owner&&!camp.garrison&&camp.feintUntil<=b.gameMs)state+='需驻军 · ';
   const range=state+`射程 ${weaponRange(kind)} · `;
-  if(kind==='fire')return range+'灼烧在途敌军'+(full?`\n半径 ${FIRE_OIL.radius}，最多 ${FIRE_OIL.targets} 队，每队损失 ${FIRE_OIL.damage} 兵`:'');
-  return range+(kind==='tower'?'连射':'集中打击')+(full?`\n优先在途敌军，其次敌城，基础伤害 ${weaponDamage(kind,camp.tier)} 兵`:'');
+  if(kind==='fire')return range+`灼伤 ${FIRE_OIL.percent}% · 减速 ${FIRE_OIL.slowPercent}%`+(full?`\n最多 ${FIRE_OIL.targets} 队，急行额外损失 ${FIRE_OIL.charge} 兵`:'');
+  if(kind==='stone')return range+'范围溅射'+(full?`\n空闲每 ${STONE.siegeMs/1000} 秒轰击邻城，最多削减 ${STONE.siegeDamage} 兵`:'');
+  return range+'连射'+(full?`\n优先在途敌军，其次敌城，基础伤害 ${weaponDamage(kind,camp.tier)} 兵`:'');
 }
 
 export function visibleWeaponRange(b:Battle,camp:Camp,selected:boolean):number|null{

@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,7 +39,7 @@ function finish(p:Profile,rank:1|2|4,dispatched=true){
 }
 
 test('career merit and formal participation are independent, inclusive and permanent',()=>{
-  assert.equal(rankName(60),'军司马 · 2 级');assert.equal(rankName(120),'军司马 · 4 级');
+  assert.equal(rankName(60),'Lv.2 伍长');assert.equal(rankName(120),'Lv.4 都尉');
   for(const [high,completed,wins,expected] of [
     [59,2,0,[]],[60,0,0,['ambush']],[119,2,0,['ambush']],[120,0,0,['ambush','recall']],
     [0,1,1,['ambush']],[0,3,0,['recall']],[0,3,1,['ambush','recall']],
@@ -61,7 +62,7 @@ test('only newly earned strategies appear on a result, including two earned at o
   assert.equal(finish(p,4).newManeuvers,undefined);
   assert.equal(finish(p,4).newManeuvers,undefined);
   const r=finish(p,1);
-  assert.equal(p.rankPoints,30);assert.deepEqual(r.newManeuvers,['ambush','recall']);
+  assert.equal(p.rankPoints,40);assert.deepEqual(r.newManeuvers,['ambush','recall']);
   assert.equal(settleMatch(p,r.matchId,now,'natural',()=>0),r);
   assert.deepEqual(p.unlockedActiveManeuvers,SELECTABLE_ACTIVE_IDS);
   validateProfile(p);
@@ -102,12 +103,12 @@ test('a locked deck cannot be saved and a stale slot cannot block either challen
     assert.equal(await s.selectStrategies(deck),false);assert.deepEqual([...h.slots],before);
     assert.equal(s.error,'');assert.deepEqual(s.strategyLoadout,ALL_ACTIVE_IDS);
     p.strategyLoadout=[...deck];
-    const expected=['mobilize',...deck.slice(1)];
+    const expected=ALL_ACTIVE_IDS;
     const code=invitation?s.preparationCode()!:encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:1,template:'pass',seed:32},
       aiVersion:1,durationMs:240000,difficulty:'normal',passives:p.passiveLevels});
     if(invitation){assert.ok(s.receiveChallenge(code));assert.ok(await s.acceptChallenge(code));}
     else {assert.ok(s.importCampaign(code));assert.deepEqual(factionOf(s.formalPreview,'P')!.orders!.equipped,expected);assert.ok(await s.startFormal());}
-    assert.equal(s.match!.challengeCode,code);assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,expected);
+    assert.equal(s.match!.challengeCode,fairCode(code));assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,expected);
     assert.deepEqual(s.profile!.unlockedActiveManeuvers,ALL_ACTIVE_IDS);
     assert.equal(await s.action({kind:'card',cardId:'ambush',targetId:roadId(...battleMap(s.match!.battle).roads[0]!)}),false);
   }
@@ -176,15 +177,15 @@ test('locked cards explain both routes without equipping, and the report precede
   const before=[...h.slots];
   for(const [width,height] of [[280,568],[390,844]] as const){
     v.viewport={width,height,top:width===390?47:16,bottom:width===390?34:12};
-    s.page='prepare';draw();find('prepare-deck').run();draw();v.wheel(9999);draw();
+    s.page='prepare';draw();v.wheel(9999);draw();find('prepare-deck').run();draw();v.wheel(9999);draw();
     assert.equal(d.texts.filter(t=>t.visible&&t.text==='锁').length,2);
     const r=find('reserve-recall'),condition=d.texts.find(t=>t.visible&&t.text.includes('120 军功'))!;
     assert.ok(condition.left>=r.x&&condition.right<=r.x+r.w);
     find('equipped-feint').run();draw();find('reserve-ambush').run();draw();
-    assert.match(text(),/解锁条件.*60 军功.*军司马.*2 级.*或正式局胜 1 场/);
+    assert.match(text(),/解锁条件.*60 军功.*Lv\.2 伍长.*或正式局胜 1 场/);
     v.escape();draw();assert.match(find('equipped-feint').label,/已选/);
     v.escape();draw();find('reserve-recall').run();draw();
-    assert.match(text(),/120 军功.*军司马.*4 级.*或完成 3 场正式局/);
+    assert.match(text(),/120 军功.*Lv\.4 都尉.*或完成 3 场正式局/);
     v.escape();draw();assert.deepEqual(s.strategyLoadout,ALL_ACTIVE_IDS);
     s.page='library';draw();
     assert.match(find('library-ambush').label,/未解锁/);assert.match(find('library-recall').label,/未解锁/);
@@ -200,7 +201,7 @@ test('locked cards explain both routes without equipping, and the report precede
   assert.doesNotMatch(text(),/新策略解锁/);find('result-details').run();draw();
   assert.match(text(),/新策略解锁：伏兵截道 \/ 鸣金收兵/);
   assert.ok(find('result-rewards'));find('result-rewards').run();assert.equal(s.page,'result');
-  s.page='prepare';draw();find('prepare-deck').run();draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
+  s.page='prepare';draw();v.wheel(9999);draw();find('prepare-deck').run();draw();find('reserve-ambush').run();draw();assert.match(find('reserve-ambush').label,/已选/);
 });
 
 test('basic lessons reject forced marches and invalid use logs',()=>{

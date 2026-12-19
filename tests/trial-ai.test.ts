@@ -28,7 +28,7 @@ function expectPlan(t:Trial,expected:TrialAction|null){
 }
 
 test('the scheduled defender seals before dispatch, prepares boats, then marches after expiry across a reload',()=>{
-  const t=layout(5,40);
+  const t=layout(7,40);
   assert.deepEqual(deck(t,'E1'),['emptyCity','march','strawBoats','feint','barrage','rampart']);
   const once=structuredClone(t),events=advance(once,16000);
   const parts=advance(t,7999);
@@ -66,7 +66,7 @@ test('visible pressure triggers boats without reading the opposing cooldown, hid
 });
 
 test('a possible shot alone does not displace a winning march',()=>{
-  const t=layout(12,25);
+  const t=layout(13,25);
   const events=advance(t,8000);
   assert.ok(events.some(e=>e.type==='dispatch'&&e.faction==='E1'&&e.targetId===flank&&e.reason==='march'));
   assert.equal(t.boats.casts.length,0);

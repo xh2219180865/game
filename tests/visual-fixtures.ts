@@ -168,8 +168,8 @@ if(scene?.startsWith('result-')){
 if(scene==='catalog'||scene==='catalog-decisive'){
  p.latestResult=null;p.choice=null;
  if(session.page==='ranks'){
-  p.formalCompleted=15;syncCosmetics(p);p.cosmetics.title='tiger';p.cosmetics.skin='ember';
-  p.cosmetics.lifetimePassives={farming:3,logistics:2,fortification:1};p.cosmetics.banner='farming';
+  p.formalCompleted=15;p.highestRankPoints=Math.max(p.highestRankPoints,120);syncCosmetics(p);p.cosmetics.title='tiger';p.cosmetics.skin='ember';
+  p.cosmetics.lifetimePassives={farming:3,logistics:2,fortification:1};p.cosmetics.banner='tiger';
  }
  if(session.page==='battle'||session.page==='pause'){
   const map=params.get('map');b=map==='L01'||map==='L02'||map==='L03'?createBattle(map,{id:'catalog-lesson',firstDragCompleted:true}):createBattle('A01',{id:'catalog-battle',ruleRevision:'1.8',engagementVersion:1,firstDragCompleted:true,pace:{version:1,durationMs:180000}});

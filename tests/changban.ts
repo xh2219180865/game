@@ -47,7 +47,8 @@ export function createTrial(difficulty:AiDifficulty):Trial{
   site(north,180,110,'E1','barracks',32);
   site('A01-E3',302,110,null,'archery',8);
   site(west,58,270,'E2','barracks',32);
-  site(CORE,180,270,'P','fort',36);
+  // Stacked guard and wood armour keeps the third wave decisive with 23 defenders.
+  site(CORE,180,270,'P','fort',23);
   site(east,302,270,'E3','barracks',32);
   site(REAR,58,430,'P','barracks',18);
   site(SOUTH,180,430,'P','relay',24);

@@ -44,6 +44,16 @@ test('incoming pressure reduces dogpiling, moving troops count once, and no lead
  for(let i=0;i<4;i++){b.camps[i]!.owner=b.factions[i]!.id;b.camps[i]!.garrison=20;}
  assert.equal(strategicSituation(b).leader,null);assert.equal(strategicTargetBonus(b,'E1',b.camps[0]!),-40);
 });
+test('two rival factions already marching on the leader zero out a third AI leader bonus symmetrically',()=>{
+ for(const leader of ['P','E2'] as const){
+  const b=layout(leader),target=b.camps[0]!;
+  const attackers=leader==='P'?(['E1','E2'] as const):(['P','E1'] as const);
+  b.armies.push({faction:attackers[0],targetId:target.id,remainingCount:12} as never);
+  assert.ok(strategicTargetBonus(b,'E3',target)>0,'single light attacker still leaves reduced leader pressure');
+  b.armies.push({faction:attackers[1],targetId:target.id,remainingCount:12} as never);
+  assert.equal(strategicTargetBonus(b,'E3',target),0,'third rival drops leader dogpile bonus once two rivals are already marching');
+ }
+});
 test('two-side endgame removes weak protection and impossible targets never bypass road checks',()=>{
  const b=layout('P');for(const f of b.factions)if(f.id!=='P'&&f.id!=='E1')f.eliminated=true;
  for(const c of b.camps)c.owner='P';b.camps[0]!.owner='E1';
@@ -56,7 +66,7 @@ test('new AI policy and upgrade history survive roundtrip and frame partitioning
  assert.deepEqual(restored,b);validateBattle(restored);
 });
 test('an AI eliminated before its turn keeps the same clock across a mid-step reload',()=>{
- const b=createBattle('A04',{id:'clock',ai:{version:2,difficulty:'normal'}});
+ const b=createBattle('A04',{id:'clock',ai:{version:2,difficulty:'beginner'}});
  const source=b.camps.find(c=>c.id==='A04-N4')!,target=b.camps.find(c=>c.owner==='E1')!;
  source.owner='P';source.garrison=40;target.garrison=1;
  assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:source.id,targetId:target.id,faction:'P',sequence:1}).ok);
@@ -106,4 +116,14 @@ test('failed formal save does not create an AI match or change selected difficul
  await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];s.profile!.unlockedCardIds=['farming','logistics','fortification'];
  s.selectDifficulty('normal');s.selectDifficulty('unknown' as never);assert.equal(s.aiDifficulty,'normal');fail=true;
  assert.equal(await s.startFormal(),false);assert.equal(s.match,null);assert.ok(s.error);assert.equal(s.aiDifficulty,'normal');
+});
+
+for(const [difficulty,first,interval] of [['beginner',[5000,5500,6000],7000],['normal',[3000,3700,4400],3500],['elite',[1500,2200,2900],3200]] as const)
+test(difficulty+' opens on the precise stagger without waiting for a second decision',()=>{
+ const b=createBattle('A01',{id:'wake',ai:{version:2,difficulty}});
+ const sides=b.factions.filter(f=>f.id!=='P');
+ assert.deepEqual(sides.map(f=>f.nextAiAtMs),first);
+ const events=advanceSimulation(b,first[2]);
+ assert.deepEqual(sides.map(f=>f.nextAiAtMs),first.map(t=>t+interval));
+ if(difficulty!=='beginner')assert.deepEqual(sides.map(f=>events.find(e=>e.faction===f.id&&['card','dispatch'].includes(e.type))?.atMs),first);
 });

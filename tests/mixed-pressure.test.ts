@@ -21,7 +21,7 @@ test('P04 H16: nine valid camps accept 256 mixed departures, two upgrades and te
     assert.equal(a.speed,movementSpeed(b,source,f,true));assert.ok(a.arrivalAtMs<travelTime(source,target,movementSpeed(b,source,f)));}
   assert.equal(events.filter(e=>e.type==='dispatch').length,256);assert.equal(events.filter(e=>e.type==='dispatch'&&e.reason==='march').length,1);
   const upgrades=events.filter(e=>e.type==='upgrade');assert.deepEqual(upgrades.map(e=>[e.targetId,e.amount]),[['A01-P1',10],['A01-N5',10]]);
-  for(const [id,garrison] of [['A01-P1',40],['A01-N5',30]] as const){const c=b.camps.find(c=>c.id===id)!;assert.equal(c.tier,2);assert.equal(c.garrison,garrison);}
+  for(const [id,garrison] of [['A01-P1',45],['A01-N5',30]] as const){const c=b.camps.find(c=>c.id===id)!;assert.equal(c.tier,2);assert.equal(c.garrison,garrison);}
   assert.equal(events.filter(e=>e.type==='card').length,10);
   for(const f of b.factions)for(const id of ['mobilize','supply','feint','march'] as const){
     const used=events.filter(e=>e.faction===f.id&&(id==='march'?e.type==='dispatch'&&e.reason==='march':e.type==='card'&&e.reason===id)).length;

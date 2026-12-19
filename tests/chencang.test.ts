@@ -248,7 +248,7 @@ test('control: ordinary dispatch must take the waypoint before sending onward',(
       advance(t,last);
     }
     const expected={
-      gate:[6300,31,'E3',14,'E1',8],ford:[11534,37,'E3',16,'E1',6],depot:[9167,29,'P',8,'E1',2],
+      gate:[6300,31,'E3',19,'E1',8],ford:[11534,37,'E3',16,'E1',6],depot:[9167,29,'P',9,'E1',2],
     };
     assert.deepEqual([b.gameMs,home.garrison,via.owner,via.garrison,target.owner,target.garrison],expected[key]);
   }

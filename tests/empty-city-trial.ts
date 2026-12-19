@@ -2,7 +2,7 @@ import { activeBoat, barrage, boatsUnlocked, deploy, validateBoats, type Boats }
 import { validateBattle } from '../src/app/validation.ts';
 import { chooseAiAction, cloneBattle } from '../src/core/ai.ts';
 import { counterBoats, defend, reroute } from './trial-ai.ts';
-import { aiInterval } from '../src/core/ai-config.ts';
+import { AI_CONFIG, aiInterval } from '../src/core/ai-config.ts';
 import { advanceBattle, applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
 import { weaponInterval } from '../src/core/city-abilities.ts';
 import { ENGAGEMENT_V1, NEUTRAL_REFUND_MS } from '../src/core/config.ts';
@@ -32,8 +32,10 @@ export const front='A01-N4', home='A01-P1', enemy='A01-E1';
 export function createTrial(completed:number,equip=false,enemyCopy=false):Trial {
   if(!Number.isSafeInteger(completed)||completed<0||equip&&!unlocked({formalCompleted:completed}))throw new RangeError('空城尚未解锁');
   const battle=createBattle('A01',{id:'empty-city-trial',topology:{version:4,template:'radial',seed:101},
+    // Pin the scripted duel to its original 8 s opening.
     pace:{version:1,durationMs:180000},ai:{version:2,difficulty:'normal'},
     strategyLoadout:['mobilize','march','recall','feint','barrage','rampart']});
+  battle.factions.filter(f=>f.id!=='P').forEach((f,i)=>{f.nextAiAtMs=AI_CONFIG.normal.firstAt+i*AI_CONFIG.normal.stagger;});
   const outpost=battle.camps.find(c=>c.id===front)!;
   Object.assign(outpost,{owner:'P',nextShotAtMs:weaponInterval('stone',outpost.tier)});
   return {battle,completed,ready:{...(equip?{P:0}:{}),...(enemyCopy?{E1:0}:{})},seals:[],boats:{ready:{},casts:[]}};

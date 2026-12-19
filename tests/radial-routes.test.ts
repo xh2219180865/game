@@ -49,7 +49,7 @@ test('only the central guard doubles its own production, suppression stops both 
   tower.owner='P';
   const rate=(ms:number)=>asNumber(productionRate(b,tower,owner,ms));
   const ordinary={...tower,id:'A01-N4'};
-  assert.equal(rate(0),.96);
+  assert.equal(rate(0),1.32);
   assert.equal(rate(0),2*asNumber(productionRate(b,ordinary,owner,0)));
   assert.doesNotMatch(cityEffect(b,ordinary),/本城产兵/);
   tower.feintUntil=1000;
@@ -57,7 +57,7 @@ test('only the central guard doubles its own production, suppression stops both 
   assert.match(cityEffect(b,tower),/停产停射/);
   assert.match(cityEffect(b,tower,true),/解除压制后.*本城产兵 ×2/);
   b.gameMs=1000;tower.garrison=0;
-  assert.equal(rate(1000),.96);
+  assert.equal(rate(1000),1.32);
   assert.match(cityEffect(b,tower),/本城产兵 ×2.*需驻军.*射程/);
 });
 
@@ -95,7 +95,7 @@ for(const difficulty of ['beginner','normal'] as const)for(const route of ['cent
     send(20,south,objective);
     send(24,south,objective);
     send(26,home,'A01-N2');
-    for(let ms=28000;ms<=b.deadlineMs!&&b.status==='running';ms+=2000){
+    for(let ms=28000;ms<=b.deadlineMs!&&b.status==='running';ms+=difficulty==='normal'?800:2000){
       events.push(...advanceSimulation(b,ms));
       if(ms===30000)validateBattle(JSON.parse(JSON.stringify(b)));
       if(b.result)break;

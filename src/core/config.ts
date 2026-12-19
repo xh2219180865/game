@@ -5,7 +5,7 @@ import { add, asNumber, floor, fraction, multiply, ONE, ZERO } from './fraction.
 import type { Fraction } from './fraction.ts';
 import type { ActiveCardId, Battle, Camp, CampType, CardId, Faction, PassiveLevels, Tier, TroopType, PassiveCardId, RankedPassiveId } from './types.ts';
 
-export const ENGAGEMENT_V1 = { captureCooldownMs:4000, guardReductionPercent:10 } as const;
+export const ENGAGEMENT_V1 = { captureCooldownMs:4000, guardReductionPercent:20, arrowReductionPercent:50, cavalryPercent:15 } as const;
 export const NEUTRAL_REFUND_MS = 4000;
 export const WEEKLY_HONORS_V2 = { meritPerWin:5, meritPerLayer:3, maximumMerit:120 } as const;
 export const CURRENT_RULES = {ruleRevision:'1.8',tuningVersion:1} as const;
@@ -59,7 +59,7 @@ export const CAMP_CONFIG: Record<CampType, { name: string; troop: TroopType; tro
   barracks: { name: '步兵营', troop: 'infantry', troopName: '步兵', rate: fraction(6, 5), speed: 1 },
   archery: { name: '弓兵营', troop: 'archer', troopName: '弓兵', rate: fraction(4, 5), speed: 1 },
   relay: { name: '骑兵营', troop: 'cavalry', troopName: '骑兵', rate: fraction(4, 5), speed: 1.35 },
-  fort: { name: '塔营', troop: 'guard', troopName: '铁卫兵', rate: fraction(2, 5), speed: 1 },
+  fort: { name: '铁卫营', troop: 'guard', troopName: '铁卫兵', rate: fraction(11, 20), speed: 1 },
 };
 
 export const BASE_CAPACITY: Record<Tier, number> = { 1: 50, 2: 90, 3: 140 };
@@ -116,7 +116,8 @@ export function campCapacity(camp: Pick<Camp,'tier'>, owner?: Pick<Faction,'pass
 
 export function naturalRate(camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
   if (!camp.owner || !owner || owner.eliminated || camp.feintUntil > atMs) return fraction(0);
-  return multiply(multiply(CAMP_CONFIG[camp.type].rate, TIER_RATE[camp.tier]), add(ONE, passiveGain('farming',owner.passives.farming,owner)));
+  const base = multiply(multiply(CAMP_CONFIG[camp.type].rate, TIER_RATE[camp.tier]), add(ONE, passiveGain('farming',owner.passives.farming,owner)));
+  return base;
 }
 
 export function passiveMilestone(b:Pick<Battle,'passiveMilestoneVersion'|'tuningVersion'>,owner:Faction|undefined,id:PassiveCardId):boolean {

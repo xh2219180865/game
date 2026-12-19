@@ -65,7 +65,7 @@ test('new movement and production preserve the relative cavalry/card roles while
   s.type='relay';assert.ok(Math.abs(movementSpeed(b,s,owner)-20*1.35)<1e-10);
   assert.ok(movementSpeed(b,s,owner,true)>movementSpeed(b,s,owner));
   owner.passives.logistics=100000;assert.equal(movementSpeed(b,s,owner,true),48);
-  for(const [type,rate]of [['barracks',.9],['archery',.6],['relay',.6],['fort',.3]] as const){s.type=type;assert.equal(asNumber(productionRate(b,s,owner,b.gameMs)),rate);}
+  for(const [type,rate]of [['barracks',.9],['archery',.6],['relay',.6],['fort',.4125]] as const){s.type=type;assert.equal(asNumber(productionRate(b,s,owner,b.gameMs)),rate);}
   s.feintUntil=11000;assert.equal(asNumber(productionRate(b,s,owner,10000)),0);
 });
 
@@ -87,7 +87,7 @@ test('AI sees an incoming threat and rescues over a real adjacent road',()=>{
   const b=createBattle('A01',{id:'road-rescue'});
   Object.assign(camp(b,'N3'),{owner:'E1',garrison:5,feintUntil:0});
   camp(b,'E1').garrison=50;camp(b,'E3').garrison=40;camp(b,'N3').ability='grain';
-  factionOf(b,'E1')!.orders!.readyAt.supply=20000;
+  Object.assign(factionOf(b,'E1')!.orders!.readyAt,{supply:20000,rampart:20000});
   assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'E3',sequence:1,sourceId:'A01-E3',targetId:'A01-N3'}).ok,true);
   const arrival=b.armies[0]!.arrivalAtMs;assert.equal(arrival,6200);
   const lost=cloneBattle(b);advanceBattle(lost,arrival);assert.equal(camp(lost,'N3').owner,'E3');
@@ -146,7 +146,7 @@ test('Current legal roads support 256 mixed armies without runtime caps, invalid
   for(let i=0;i<256;i++){
     const [source,target]=routes[i%routes.length]!,s=camp(b,source);
     // Setup replenishes source reserves; dispatch and all following simulation use real rules.
-    s.owner='P';s.garrison=50;if(s.ability==='tower')s.nextShotAtMs=1700;if(s.ability==='stone')s.nextShotAtMs=4800;
+    s.owner='P';s.garrison=50;if(s.ability==='tower')s.nextShotAtMs=1700;if(s.ability==='stone')s.nextShotAtMs=4500;
     assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:i+1,sourceId:s.id,targetId:camp(b,target).id}).ok,true);
   }
   assert.equal(b.armies.length,256);assert.equal(new Set(b.armies.map(a=>a.troopType)).size,4);validateBattle(b);

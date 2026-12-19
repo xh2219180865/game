@@ -11,7 +11,7 @@ function drawing(){
   const calls:Call[]=[],initial={fillStyle:'#123456',strokeStyle:'#654321',lineWidth:7,lineCap:'butt',lineJoin:'miter',globalAlpha:.8};
   let state:Record<string,unknown>={...initial};const stack:Record<string,unknown>[]=[];
   const ctx=new Proxy({}, {
-    get(_target,key){if(key in state)return state[String(key)];return (...args:unknown[])=>{
+    get(_target,key){if(key==='createLinearGradient')return ()=>({addColorStop(){}});if(key in state)return state[String(key)];return (...args:unknown[])=>{
       for(const arg of args)if(typeof arg==='number')assert.ok(Number.isFinite(arg),'all canvas coordinates remain finite');
       calls.push({op:String(key),args,style:{...state}});
       if(key==='save')stack.push({...state});
@@ -32,10 +32,10 @@ test('upgrade waves share the node centre, expand once and respect reduced motio
     assert.ok(!ops.some(c=>c.op==='fillText'||c.op==='strokeText'));
     return Number(rings[0]!.args[2]);
   };
-  assert.ok(radius(0)<radius(200)&&radius(200)<radius(499)&&radius(499)<=49);
+  assert.ok(radius(0)<radius(200)&&radius(200)<radius(449)&&radius(449)<=49);
   assert.ok(radius(200,2)<radius(200));
-  assert.deepEqual(wave(0,3,true),wave(499,3,true));
-  for(const age of [-1,500,NaN,Infinity])assert.deepEqual(wave(age),[]);
+  assert.deepEqual(wave(0,3,true),wave(449,3,true));
+  for(const age of [-1,450,500,NaN,Infinity])assert.deepEqual(wave(age),[]);
   for(const tier of [0,1,2.5,4,NaN])assert.deepEqual(wave(100,tier),[]);
   for(const scale of [0,-1,NaN,Infinity])assert.deepEqual(wave(100,2,false,scale),[]);
   assert.equal(battleAccentCost({id:1,type:'upgrade',atMs:0}),2);
@@ -59,9 +59,9 @@ test('roads expose only the selected real exits, stay under cities and leave leg
     const b=createBattle(id,{id:'roads',firstDragCompleted:true}),before=JSON.stringify(b),source=b.camps.find(c=>c.owner==='P')!;
     const d=drawing();drawRoads(d.ctx,b,p=>({x:p.x*scale,y:p.y*scale}),source.id,scale);d.balanced();
     assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===2.4&&c.style.strokeStyle==='#604021').length,neighbors(b,source.id).length);
-    assert.equal(d.calls.filter(c=>c.op==='fill'&&c.style.fillStyle==='#F4CB88CF').length,neighbors(b,source.id).length);
-    assert.equal(d.calls.filter(c=>c.op==='fill'&&['#35221138','#373C3B38','#51301638'].includes(String(c.style.fillStyle))).length,MAPS[id].roads.length,'one dark soil envelope for each real route');
-    assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===1.1*scale).length,MAPS[id].roads.length,'broken wheel tracks stay on each route');
+    const strokes=d.calls.filter(c=>c.op==='stroke'&&['#AA8C63','#44372D','#F6E8CDAA'].includes(String(c.style.strokeStyle)));
+    assert.equal(strokes.length,MAPS[id].roads.length*6,'texture fallback preserves all real links');
+    assert.equal(strokes.filter(c=>c.style.globalAlpha===.8).length>=neighbors(b,source.id).length*6,true);
     for(const [a,z]of MAPS[id].roads){
       const from=b.camps.find(c=>c.id===a)!,to=b.camps.find(c=>c.id===z)!;
       const segment=roadSegment(from,to,28)!;

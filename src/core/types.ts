@@ -3,6 +3,7 @@ import type { DailyAffix } from './daily.ts';
 import type { Fraction } from './fraction.ts';
 import type { StrategyStats } from './battle-review.ts';
 import type { ComboId } from './strategy-combos.ts';
+import type { SkinId } from './cosmetics.ts';
 
 export type FactionId = 'P' | 'E' | 'E1' | 'E2' | 'E3';
 export type CampType = 'barracks' | 'archery' | 'relay' | 'fort';
@@ -43,6 +44,8 @@ export interface Camp extends CampSeed {
   rampartUntil?: number;
   recallUntil?: number;
   spreadUntil?:number;
+  /** Recent player tactical cast on this camp for auto-combo detection. */
+  comboTag?: { card: ActiveCardId; atMs: number };
   /** Start times of player-owned segments of chained fire, in cast order. */
   playerFire?: number[];
   /** First real loss in the current player fire segment. */
@@ -52,6 +55,8 @@ export interface Camp extends CampSeed {
   mobilizeUntil: number;
   bonusBudget: Fraction;
   feintUntil: number;
+  controlHits?:Partial<Record<FactionId,number>>;
+  nextSiegeAtMs?:number;
   nextShotAtMs: number | null;
 }
 
@@ -82,6 +87,8 @@ export interface Faction {
 }
 
 export interface Army {
+  oilUntil?:number;
+  interceptedAt?:number;
   /** Evidence follows the attacking column, never a later wave on the same road. */
   suppliedAgainst?:number;
   rushedAgainst?:number;
@@ -130,6 +137,10 @@ export interface FireWarning {
   atMs:number;
 }
 export interface Battle {
+  /** Equipped player skin locked at kickoff (visual only). */
+  playerSkin?: SkinId;
+  boons?: import('./boons.ts').BattleBoons;
+  playerStrategyStars?: Partial<Record<ActiveCardId, number>>;
   fireWarnings?:FireWarning[];
   strategyVersion?:1;
   strategyStats?:StrategyStats;
@@ -163,6 +174,7 @@ export interface Battle {
 }
 
 export interface BattleEvent {
+  counterPercent?:number;
   combo?:ComboId;
   ability?: CityAbility;
   /** Transient impact metadata, including hits completely absorbed by armour. */
@@ -185,6 +197,7 @@ export interface BattleEvent {
   /** Actual reductions for each cooling order, including the shortest-order bonus. */
   orderRefunds?: Partial<Record<ActiveCardId,number>>;
   chargeBonus?:number;
+  flaming?:true;
   position?: Point;
   reason?: string;
 }

@@ -1,6 +1,7 @@
 import {AMBUSH, BARRAGE, BASE_ACTIVE_IDS, MANEUVER_UNLOCKS, ENGAGEMENT_V1, NEUTRAL_REFUND_MS, MILESTONE, passiveGain, passiveMilestone, FEINT, MARCH, MOBILIZE, RAMPART, RECALL, SUPPLY_CAP, mobilizeCapacity, spoilsRefundMs} from './config.ts';
 import {asNumber} from './fraction.ts';
 import {DAILY_COOLDOWN_REDUCTION} from './daily.ts';
+import {starCooldownMultiplier} from './strategy-growth.ts';
 import type { ActiveCardId, Battle, BattleEvent, Faction } from './types.ts';
 
 export const TUNED_ORDER_TEXT = {
@@ -50,7 +51,8 @@ export function orderReady(b: Battle, f: Faction, id: ActiveCardId): boolean {
   return equippedOrders(b,f).includes(id) && cooldownLeft(b,f,id)===0;
 }
 export function consumeOrder(b: Battle, f: Faction, id: ActiveCardId): void {
-  f.orders!.readyAt[id] = b.gameMs + tacticCooldown(b,id,f.passives);
+  const mult = f.id === 'P' && b.playerStrategyStars ? starCooldownMultiplier(b.playerStrategyStars, id, !!b.boons?.fair) : 1;
+  f.orders!.readyAt[id] = b.gameMs + Math.round(tacticCooldown(b,id,f.passives) * mult);
   // All successful casts, including forced marches, spend exactly one order.
   if(f.id==='P'){
     const uses=b.maneuverUses??={};

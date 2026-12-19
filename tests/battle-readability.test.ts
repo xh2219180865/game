@@ -43,7 +43,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`targe
 test('ownership legend keeps zero factions and legacy enemy counts without clipping narrow screens',()=>{
   for(const width of [280,320,375,430]){
     const d=canvasRecorder();drawFieldHeader(d.ctx,width,60,'04:00','1城 · 第2','地图',false,[{faction:'P',camps:1},{faction:'E',camps:12},{faction:'E2',camps:0}]);
-    for(const label of ['我 1 城','蓝 12 城','绿 0 城','黄 0 城']){const t=d.texts.find(t=>t.text===label)!;assert.ok(t);assert.ok(t.left>=8&&t.right<=width-8);}
+    for(const label of ['我 1城·0','蓝 12城·0','绿 淘汰','黄 淘汰']){const t=d.texts.find(t=>t.text===label)!;assert.ok(t);assert.ok(t.left>=8&&t.right<=width-8);}
     assert.equal(d.depth(),0);
   }
 });
@@ -116,25 +116,25 @@ for(const width of [280,390])for(const reduced of [false,true]){
   test(`crowded roads preserve four faction markers and directions at ${width}, reduced=${reduced}`,()=>{
     const {battle:b}=createStatePressure(),before=structuredClone(b);
     const {draw,d}=battlefield(b,width,reduced),text=draw(1);
-    for(const mark of ['我','蓝','绿','黄'])assert.ok(text.includes(mark),mark);
+    for(const mark of ['我','蓝','绿','黄'])assert.ok(text.some(t=>t.startsWith(mark+` `)),mark);
     const directions=d.texts.filter(t=>/^[↑↗→↘↓↙←↖]$/.test(t.text));
     assert.ok(directions.length>=4);
     assert.ok(directions.every(t=>t.visible&&t.left>=0&&t.right<=width));
     assert.deepEqual(b,before);
   });
 }
-test('header prioritizes the leader after the opening, then compares the player with first or second at the decisive boundary',()=>{
+test('header preserves live rank and troop totals through decisive time',()=>{
   const b=createBattle('A01',{id:'header',firstDragCompleted:true,pace:{version:1,durationMs:180000}});
   const {draw}=battlefield(b,280,true);
   const blue=b.camps.find(c=>c.owner==='E1')!;
   blue.garrison=30;
-  b.gameMs=59999;assert.ok(draw(0).includes('城数优先'));
-  b.gameMs++;assert.ok(draw(1).includes('当前领先：蓝方'));
-  b.gameMs=135000;assert.ok(draw(2).includes('我落后 10 兵'));
-  blue.garrison=20;assert.ok(draw(3).includes('当前并列领先'));
-  b.camps.find(c=>!c.owner)!.owner='P';assert.ok(draw(4).includes('我领先 1 城'));
-  const texts=draw(5);
-  assert.equal(texts.filter(t=>/ 兵$/.test(t)&&/^\d/.test(t)).length,4);
+  for(const time of [59999,60000,135000]){
+    b.gameMs=time;const labels=draw(time);
+    assert.ok(labels.includes('城数优先 · 现第2'));assert.ok(labels.includes('蓝 1城·30'));
+  }
+  blue.garrison=20;assert.ok(draw(3).includes('城数优先 · 现第1'));
+  b.camps.find(c=>!c.owner)!.owner='P';assert.ok(draw(4).some(t=>t.startsWith('我 2城·')));
+  assert.equal(draw(5).filter(t=>/城·\d+$/.test(t)).length,4);
 });
 test('small volley losses share one city total and do not reappear after the receipt expires',()=>{
   const b=createBattle('A01',{id:'loss',firstDragCompleted:true});

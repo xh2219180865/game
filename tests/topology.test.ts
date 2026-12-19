@@ -55,8 +55,8 @@ test('radial centre: 25 neutral troops, large tier-3 fort; real capture doubles 
   // Supply from a second attack ensures the 25-garrison fort is really captured.
   source.garrison=50;assert.equal(applyBattleAction(b,{kind:'dispatch',sequence:2,faction:'P',sourceId:source.id,targetId:hub.id}).ok,true);
   advanceBattle(b,b.armies[0]!.arrivalAtMs);assert.equal(hub.owner,'P');
-  assert.deepEqual(productionRate(b,hub,factionOf(b,'P'),b.gameMs),fraction(24,25));
-  assert.deepEqual(productionRate({...b,topology:undefined},hub,factionOf(b,'P'),b.gameMs),fraction(12,25));
+  assert.deepEqual(productionRate(b,hub,factionOf(b,'P'),b.gameMs),fraction(33,25));
+  assert.deepEqual(productionRate({...b,topology:undefined},hub,factionOf(b,'P'),b.gameMs),fraction(33,50));
   const troops=hub.garrison;advanceBattle(b,b.gameMs+1042);assert.equal(hub.garrison,troops+1);
   hub.feintUntil=b.gameMs+1000;assert.deepEqual(productionRate(b,hub,factionOf(b,'P'),b.gameMs),fraction(0));
 });

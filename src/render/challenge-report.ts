@@ -11,14 +11,16 @@ export function compareChallenge(own:ChallengeScore,friend:ChallengeScore){
   const margin=rank||Number(own.won)-Number(friend.won)||camps||troops||(own.won?elapsed:0);
   const outcome=margin>0?'win':margin<0?'loss':'tie';
   const better=margin>0;
-  let text:string;
-  if(rank)text=better?`胜出！领先对方 ${rank} 名`:`落后对方 ${-rank} 名`;
-  else if(own.won!==friend.won)text=better?'胜出！我方独胜，对方并列第一':'惜败，我方并列第一，对方独胜';
-  else if(camps)text=better?`胜出！比对方多占 ${camps} 城`:camps===-1?'惜败，仅差 1 城':`比对方少占 ${-camps} 城`;
-  else if(troops)text=better?`同城数，多出 ${troops} 兵胜出`:`同城数，少了 ${-troops} 兵`;
-  else if(own.won&&elapsed){
-    const ms=Math.abs(elapsed),gap=ms<1000?`${ms} 毫秒`:`${formatTime(ms)} `;
-    text=better?`胜出！快了 ${gap}夺冠`:`对方快了 ${gap}夺冠`;
-  }else text='平局，双方战绩相当';
+  const record=`${friend.camps} 城 / ${friend.troops} 兵`;
+  let detail:string;
+  if(better)detail=`已超越好友（对方 ${record}）`;
+  else if(!margin)detail=`双方战绩相同（${record}）`;
+  else if(own.rank!==1)detail=`好友最佳第 ${friend.rank} 名（${record}），暂落后对方`;
+  else if(!own.won&&friend.won)detail=`好友为独胜（${record}），下次独胜即可超越`;
+  else{
+    const gap=camps?`还差 ${-camps} 城超越`:troops?`还差 ${-troops} 兵超越`:`同城同兵，慢对方 ${-elapsed/1000} 秒`;
+    detail=`好友最佳 ${record}（${gap}）`;
+  }
+  const text='好友同图对照：'+detail;
   return {outcome,text} as const;
 }

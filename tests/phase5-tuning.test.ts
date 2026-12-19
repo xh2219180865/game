@@ -83,13 +83,13 @@ test('recruitment adds three per second, respects overflow, and ceases during su
   advanceBattle(stopped,6000);assert.equal(home.garrison,14);assert.equal(asNumber(home.bonusBudget),18);
 });
 test('wall preview and combat combine wood or guard, piercing and fire stay distinct',()=>{
-  for(const [name,percent,loss]of [['P1',45,110],['N2',55,90],['N5',50.5,99]] as const){
+  for(const [name,percent,loss]of [['P1',45,110],['N2',55,90],['N5',55,90]] as const){
     const b=createBattle('A01',{id:'wall',ruleRevision:'1.8',tuningVersion:1}),c=camp(b,name);
     c.owner='P';const before=structuredClone(b);
     assert.ok(cardTargetPreview(b,'rampart',c).message.includes(percent+'%'));assert.deepEqual(b,before);
     cast(b,'rampart',c.id);
     assert.equal(Array.from({length:200},()=>defendedDamage(b,c,1)).reduce((s,n)=>s+n,0),loss);
-    cast(b,'feint',c.id,'E1');assert.equal(defendedDamage(b,c,100),name==='N5'?63:70);
+    cast(b,'feint',c.id,'E1');assert.equal(defendedDamage(b,c,100),name==='N5'?56:70);
   }
 });
 test('barrage preview and cast both require a staffed, unsuppressed adjacent ally',()=>{
@@ -346,19 +346,20 @@ test('L01 gives three real choices. First title and second trail can be equipped
   view.regions.find(r=>r.id==='result-rewards')!.run();assert.equal(s.page,'result');
   assert.equal(d.depth(),0);
 });
-for(const id of PASSIVE_IDS)test('banner unlock persists across weeks after exactly three claims: '+id,async()=>{
-  const p=firstLesson();for(let i=0;i<2;i++){win(p);assert.ok(claimChoice(p,p.choice!.choiceId,id,now));}
-  assert.equal(bannerOpen(p.cosmetics!,id),false);const next=nextWeekAt(p.weekId);observeTime(p,next);
-  assert.equal(p.weeklyHonors!.version,2);assert.equal(p.weeklyHonors!.appliedMerit,16);assert.equal(p.passiveLevels[id],0);
-  win(p,next);const key=p.choice!.choiceId;assert.ok(claimChoice(p,key,id,next));assert.ok(!claimChoice(p,key,id,next));
-  assert.equal(p.cosmetics!.lifetimePassives![id],3);assert.ok(bannerOpen(p.cosmetics!,id));
-  assert.equal(p.passiveLevels[id],1);assert.equal(weeklyMerit(1,p.passiveLevels),8);
-  const {s}=session(p);await s.load();assert.equal(await s.equipCosmetic('banner',id),true);
-  assert.equal(await s.equipCosmetic('banner',PASSIVE_IDS.find(k=>k!==id)!),false);
+for(const [id,merit,locked] of [['ember',30,'tiger'],['tiger',120,'xuanwu'],['xuanwu',260,'phoenix'],['phoenix',480,'dragon'],['dragon',800,null]] as const)
+test('rank war banner unlocks permanently at merit threshold and persists across weeks: '+id,async()=>{
+  const p=firstLesson();
+  p.rankPoints=p.highestRankPoints=merit-1;syncCosmetics(p);
+  assert.equal(bannerOpen(p.cosmetics!,id,p.highestRankPoints),false);
+  p.rankPoints=p.highestRankPoints=merit;syncCosmetics(p);
+  assert.equal(bannerOpen(p.cosmetics!,id,p.highestRankPoints),true);
+  const {s}=session(p);await s.load();
+  assert.equal(await s.equipCosmetic('banner',id),true);
+  if(locked)assert.equal(await s.equipCosmetic('banner',locked),false);
   await s.load();assert.equal(s.profile!.cosmetics!.banner,id);
-  observeTime(s.profile!,nextWeekAt(s.profile!.weekId));assert.equal(s.profile!.cosmetics!.banner,id);
-  assert.equal(s.profile!.passiveLevels[id],0);assert.equal(s.profile!.cosmetics!.lifetimePassives![id],3);
-  assert.equal(validCosmetics({...p.cosmetics,lifetimePassives:{...p.passiveLevels,[id]:-1}}),false);
+  observeTime(s.profile!,nextWeekAt(s.profile!.weekId));
+  assert.equal(s.profile!.cosmetics!.banner,id);
+  assert.equal(validCosmetics({...p.cosmetics,unlockedBanners:['unknown' as never]}),false);
   validateProfile(s.profile!);
 });
 test('obsolete weekly receipts and incomplete cosmetics are invalid',()=>{

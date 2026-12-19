@@ -45,11 +45,11 @@ test('two simultaneous conquests stack, floor at current time and survive restor
 });
 function guard():{b:Battle;c:Camp}{const b=fresh(),c=b.camps.find(c=>c.type==='fort')!;assert.ok(c);c.owner='P';c.garrison=40;c.ability='grain';c.nextShotAtMs=null;return {b,c};}
 test('guard armour has exact split-hit accounting, multiplicative stacking, physical suppression and neutral/empty boundaries',()=>{
- const {b,c}=guard();assert.equal(ENGAGEMENT_V1.guardReductionPercent,10);assert.equal(defendedDamage(b,c,10),9);
- assert.equal(Array.from({length:10},()=>defendedDamage(b,c,1)).reduce((a,z)=>a+z,0),9);assert.equal(c.defenseCredit,0);
- c.ability='wood';assert.equal(defendedDamage(b,c,10),8);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),4);
+ const {b,c}=guard();assert.equal(ENGAGEMENT_V1.guardReductionPercent,20);assert.equal(defendedDamage(b,c,10),8);
+ assert.equal(Array.from({length:10},()=>defendedDamage(b,c,1)).reduce((a,z)=>a+z,0),8);assert.equal(c.defenseCredit,0);
+ c.ability='wood';assert.equal(defendedDamage(b,c,10),6);c.rampartUntil=6000;assert.equal(defendedDamage(b,c,10),4);
  c.feintUntil=6000;assert.equal(defendedDamage(b,c,10),6,'suppression weakens rampart and keeps guard identity');
- c.owner=null;assert.equal(defendedDamage(b,c,10),10);c.owner='P';c.garrison=0;assert.equal(defendedDamage(b,c,1),1,'an empty fort cannot defeat the last attacker through rounding');assert.equal(defendedDamage(b,c,10,10),7,'same-timestamp reinforcements can defend an initially empty fort');
+ c.owner=null;assert.equal(defendedDamage(b,c,10),10);c.owner='P';c.garrison=0;assert.equal(defendedDamage(b,c,1),1,'an empty fort cannot defeat the last attacker through rounding');assert.equal(defendedDamage(b,c,10,10),6,'same-timestamp reinforcements can defend an initially empty fort');
  c.garrison=20;c.feintUntil=0;c.ability='grain';c.rampartUntil=0;delete b.engagementVersion;assert.equal(defendedDamage(b,c,10),10);
 });
 test('guard remainder survives rampart expiry and is cleared on capture; unknown versions are rejected',()=>{
@@ -65,12 +65,12 @@ test('new combat simulation is deterministic across frame partitions and a seria
  advanceSimulation(a,60000);for(let at=17;at<60000;at+=17)advanceSimulation(b,at);advanceSimulation(b,60000);
  advanceSimulation(c,30000);validateBattle(c);const resumed=JSON.parse(JSON.stringify(c)) as Battle;advanceSimulation(resumed,60000);assert.deepEqual(a,b);assert.deepEqual(a,resumed);validateBattle(a);
 });
-test('MD3 records tuning, MD1 and MD2 are rejected',async()=>{
+test('MF1 records tuning, MD1 and MD2 are rejected',async()=>{
  const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await s.load();s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.firstDragCompleted=true;s.profile!.unlockedCardIds=[...CARD_IDS];
- const code=s.preparationCode()!;assert.ok(code.startsWith('MD3.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,1);assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle),parseCampaign(code));
+ const code=s.preparationCode()!;assert.ok(code.startsWith('MF1.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,1);assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle,true),parseCampaign(code));
  const campaign=parseCampaign(code)!;delete campaign.tuningVersion;
  assert.throws(()=>encodeCampaign(campaign));assert.equal(sameCampaign(campaign,s.match!.battle),false);
  delete campaign.engagementVersion;assert.throws(()=>encodeCampaign(campaign));
- for(const prefix of ['MD1','MD2'])assert.equal(parseCampaign(code.replace('MD3',prefix)),null);
- assert.equal(parseCampaign(code.replace('MD3.1.','MD3.2.')),null);
+ for(const prefix of ['MD1','MD2'])assert.equal(parseCampaign(code.replace('MF1',prefix)),null);
+ assert.equal(parseCampaign(code.replace('MF1.1.','MF1.2.')),null);
 });

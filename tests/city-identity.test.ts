@@ -6,7 +6,7 @@ import { cityBadgeLayout, drawCityPlaque, drawBattleBuilding, visibleWeaponRange
 import { CITY_FITTINGS } from '../src/render/camp-architecture.ts';
 import { CITY_ABILITIES, CITY_ABILITY_IDS } from '../src/core/city-abilities.ts';
 import { loadArt, ART_SOURCES } from '../src/render/assets.ts';
-import { BATTLE_SPRITE_CROPS } from '../src/render/battle-sprite-regions.ts';
+import { CITIES } from '../src/render/assets.ts';
 import { drawCityAbilityBadge } from '../src/render/city-abilities.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 import { GameSession } from '../src/app/session.ts';
@@ -40,7 +40,7 @@ test('only the detail label dims under suppression, the field count has no flank
       assert.equal(d.depth(),0);assert.equal(c.globalAlpha,.75);return operations;
     };
     const detail=capture(false),field=capture(true);
-    assert.equal(detail.length,1);assert.equal(field.length,1);
+    assert.equal(detail.length,1);assert.equal(field.length,2);assert.equal(field.shift()![0],'★'.repeat(seed.tier));
     assert.equal(detail[0]!.at(-1),.75*(disabled?.4:1));
     assert.equal(field[0]!.at(-1),.75);
     assert.equal(field[0]![0],String(seed.garrison));
@@ -63,14 +63,14 @@ test('ability fittings replace the directional cue used by lesson towers',()=>{
 test('range follows actual weapon, suppression, ownership and proximity; no range for wood guard',()=>{
   const b=createBattle('A01',{id:'range',ruleRevision:'1.8'}),c=b.camps.find(c=>c.owner==='P')!;c.type='fort';c.ability='wood';
   assert.equal(visibleWeaponRange(b,c,true),null);
-  for(const [kind,radius] of [['tower',120],['stone',105],['fire',82]] as const){c.ability=kind;assert.equal(visibleWeaponRange(b,c,true),radius);assert.equal(visibleWeaponRange(b,c,false),null);}
+  for(const [kind,radius] of [['tower',120],['stone',135],['fire',36]] as const){c.ability=kind;assert.equal(visibleWeaponRange(b,c,true),radius);assert.equal(visibleWeaponRange(b,c,false),null);}
   const enemy=b.camps.find(c=>c.owner==='E1')!;applyBattleAction(b,{kind:'dispatch',faction:'E1',sequence:1,sourceId:enemy.id,targetId:neighbors(b,enemy.id)[0]!});
   // Place one existing enemy army at a boundary; this is a display-only fixture.
-  const a=b.armies[0];assert.ok(a);a.from={x:c.x+78,y:c.y};a.to={x:a.from.x+1,y:a.from.y};c.ability='fire';
-  assert.equal(visibleWeaponRange(b,c,false),82);c.feintUntil=1;assert.equal(visibleWeaponRange(b,c,false),null);assert.equal(visibleWeaponRange(b,c,true),82);
+  const a=b.armies[0];assert.ok(a);a.from={x:c.x+32,y:c.y};a.to={x:a.from.x+1,y:a.from.y};c.ability='fire';
+  assert.equal(visibleWeaponRange(b,c,false),36);c.feintUntil=1;assert.equal(visibleWeaponRange(b,c,false),null);assert.equal(visibleWeaponRange(b,c,true),36);
   c.feintUntil=0;c.owner=null;assert.equal(visibleWeaponRange(b,c,false),null);
 });
-test('formal guard camps use the unsquashed tower crop at each tier and draw no shields on the building',async()=>{
+test('formal guard camps use the unsquashed stone fort crop at each tier and draw no shields on the building',async()=>{
   await loadArt(()=>({width:656,height:656,onload:null,onerror:null,get src(){return ART_SOURCES.battlefield;},set src(_v:string){this.onload?.call(this as HTMLImageElement,new Event('load'));}}));
   for(const tier of [1,2,3] as const){
     const d=canvasRecorder(),scales:number[][]=[],images:number[][]=[];
@@ -78,7 +78,7 @@ test('formal guard camps use the unsquashed tower crop at each tier and draw no 
     d.ctx.drawImage=(_img,...coords:number[])=>images.push(coords);
     drawBattleBuilding(d.ctx,40,50,28,{type:'fort',tier,owner:'P'},true);
     assert.equal(d.depth(),0);assert.equal(images.length,1);
-    assert.deepEqual(images[0]!.slice(0,4),BATTLE_SPRITE_CROPS[`camp-fort-${tier}`].map(v=>v*656));
+    CITIES.fort[tier-1]!.forEach((n,i)=>assert.ok(Math.abs(images[0]![i]!-n*656/(i%2?1086:1448))<1e-8));
     assert.deepEqual(scales.slice(1),[[1,1]],'only the ground shadow may have nonuniform scaling');
     const [, ,sw,sh,,,dw,dh]=images[0]!;
     assert.ok(Math.abs(dw!/dh!-sw!/sh!)<1e-8);
@@ -88,10 +88,10 @@ test('the count has no side frames or troop labels even when textures are loaded
   const camp=createBattle('A01',{id:'emblems',ruleRevision:'1.8'}).camps[0]!;
   for(const type of ['barracks','archery','relay','fort'] as const){
     const d=canvasRecorder();
-    d.ctx.moveTo=d.ctx.lineTo=d.ctx.bezierCurveTo=()=>assert.fail('no shield paths');
+    d.ctx.bezierCurveTo=()=>assert.fail('no additional shield paths');
     drawCityPlaque(d.ctx,{x:100,y:100,width:36},{...camp,type,ability:'grain'},50,0,true,false,false);
-    assert.equal(d.depth(),0);assert.deepEqual(d.images,[]);
-    assert.deepEqual(d.texts.map(t=>[t.text,t.x,t.y]),[[String(camp.garrison),100,100]]);
+    assert.equal(d.depth(),0);assert.equal(d.images.length,1);
+    assert.deepEqual(d.texts.map(t=>[t.text,t.x,t.y]),[['★'.repeat(camp.tier),100,86],[String(camp.garrison),100,100]]);
   }
 });
 for(const map of ['A01','A02','A03','L01','L02','L03'] as const)for(const width of [280,375,390,430])for(const version of (map.startsWith('A')?[1,3]:[1]) as (1|3)[])test(`${map}/${width}/v${version}: renders compact plaques without changing rules or overlapping counts`,()=>{

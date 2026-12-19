@@ -40,7 +40,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[390,844],[430,932]])t
 });
 test('expanded comparison retains exact metrics and does not label a quicker defeat as a win',async()=>{
   const h=await harness(375,812);seek(h,'result-details').run();const text=scan(h);
-  assert.match(text,/我方：03:00/);assert.match(text,/邀约：02:30/);assert.match(text,/兵法各自携带/);assert.ok(!text.includes('战胜好友'));
+  assert.match(text,/我方：03:00/);assert.match(text,/邀约：02:30/);assert.match(text,/固定基础策阵，无周加成/);assert.ok(!text.includes('战胜好友'));
 });
 for(const reversal of [false,true])for(const reduced of [false,true])test(`390×844 comparison keeps earned merit above footer: reversal=${reversal}, reduced=${reduced}`,async()=>{
   const h=await harness(390,844),p=h.s.profile!,record=p.latestResult!,r=record.result!;
@@ -66,7 +66,7 @@ test('narrow review distinguishes returning to the report from going directly to
   const stale=seek(h,'result-home');
   seek(h,'result-rewards').run();h.draw();stale.run();
   assert.equal(cards().length,h.s.profile!.choice!.candidateIds.length);
-  assert.ok(cards().every(r=>r.h===66));assert.equal(h.v.selectedChoice,null);
+  assert.ok(cards().every(r=>r.h===110));assert.equal(h.v.selectedChoice,null);
   assert.equal(h.s.busy,0);assert.equal(h.s.page,'result');assert.deepEqual(h.s.profile,before);
 });
 test('narrow report can scroll every comparison, merit and standing above a fixed primary action',async()=>{
@@ -80,12 +80,12 @@ test('collapsed challenge report shows the decisive margin and replays the invit
   const h=await harness(390,844),s=h.s,record=s.profile!.latestResult!;
   const firstCard=h.v.regions.find(r=>r.id.startsWith('choice-'))!;
   assert.ok(h.d.texts.some(t=>t.visible&&t.text.includes('好友')&&t.y<firstCard.y));
-  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='同图战绩对照'));
-  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='惜败，仅差 1 城'));
+  assert.ok(h.d.texts.some(t=>t.visible&&t.text==='公平切磋'));
+  assert.match(scan(h),/好友最佳 5 城 .*还差 1 城超越/);assert.doesNotMatch(scan(h),/惜败/);
   const before=structuredClone(s.profile),selected=s.profile!.choice!.candidateIds[0]!;
   seek(h,'choice-'+selected).run();h.draw();
   const again=seek(h,'again');assert.ok(!h.v.regions.some(r=>r.id==='result-atlas'));
-  assert.equal(again.label,'领赏再战此图');
+  assert.equal(again.label,'领取【屯田积谷】并再战');
   assert.ok(again.h>=44&&again.x+again.w<=390&&again.w>=340);
   assert.equal(s.page,'result');assert.deepEqual(s.profile,before);
   again.run();again.run();await idle(s);
@@ -153,8 +153,8 @@ test('an invitation shared before play offers a replay without inventing an oppo
   const h=await harness(390,844),record=h.s.profile!.latestResult!;
   record.challengeCode=encodeCampaign({...parseCampaign(record.challengeCode)!,score:undefined});
   seek(h,'choice-'+h.s.profile!.choice!.candidateIds[0]).run();
-  assert.equal(seek(h,'again').label,'领赏再战此图');
-  assert.ok(!h.d.texts.some(t=>t.text==='同图战绩对照'));
+  assert.equal(seek(h,'again').label,'领取【屯田积谷】并再战');
+  assert.ok(!h.d.texts.some(t=>t.text==='公平切磋'));
   seek(h,'result-details').run();
   assert.doesNotMatch(scan(h),/邀约：|同图战绩对照/);
 });

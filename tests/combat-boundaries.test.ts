@@ -175,7 +175,7 @@ test('R29: deadline production precedes capture and elimination cancels a due vo
   const b=createBattle('A01',{id:'deadline-elimination',ruleRevision:'1.8'});b.gameMs=239000;
   for(const [i,c]of b.camps.entries()){c.x=2000+i*300;c.y=2000;delete c.ability;c.nextShotAtMs=null;}
   const source=get(b,'P1'),captured=get(b,'N4'),tower=get(b,'E2'),target=get(b,'N5');get(b,'E1').owner=null;captured.owner='E1';source.x=0;source.y=0;source.garrison=4;
-  captured.x=51;captured.y=0;captured.type='archery';target.x=102;target.y=0;target.type='fort';target.owner='P';target.garrison=10;
+  captured.x=51;captured.y=0;captured.type='archery';captured.garrison=0;target.x=102;target.y=0;target.type='fort';target.owner='P';target.garrison=10;
   tower.x=51;tower.y=100;tower.type='fort';tower.ability='tower';tower.feintUntil=0;tower.nextShotAtMs=240000;
   assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:source.id,targetId:captured.id}).ok,true);assert.equal(b.armies[0]!.arrivalAtMs,240000);advanceBattle(b,239500);
   captured.garrison=20;assert.equal(applyBattleAction(b,{kind:'dispatch',faction:'E1',sequence:1,sourceId:captured.id,targetId:target.id}).ok,true);const archer=b.armies.at(-1)!;assert.equal(archer.volleyCheckAtMs,240000);

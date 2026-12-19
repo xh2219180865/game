@@ -1,3 +1,4 @@
+import {fairInvitation} from '../src/core/campaign.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -89,7 +90,7 @@ test('clipboard denial exposes selectable text that a second browser can paste i
   assert.equal(s.canContinueChallenge,false);assert.equal(await s.continueChallenge(),false);
   s.profile!.tutorialFirstWins=['L01'];assert.equal(s.canContinueChallenge,true);
   assert.ok(await s.continueChallenge());assert.equal(s.deferredChallenge,null);
-  assert.equal(s.page,'prepare');assert.deepEqual(s.challenge,campaign);
+  assert.equal(s.page,'prepare');assert.deepEqual(s.challenge,fairInvitation(campaign));
   assert.deepEqual(s.formalPreview.topology,campaign.topology);
-  assert.equal(s.importCampaign(text+'!'),false);assert.deepEqual(s.challenge,campaign);
+  assert.equal(s.importCampaign(text+'!'),false);assert.deepEqual(s.challenge,fairInvitation(campaign));
 });

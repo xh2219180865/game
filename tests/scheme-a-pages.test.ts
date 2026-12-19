@@ -55,8 +55,8 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const full=scan();assert.match(full,/历史最高.*本周独胜.*当前外观/);
     assert.doesNotMatch(full,/军衔路线|周战绩纪念/);
     seek('profile-appearance').run();assert.match(scan(),/主帅名帖/);
-    seek('appearance-banner').run();assert.match(scan(),/行军战旗/);assert.ok(seek('banner-plain').h>=44);
-    seek('appearance-skin').run();assert.match(scan(),/军阵外观/);assert.ok(seek('skin-iron').h>=44);
+    seek('appearance-banner').run();assert.match(scan(),/军衔战旗/);assert.ok(seek('banner-plain').h>=44);
+    seek('appearance-skin').run();assert.match(scan(),/主帅皮肤/);assert.ok(seek('skin-iron').h>=44);
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0);assert.equal(session.page,'ranks');assert.ok(view.regions.some(r=>r.id==='back'));
   });
 
@@ -83,7 +83,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
     const events=advanceBattle(battle,1);assert.ok(events.some(e=>e.type==='result'));assert.equal(battle.status,'finished');
     const result=settleMatch(p,battle.id,NOW,'natural',()=>.3);assert.equal(result.qualified,won);session.page='result';draw();h.view.draw(100000);
     const before=JSON.stringify(session.profile),delta=`军功 ${result.rankDeltaApplied>=0?'+':''}${result.rankDeltaApplied}`;
-    assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.rankDeltaApplied>0,won);
+    assert.ok(h.labels.some(l=>l.text===delta));assert.equal(result.qualified,won);
     assert.equal(h.labels.some(l=>l.text==='兵法三选一'),won);assert.ok(!h.labels.some(l=>l.text==='各方战绩'));
     assert.equal(h.view.regions.some(r=>r.id==='result-rewards'),won);assert.equal(h.view.regions.some(r=>r.id==='again'),!won);
     assert.ok(!h.labels.some(l=>l.text===`结算当周 ${result.winsAfter} 胜`));
@@ -104,7 +104,7 @@ for(const [width,height] of [[320,568],[375,812],[430,932]] as const){
       assert.ok(!h.view.regions.some(r=>r.id==='claim'));
       const id=session.profile!.choice!.candidateIds[0]!;
       seek('choice-'+id).run();draw();
-      assert.match(seek('claim').label,/^领.+回首页$/);
+      assert.match(seek('claim').label,/^领取并返回$/);
       assert.ok(!h.view.regions.some(r=>r.id==='result-atlas'));assert.ok(seek('again').h>=44&&seek('again').w===width-40);
     }
     assert.equal(JSON.stringify(session.profile),before);assert.equal(h.writes(),0,'viewing results must never settle or grant twice');

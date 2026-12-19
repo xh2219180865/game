@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import { GAME_TITLE } from '../src/game-title.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,16 +55,16 @@ test('home follows preparation settings without rolling a random map or changing
   let rolls=0;
   const h=await harness(390,844,93,()=>{rolls++;return .3;}),s=h.session;
   const visible=(label:string)=>h.d.marks.some(m=>m.visible&&m.text===label);
-  assert.ok(visible('8 策 · 6 兵法'));assert.ok(visible('新兵演武 0/4'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+  assert.ok(visible('战役'));assert.ok(visible('兵法图鉴'));assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
   s.profile!.tutorialFirstWins=['L01'];h.draw();
-  assert.ok(visible('已征服 0/6'));assert.ok(visible('第一关 · 逐鹿中原'));
-  assert.ok(visible('派兵进前二，开启渡江争锋'));assert.ok(!h.view.regions.some(r=>r.id==='library'));
+  assert.ok(visible('第一关 · 逐鹿中原'));
+  assert.ok(visible('已定 0/6 境 · 派兵进前二，开启渡江争锋'));assert.ok(!h.view.regions.some(r=>r.id==='library'));
   ready(s);s.selectMap('poisson','random');s.selectDuration(240000);s.selectDifficulty('normal');
   const before=h.snapshot(),initialRolls=rolls;h.draw();h.draw();
   assert.equal(rolls,initialRolls);assert.deepEqual(before,h.snapshot());
-  for(const text of ['随机生成 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','战役','布阵','挑战','每日首胜 +20 军功'])assert.ok(visible(text),text);
-  const card=h.find('home-prepare'),button=h.find('primary');
-  assert.equal(card.x+card.w/2,button.x+button.w/2);assert.match(card.label,/布阵.*群雄连营.*普通电脑/);
+  for(const text of ['随机生成 · 群雄连营','4 分钟 · 普通电脑 · 已配 6 策','战役','策阵','皮肤','挑战'])assert.ok(visible(text),text);
+  const card=h.find('home-prepare'),skins=h.find('home-skins'),daily=h.find('home-daily');
+  assert.equal(card.y,skins.y);assert.equal(skins.y,daily.y);assert.match(card.label,/布阵.*群雄连营.*普通电脑/);
   const x=card.x+card.w-18,y=card.y+card.h/2;
   h.view.down(1,x,y);h.view.up(1,x,y);h.draw();
   assert.equal(s.page,'prepare');assert.equal(s.formalMap.name,'群雄连营');assert.deepEqual(before,h.snapshot());
@@ -73,8 +74,8 @@ test('returning home from an imported campaign keeps the challenge until the con
   const h=await harness(280,508,60),s=h.session;ready(s);
   const code=invitation(s);
   assert.ok(s.importCampaign(code));h.draw();h.tap('back');h.draw();
-  assert.match(h.find('home-prepare').label,/同图挑战.*渡江争锋.*4 分钟.*普通电脑/);
-  assert.ok(h.d.marks.some(m=>m.visible&&m.text==='同图挑战 · 渡江争锋'));
+  assert.match(h.find('home-prepare').label,/公平切磋.*渡江争锋.*4 分钟.*普通电脑/);
+  assert.ok(h.d.marks.some(m=>m.visible&&m.text==='公平切磋 · 渡江争锋'));
   h.tap('home-prepare');h.draw();assert.equal(s.page,'prepare');assert.equal(s.challenge?.topology.seed,998);
   s.selectDuration(180000);h.tap('back');h.draw();
   assert.doesNotMatch(h.find('home-prepare').label,/挑战/);assert.match(h.find('home-prepare').label,/3 分钟/);
@@ -151,6 +152,12 @@ test('courtyard primary preserves unacknowledged result, reward and recovery pri
   p.choice={choiceId:'courtyard-pending',matchId:p.latestResult!.matchId,kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:[...CARD_IDS],weekId:p.weekId,state:'pending',selected:null};
   h.session.page='home';h.draw();assert.ok(!h.view.regions.some(r=>r.id==='home-result'));const rewardState=h.snapshot();
   assert.equal(h.find('primary').label,'领取战赏');assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
+  assert.ok(!h.view.regions.some(r=>r.id==='home-puzzle'));
+  for(const entry of ['settings','home-daily']){
+    h.tap(entry);h.draw();
+    assert.equal(h.session.page,entry==='settings'?'settings':'atlas');
+    h.tap('back');h.draw();assert.equal(h.session.page,'home');assert.deepEqual(h.snapshot(),rewardState);
+  }
   h.tap('primary');h.draw();assert.equal(h.session.page,'result');assert.deepEqual(h.snapshot(),rewardState);
   h.session.error='local test storage unavailable';h.session.page='home';h.draw();assert.equal(h.find('primary').label,'恢复存档');const failureState=h.snapshot();
   assert.ok(!h.view.regions.some(r=>r.id==='home-prepare'));
@@ -187,12 +194,12 @@ test('a deferred invite previews its own match, then starts that exact campaign 
   h.tap('primary');h.draw();assert.equal(s.page,'prepare');assert.equal(s.challenge?.topology.seed,998);
   h.tap('back');h.draw();assert.equal(h.find('primary').label,'迎战好友');assert.deepEqual(h.snapshot(),before);
   h.tap('primary');h.tap('primary');await idle(s);assert.equal(s.page,'battle');
-  assert.equal(s.match!.challengeCode,code);assert.equal(s.profile!.nextMatchSequence,2);
+  assert.equal(s.match!.challengeCode,fairCode(code));assert.equal(s.profile!.nextMatchSequence,2);
 });
 
 test('challenge lists daily preparation and restores the main route on return',async()=>{
   const h=await harness(390,844,47),s=h.session;ready(s);h.draw();
-  const before=h.snapshot();assert.match(h.find('home-daily').label,/挑战，今日残局、每日一图/);
+  const before=h.snapshot();assert.match(h.find('home-daily').label,/挑战，.*每日一图/);
   h.tap('home-daily');h.draw();assert.equal(s.page,'atlas');h.tap('atlas-daily');h.draw();assert.equal(s.page,'prepare');assert.equal(s.mapMode,'daily');
   const expected=s.nextTopology;h.tap('back');h.draw();assert.deepEqual(h.snapshot(),before);
   assert.equal(s.page,'atlas');assert.equal(s.mapMode,'preset');h.tap('back');h.draw();assert.equal(h.find('primary').label,'进军逐鹿中原');
@@ -242,4 +249,13 @@ test('read-only library stays available before the first lesson and with a saved
     h.view.escape();h.draw();h.tap('back');h.draw();
     assert.equal(s.page,'home');assert.deepEqual(h.snapshot(),before);
   }
+});
+
+test('opening atlas from campaign home shows six-stage conquest map and help entry',async()=>{
+  const h=await harness(390,844,47),s=h.session;ready(s);h.draw();
+  h.tap('home-atlas');h.draw();
+  assert.equal(s.page,'atlas');
+  assert.ok(h.view.regions.some(r=>r.id==='atlas-radial'));
+  h.view.wheel(400);h.draw();
+  assert.ok(h.view.regions.some(r=>r.id==='more-help'));
 });

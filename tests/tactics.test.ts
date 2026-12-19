@@ -97,7 +97,7 @@ test('tactics: the same assault fails against an active tower and captures it in
   assert.equal(card(fire,'feint',tower.id,2).ok,true);const arrival=normal.armies[0]!.arrivalAtMs;
   const ordinaryEvents=advanceBattle(normal,arrival),fireEvents=advanceBattle(fire,arrival);
   assert.ok(ordinaryEvents.some(e=>e.type==='tower-shot'));assert.ok(!fireEvents.some(e=>e.type==='tower-shot'&&e.sourceId===tower.id));
-  assert.equal(normal.camps.find(c=>c.id===tower.id)!.owner,'E1');assert.equal(fire.camps.find(c=>c.id===tower.id)!.owner,'P');assert.equal(fire.camps.find(c=>c.id===tower.id)!.garrison,6);
+  assert.equal(normal.camps.find(c=>c.id===tower.id)!.owner,'E1');assert.equal(fire.camps.find(c=>c.id===tower.id)!.owner,'P');assert.equal(fire.camps.find(c=>c.id===tower.id)!.garrison,5);
 });
 
 test('tactics: malformed cooldown/loadout snapshots are rejected, while cooldown recovery cannot be forged',()=>{

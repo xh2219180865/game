@@ -12,6 +12,7 @@ import type { Camp } from '../src/core/types.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS, refreshCityArt, loadArt, type ArtImage } from '../src/render/assets.ts';
 import { CAMP_ART_BOX, CITY_FITTINGS } from '../src/render/camp-architecture.ts';
 import { drawCityAbilityBadge, drawCityPlaque, upgradeArrowRect } from '../src/render/city-identity.ts';
+import { CITIES } from "../src/render/assets.ts";
 import { BATTLE_SPRITE_CROPS } from '../src/render/battle-sprite-regions.ts';
 import { CITY_FEET_Y, cityBaseLift, drawFieldCity } from '../src/render/field-city.ts';
 import { GameView } from '../src/render/game.ts';
@@ -44,7 +45,7 @@ test('missing base art never revives a cartoon building or flanking labels',()=>
   assert.deepEqual(fallback.ops,['fillRect-1,-1,2,2@0.7'],'only the contact shadow remains');
   const d=canvasRecorder();
   drawCityPlaque(d.ctx,{x:50,y:50,width:36},camp,50,0,true,false,false);
-  assert.deepEqual(d.texts.map(t=>t.text),[String(camp.garrison)]);assert.deepEqual(d.images,[]);
+  assert.deepEqual(d.texts.map(t=>t.text),['★'.repeat(camp.tier),String(camp.garrison)]);assert.deepEqual(d.images,[]);
   assert.equal(new Set(Object.values(CITY_ART_SLOTS)).size,10);
 });
 
@@ -69,7 +70,9 @@ test('all six RGBA fittings have clear gutters, clean edges and clearance for th
         assert.ok(Math.abs(px)*scale<40&&py>22-CAMP_ART_BOX[tier].height,'including attachments each side stays within 40px at 390px');
         assert.ok(CITY_FEET_Y+(py-22)*scale<27-26,'above the level strip and arrow');
         const door=[0,10,13,11][tier]!;
-        if(ability!=='wood')assert.ok(px<door-3,'side fittings clear the doorway');
+        if(ability==='stone')assert.ok(px>6,'catapult clears the centre on the right');
+        else if(ability==='drum')assert.ok(Math.abs(px)<13&&py<19,'drum sits above the entrance');
+        else if(ability!=='wood')assert.ok(px<door-3,'left fittings clear the doorway');
       }
     }
     if(ability==='wood'){
@@ -107,7 +110,7 @@ test('the continuous fence stays below all twelve original doorways',()=>{
   }
 });
 
-test('72 combinations share the 12 original sprite cuts and get distinct, static PNG fittings',async()=>{
+test('72 combinations share the 12 painted sprite cuts and get distinct, static PNG fittings',async()=>{
   const requests:string[]=[];
   await loadArt(()=>{
     let src='';
@@ -120,12 +123,11 @@ test('72 combinations share the 12 original sprite cuts and get distinct, static
   const shapes=new Set<string>(),cuts=new Set<string>(),combinations=new Set<string>();
   for(const type of ['barracks','archery','relay','fort'] as const)for(const tier of [1,2,3] as const)for(const ability of CITY_ABILITY_IDS){
     const camp=Object.freeze({...seed,type,tier,ability,owner:null});
-    const a=render(camp),{width,height}=CAMP_ART_BOX[tier];
-    assert.deepEqual(a.images,[ART_SOURCES.battlefield,CITY_ART_SLOTS[ability]+'?v=1']);
-    assert.deepEqual(a.crops,[BATTLE_SPRITE_CROPS[`camp-${type}-${tier}`].map(v=>v*656),[0,0,656,656]]);
-    assert.equal(a.clips.length,1);
-    const [x,y,w,h]=a.clips[0]!;
-    assert.ok(x>=-width/2&&x+w<=width/2&&y>=22-height&&y+h<=18,'stay in the tier box above the plaque');
+    const a=render(camp);
+    assert.deepEqual(a.images,[ART_SOURCES.cities,CITY_ART_SLOTS[ability]+'?v=1']);
+    assert.deepEqual(a.crops[1],[0,0,656,656]);
+    CITIES[type][tier-1]!.forEach((v,i)=>assert.ok(Math.abs(a.crops[0]![i]!-v*656/(i%2?1086:1448))<1e-8));
+    assert.deepEqual(a.clips,[],'integrated camp art has no overlaid troop cutout');
     assert.deepEqual(a.fills,[],'no flat illustration');
     assert.equal(a.ops.length,ability==='wood'?4:2,'the curved fence has two side shadows and a centre shadow');
     cuts.add(JSON.stringify(a.crops[0]));shapes.add(a.images[1]!);
@@ -145,11 +147,14 @@ test('72 combinations share the 12 original sprite cuts and get distinct, static
   assert.deepEqual(d.texts.map(t=>t.text),['火']);assert.equal(d.depth(),0);
 });
 
-test('without props the painted building stays unchanged under suppression and across factions',()=>{
+test('bundled fittings keep their footprint under suppression and across factions',()=>{
   for(const ability of CITY_ABILITY_IDS)for(const owner of ['P','E','E1','E2','E3',null] as const){
     const camp=Object.freeze({...seed,owner,ability,feintUntil:900});
     const ready=render(camp,900);
-    assert.deepEqual(render(camp,899),ready);assert.deepEqual(render(camp,650,false),ready);
+    assert.deepEqual(render(camp,899),ready);
+    const animated=render(camp,650,false);
+    assert.deepEqual(animated.crops,ready.crops);assert.equal(animated.fills.length,ability==='fire'?2:0);
+    assert.deepEqual(ready.images,[ART_SOURCES.cities,ART_SOURCES.fleet,...ability==='fire'?[ART_SOURCES.fleet]:[]]);
     assert.deepEqual(ready,render({...camp,owner:null}));
     assert.deepEqual(ready.fills,[]);assert.equal(ready.ops.length,1,'only the contact shadow');
   }
@@ -167,11 +172,11 @@ test('all tiers anchor their PNGs independently, only defenses dim and detail fr
       drawFieldCity(d.ctx,0,0,28,camp,true,clock,true);
       assert.deepEqual(d.texts,[]);assert.equal(d.depth(),0);
       drawCityPlaque(d.ctx,{x:0,y:27,width:36},camp,50,clock,true,false,false);
-      assert.deepEqual(d.texts.map(t=>t.text),[String(camp.garrison)]);
-      assert.equal(layers.length,3);
+      assert.deepEqual(d.texts.map(t=>t.text),['★'.repeat(camp.tier),String(camp.garrison)]);
+      assert.equal(layers.length,4);assert.equal(layers[3]!.src,ART_SOURCES.court);
       drawCityAbilityBadge(d.ctx,{x:0,y:0},ability,clock<300);
-      const props=layers.slice(1,3),marks=layers.slice(3).filter(l=>l.src!==ART_SOURCES['plaque-frame']);
-      assert.equal(layers.length,7);assert.equal(marks.length,1);assert.equal(d.depth(),0);
+      const props=layers.slice(1,3),marks=layers.slice(4).filter(l=>l.src!==ART_SOURCES['plaque-frame']);
+      assert.equal(layers.length,8);assert.equal(marks.length,1);assert.equal(d.depth(),0);
       const x=11+tier*2,size=12+tier*2;
       const prop=CITY_FITTINGS[tier][ability];
       const rounded=(box:number[])=>box.map(v=>Number(v.toFixed(9)));
@@ -183,19 +188,18 @@ test('all tiers anchor their PNGs independently, only defenses dim and detail fr
     }
   }
   await refreshCityArt({});
-  assert.equal(render(seed).images.length,1);
+  assert.deepEqual(render(seed).images,[ART_SOURCES.cities,ART_SOURCES.fleet]);
 });
 
 test('the level strip leaves room for a three-digit count and the actual upgrade arrow at every scale',()=>{
   for(const scale of [.67,.72,1])for(const tier of [1,2,3] as const){
     const d=canvasRecorder(),badge={x:100,y:120,width:44*scale,scale};
-    const arrow=upgradeArrowRect(badge),strips:number[][]=[];
-    d.ctx.fillRect=(x,y,w,h)=>{if(w===26&&h===9)strips.push([x,y,w,h]);};
+    const arrow=upgradeArrowRect(badge);
     drawCityPlaque(d.ctx,badge,{...seed,owner:'P',tier,garrison:140},140,30,false,false,tier!==3);
-    assert.equal(strips.length,1);
-    const [x,y,w,h]=strips[0]!;
-    if(tier!==3)assert.ok(badge.x+(x!+w!)*scale<arrow.x);
-    assert.ok(badge.y+(y!+h!)*scale<d.texts[0]!.y-d.texts[0]!.size/2);
+    const [stars,count]=d.texts;
+    assert.equal(stars!.text,'★'.repeat(tier));assert.equal(count!.text,'140');
+    if(tier!==3)assert.ok(stars!.right<arrow.x);
+    assert.ok(stars!.y+stars!.size/2<count!.y-count!.size/2);
     assert.equal(d.depth(),0);
   }
 });
@@ -275,8 +279,8 @@ test('a short board fits the painted fortress below the header without shrinking
   const drawImage=d.ctx.drawImage;
   d.ctx.drawImage=(image:CanvasImageSource,...coords:number[])=>{
     // The recorder transforms text into screen coordinates. Mark the actual sprite's top edge.
-    const crop=BATTLE_SPRITE_CROPS[`camp-${camp.type}-${camp.tier}`];
-    if((image as HTMLImageElement).src===ART_SOURCES.battlefield&&crop.every((n,i)=>n*656===coords[i]))d.ctx.fillText('roof',0,coords[5]!);
+    const crop=CITIES[camp.type][camp.tier-1]!;
+    if((image as HTMLImageElement).src===ART_SOURCES.cities&&crop.every((n,i)=>Math.abs(n*656/(i%2?1086:1448)-coords[i]!)<1e-7))d.ctx.fillText('roof',0,coords[5]!);
     Reflect.apply(drawImage,d.ctx,[image,...coords]);
   };
   v.viewport={width:280,height:428,top:16,bottom:18};

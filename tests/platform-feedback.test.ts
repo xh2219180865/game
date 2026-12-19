@@ -13,3 +13,10 @@ test('haptic intensity, throttle, disabled setting and native failure are safe',
  f.playFeedback('capture');f.playFeedback('tactic');assert.deepEqual(vibrations,['medium']);now+=500;f.playFeedback('upgrade');f.playFeedback('victory');assert.deepEqual(vibrations,['medium','light','medium']);enabled=false;now+=1000;f.playFeedback('defeat');assert.equal(vibrations.length,3);
  assert.doesNotThrow(()=>feedbackPort({now:()=>0,enabled:()=>true,vibrate(){throw Error('unsupported');}}).playFeedback('capture'));
 });
+
+test('a defensive combo on an enemy arrival takes precedence over same-batch ordinary feedback',()=>{
+ const calls:string[]=[],f=new BattleFeedback(feedbackPort({enabled:()=>true,now:()=>0,vibrate:type=>calls.push(type)}));
+ const events:BattleEvent[]=[{type:'capture',id:1,atMs:0,faction:'P'},{type:'arrival',id:2,atMs:0,faction:'E1',combo:'fortress'}];
+ f.consume(events,'defence',0);f.consume(events,'defence',0);
+ assert.deepEqual(calls,['heavy']);
+});

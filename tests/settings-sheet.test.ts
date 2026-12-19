@@ -47,7 +47,7 @@ for(const [width,height]of [[320,568],[375,812],[390,844],[430,932]] as const){
   for(const origin of ['home','pause'] as const)test(`settings sheet ${width} from ${origin}: background is inert and back or Escape preserves its state`,async()=>{
     for(const exit of ['back','escape']){
       const h=await harness(width,height,origin),before=h.snapshot();
-      assert.ok(h.v.regions.every(r=>['back','setting-sound','setting-music','setting-vibration','setting-reducedMotion','test-sound','about','reset','retry-art'].includes(r.id)),'no underlying home or battlefield actions remain registered');
+      assert.ok(h.v.regions.every(r=>['back','setting-sound','setting-music','setting-vibration','setting-reducedMotion','setting-doubleUpgrade','setting-slowAim','setting-compactDamage','test-sound','about','reset','retry-art'].includes(r.id)),'no underlying home or battlefield actions remain registered');
       for(const [x,y]of [[2,height/2],[width-2,height/2],[width/2,50]]){h.v.down(9,x!,y!);h.v.up(9,x!,y!);h.draw();}
       assert.equal(h.s.page,'settings');assert.deepEqual(h.snapshot(),before);
       for(let i=0;i<4;i++){h.s.tick(250);h.draw();}assert.deepEqual(h.snapshot(),before,'a settings overlay cannot advance the paused battle');
@@ -73,20 +73,22 @@ test('settings sheet reduced motion: scenery does not expose hidden home control
   assert.ok(!h.v.regions.some(r=>['primary','home-atlas','library','mansion','home-daily'].includes(r.id)));h.tap('back');assert.equal(h.s.page,'home');
 });
 
-test('row labels toggle all three preferences, rebuild accessible names and survive a full storage reload',async()=>{
+test('row labels toggle all seven preferences, rebuild accessible names and survive a full storage reload',async()=>{
   const h=await harness(390,844),initial={...h.s.profile!.settings};
-  for(const key of ['sound','music','vibration','reducedMotion'] as const){
-    const r=h.find('setting-'+key),y=r.y+r.h/2;
+  for(const key of ['sound','music','vibration','reducedMotion','doubleUpgrade','slowAim','compactDamage'] as const){
+    const r=h.seek('setting-'+key),y=r.y+r.h/2;
     h.v.down(1,44,y);h.v.up(1,44,y);await idle(h.s);h.draw();
-    assert.equal(h.s.profile!.settings[key],!initial[key]);
-    assert.ok(h.find(r.id).label.endsWith(initial[key]?'已关闭':'已开启'));
-    r.run();await idle(h.s);assert.equal(h.s.profile!.settings[key],!initial[key],'a stale switch cannot reverse a saved value');
+    const on=initial[key]??(key==='slowAim'||key==='doubleUpgrade');
+    assert.equal(h.s.profile!.settings[key],!on);
+    assert.ok(h.find(r.id).label.endsWith(on?'已关闭':'已开启'));
+    r.run();await idle(h.s);assert.equal(h.s.profile!.settings[key],!on,'a stale switch cannot reverse a saved value');
   }
   assert.equal(h.previews(),0);
   const saved={...h.s.profile!.settings};await h.s.load();h.draw();
   assert.equal(h.s.page,'home');assert.deepEqual(h.s.profile!.settings,saved);
   h.tap('settings');h.draw();assert.ok(!h.v.regions.some(r=>r.id==='test-sound'));
   h.tap('reset');h.draw();assert.match(h.v.modal!.body,/无法恢复/);
+  for(let i=0;i<15;i++){assert.ok(!h.v.regions.some(r=>r.id==='modal-confirm'));h.draw();}
   h.tap('modal-confirm');await idle(h.s);await h.s.load();
   assert.equal(h.s.page,'home');assert.deepEqual(h.s.profile!.settings,initial);
 });

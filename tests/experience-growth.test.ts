@@ -22,7 +22,7 @@ for(const rank of [1,2,3,4])for(const dispatched of [true,false])test(`growth sc
   const own=50-rank*10,counts=[own,...[40,30,20,10].filter(n=>n!==own)];
   for(const c of b.camps){if(c.owner)c.garrison=counts[['P','E1','E2','E3'].indexOf(c.owner)]!;c.credit=fraction(0);if(c.nextShotAtMs!==null)c.nextShotAtMs=240001;}
   s.tick(1);await idle(s);const p=s.profile!,reward=rank===1&&dispatched;
-  assert.equal(p.latestResult!.result!.playerRank,rank);assert.equal(p.rankPoints,60+(dispatched?[30,15,5,0][rank-1]!:0));assert.equal(p.highestRankPoints,90);
+  assert.equal(p.latestResult!.result!.playerRank,rank);assert.equal(p.rankPoints,60+(dispatched?[30,15,8,5][rank-1]!:0));assert.equal(p.highestRankPoints,90);
   assert.equal(p.qualifiedArenaWins,reward?1:0);assert.equal(p.choice?.grantQuantity??0,reward?1:0);assert.equal(p.latestResult!.playerDispatched,dispatched);
   if(rank===2&&dispatched){const invalid=structuredClone(p);invalid.latestResult!.playerDispatched=false;assert.throws(()=>validateProfile(invalid),/阶梯军功结果异常/);invalid.latestResult!.playerDispatched=true;invalid.latestResult!.result!.atMs=59999;assert.throws(()=>validateProfile(invalid),/阶梯军功结果异常/);}
   if(rank===4&&dispatched){

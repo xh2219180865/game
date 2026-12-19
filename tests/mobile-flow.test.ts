@@ -74,7 +74,7 @@ test('first lesson prioritizes resupply while keeping the ready upgrade shortcut
   const b=h.session.match!.battle,home=b.camps.find(c=>c.id==='L01-P1')!;
   b.camps.find(c=>c.id==='L01-N1')!.owner='P';home.garrison=30;
   h.draw();assert.match(h.labels.join(''),/从后城拖到中城补兵/);assert.doesNotMatch(h.labels.join(''),/金箭头升级/);
-  assert.ok(h.find(`upgrade-camp-${home.id}`).hint);
+  const p=h.camp(home.id);h.view.down(1,p.x,p.y);h.view.up(1,p.x,p.y);h.draw();assert.ok(h.find('upgrade'));
   home.garrison--;h.draw();assert.ok(!h.labels.join('').includes('金箭头'));
 });
 
@@ -83,12 +83,12 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     const h=await harness(width,height,true);await h.session.start('L02');
     const b=h.session.match!.battle;advanceSimulation(b,15000);
     const c=b.camps.find(c=>c.id==='L02-P1')!;c.garrison=29;h.draw();
-    const hasCue=()=>h.labels.some(label=>label.includes('轻点军徽右上角的金箭头升级'));
+    const hasCue=()=>h.labels.some(label=>label.includes('双击发光红城花'));
     assert.equal(hasCue(),false);
     c.garrison=30;const saved=h.snapshot();h.draw();assert.equal(hasCue(),true);assert.deepEqual(h.snapshot(),saved);
     c.owner='E';h.draw();assert.equal(hasCue(),false);c.owner='P';h.draw();
     const p=h.camp(c.id);h.view.down(4,p.x,p.y);h.view.up(4,p.x,p.y);h.draw();
-    assert.equal(hasCue(),false,'the selected camp needs no extra tutorial text');h.tap(`upgrade-camp-${c.id}`);await idle(h.session);h.draw();
+    assert.equal(hasCue(),false,'the selected camp needs no extra tutorial text');h.tap('upgrade');await idle(h.session);h.draw();
     const upgraded=h.session.match!.battle.camps.find(camp=>camp.id===c.id)!;
     assert.equal(upgraded.tier,2);assert.equal(upgraded.garrison,20);assert.equal(hasCue(),false);
     h.session.page='pause';h.draw();assert.equal(hasCue(),false);
@@ -99,7 +99,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     }
   });
   test(`mobile about ${width}: section alignment is bounded before a single-move swipe and every section remains reachable`,async()=>{
-    const h=await harness(width,height);h.session.page='settings';h.draw();h.tap('about');h.draw();h.tap('about-rules');h.draw();
+    const h=await harness(width,height);h.session.page='settings';h.draw();h.view.wheel(9999);h.draw();h.tap('about');h.draw();h.tap('about-rules');h.draw();
     const state=h.view as unknown as {scroll:number;maxScroll:number};
     h.tap('about-section-1');h.draw();
     assert.ok(state.scroll<=state.maxScroll,'opening must not create an overscroll that rebounds on the next swipe');
@@ -138,13 +138,10 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
   test(`mobile upgrade ${width}: popup stays on battlefield and does not cover the selected source`,async()=>{
     const h=await harness(width,height);await (h.session.selectDuration(240000),h.session.start('A01'));h.session.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison=30;h.draw();const p=h.camp('A01-P1');
     h.view.down(3,p.x,p.y);h.view.up(3,p.x,p.y);h.draw();const panel=h.find('open-camp-details');
-    assert.ok(panel.y>=h.view.viewport.top+82);assert.equal(panel.h,44);assert.ok(!(p.x>=panel.x&&p.x<=panel.x+panel.w&&p.y>=panel.y&&p.y<=panel.y+panel.h));
-    const upgrade=h.find('upgrade-camp-A01-P1');
-    const direct=h.find('upgrade');assert.equal(direct.label,'升级 -10 兵');assert.equal(direct.h,44);
-    assert.ok(direct.x>panel.x+panel.w&&direct.x+direct.w<=width);
-    assert.ok(upgrade.h>=20&&upgrade.w>=24);
-    assert.ok(panel.x+panel.w<=upgrade.x||upgrade.x+upgrade.w<=panel.x||panel.y+panel.h<=upgrade.y||upgrade.y+upgrade.h<=panel.y,'the camp metrics never cover its upgrade arrow');
-    assert.ok(h.labels.some(t=>t.includes('自然产兵')));
+    assert.ok(panel.y>=h.view.viewport.top+62);assert.equal(panel.h,46);assert.ok(panel.y+46<p.y);
+    const direct=h.find('upgrade');assert.match(direct.label,/升级.*-10 兵/);assert.equal(direct.h,46);
+    assert.equal(panel.x-direct.x,60);assert.ok(direct.x>=0&&panel.x+panel.w<=width);
+    h.tap('open-camp-details');h.draw();assert.ok(h.labels.includes('产速'));
     for(const id of ['card-mobilize','card-march','card-supply','card-feint'])h.find(id);
     assert.equal(h.session.page,'battle');
   });

@@ -57,7 +57,7 @@ function unchanged(h:Harness,b:ReturnType<typeof baseline>){assert.equal(JSON.st
 
 for(const [width,height,top,bottom]of [[280,454,16,12],[280,508,60,34],[320,568,60,34],[375,812,60,34],[430,932,60,34]] as const)test(`confirmation folio ${width}×${height}: complete deletion warning clears both actions within safe areas`,async()=>{
   const h=await harness(width,height);h.v.viewport={width,height,top,bottom};assert.ok(h.v.viewportUsable);h.s.page='settings';h.draw();
-  find(h,'reset');const before=baseline(h);tap(h,'reset');h.draw();h.draw();
+  find(h,'reset');const before=baseline(h);tap(h,'reset');h.draw();assert.ok(!h.v.regions.some(r=>r.id==='modal-confirm'));for(let i=0;i<15;i++)h.draw();
   const modal=h.v.modal!,marks=h.d.texts.slice(h.d.texts.findLastIndex(t=>t.text===modal.title));
   const cancel=h.v.regions.find(r=>r.id==='modal-cancel')!,confirm=h.v.regions.find(r=>r.id==='modal-confirm')!;
   assert.deepEqual(h.v.regions.map(r=>r.id),['modal-cancel','modal-confirm']);

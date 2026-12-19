@@ -33,10 +33,10 @@ function depart(delay:number,ignite=true,march=true){
 
 test('radial N4 to N5: compare ordinary, forced and timed assaults with the same 20 troops',()=>{
   for(const [ignite,march,delay,at,arrived,burned,owner,left] of [
-    [false,false,0,7809,16,0,'E1',18],
-    [false,true,0,4881,18,0,'E1',11],
-    [true,false,0,7809,19,7,'E1',1],
-    [true,true,0,4881,20,4,'E1',1],
+    [false,false,0,7809,16,0,'E1',23],
+    [false,true,0,4881,18,0,'E1',15],
+    [true,false,0,7809,19,7,'E1',4],
+    [true,true,0,4881,20,4,'E1',0],
     [true,true,1500,6381,20,6,'P',1],
   ] as const){
     const b=depart(delay,ignite,march);
@@ -51,9 +51,9 @@ test('radial N4 to N5: compare ordinary, forced and timed assaults with the same
 
 test('a tied assault leaves the flag intact, the sixth burn precedes combat and the last tick ends suppression',()=>{
   for(const [delay,at,burned,owner,left] of [
-    [118,4999,4,'E1',1],[119,5000,5,'E1',0],
-    [1118,5999,5,'E1',0],[1119,6000,6,'P',1],
-    [2118,6999,6,'P',1],[2119,7000,7,'P',2],[2120,7001,7,'P',2],
+    [118,4999,4,'E1',0],[119,5000,5,'P',1],
+    [1118,5999,5,'P',1],[1119,6000,6,'P',1],
+    [2118,6999,6,'P',1],[2119,7000,7,'E1',0],[2120,7001,7,'E1',0],
   ] as const){
     const b=depart(delay);
     assert.equal(b.armies[0]!.arrivalAtMs,at);
@@ -80,7 +80,7 @@ test('a defender under fire can still save the tower with supply after a rejecte
   assert.ok(supply.ok);
   assert.equal(supply.events[0]!.amount,10);
   advanceBattle(b,6381);
-  assert.deepEqual([tower(b).owner,tower(b).garrison],['E1',9]);
+  assert.deepEqual([tower(b).owner,tower(b).garrison],['E1',8]);
 });
 
 test('a rejected cast cannot spend the order, and queued player fire cannot claim another faction’s burns',()=>{

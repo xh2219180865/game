@@ -1,6 +1,9 @@
+import type { SkinId } from '../core/cosmetics.ts';
 import type { Battle, BattleEvent, FactionId, Point, TroopType } from '../core/types.ts';
 import type { Rect } from './battle-presentation.ts';
-import {linkedShips} from '../core/chibi.ts';
+import {drawArt} from './assets.ts';
+import {roadKind} from '../core/topology.ts';
+import {linkedShips,SPREAD} from '../core/chibi.ts';
 import { battleMap } from '../core/maps.ts';
 import { arrow, factionColor, marchingSoldier } from './art.ts';
 
@@ -29,65 +32,91 @@ export function roadSegment(from:Point,to:Point,padding:number,fromArrow?:Rect,t
   return {from:{x:from.x+x*a,y:from.y+y*a},to:{x:to.x-x*z,y:to.y-y*z}};
 }
 
-/** Each side follows the real centreline; only the earth edge is irregular. */
-function roadRibbon(ctx:CanvasRenderingContext2D,from:Point,to:Point,halfWidth:number,seed:number,color:string):void{
-  const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy),nx=-dy/length,ny=dx/length;
-  const steps=Math.max(5,Math.min(12,Math.ceil(length/14)));
-  ctx.fillStyle=color;ctx.beginPath();
-  for(let side=-1;side<=1;side+=2)for(let j=0;j<=steps;j++){
-    const i=side<0?j:steps-j,t=i/steps;
-    const edge=halfWidth*(.86+.08*Math.sin(i*.9+seed+side*2.4)+.06*Math.sin(i*2.2+seed*.7));
-    const x=from.x+dx*t+nx*side*edge,y=from.y+dy*t+ny*side*edge;
-    if(side<0&&!j)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+// Orient the normal consistently, even if fire travels in the opposite direction.
+export function roadPoint(a:Point,b:Point,t:number,chain=false):Point{
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const bend=4*t*(1-t)*(chain?.052:.063)*((dy||dx)>0?1:-1);
+  return {x:a.x+t*dx-dy*bend,y:a.y+t*dy+dx*bend};
+}
+
+type Fuse={point:Point;due:number;smoke?:number};
+export class ChainFire{
+  private readonly active=new Map<string,Fuse>();
+  reset(){this.active.clear();}
+  slots(b:Battle){
+    // At most two live neighbours. Each fireball has a five-spark tail.
+    return (b.fireWarnings?.length??0)*6+this.active.size;
   }
-  ctx.closePath();ctx.fill();
+  draw(c:CanvasRenderingContext2D,b:Battle,point:(p:Point)=>Point,reduced:boolean){
+    const now=b.gameMs,warnings=b.fireWarnings??[];
+    for(const [id,fuse] of this.active){
+      if(warnings.some(w=>w.targetId===id&&w.atMs===fuse.due))continue;
+      if(reduced||(fuse.smoke===undefined&&now>=fuse.due)){this.active.delete(id);continue;}
+      fuse.smoke??=now;
+      const t=(now-fuse.smoke)/360;
+      if(t>=1||t<0){this.active.delete(id);continue;}
+      const {x,y}=fuse.point;
+      c.save();c.translate(x+5*t,y-18*t);c.globalAlpha*=1-t;
+      const puff=c.createRadialGradient(0,0,1,0,0,6+8*t);
+      puff.addColorStop(0,'#DAE7E5DB');puff.addColorStop(1,'#8DA6AA00');
+      c.fillStyle=puff;c.fillRect(-14,-14,28,28);c.restore();
+    }
+    for(const w of warnings){
+      const source=b.camps.find(a=>a.id===w.sourceId),target=b.camps.find(a=>a.id===w.targetId);
+      if(!source||!target||now>=w.atMs)continue;
+      const from=point(source),to=point(target);
+      const t=reduced?.5:Math.max(0,1-(w.atMs-now)/SPREAD.delayMs);
+      const p=roadPoint(from,to,.14+.67*t,true);
+      const active=this.active.get(w.targetId);
+      if(active&&active.due===w.atMs)active.point=p;
+      else this.active.set(w.targetId,{point:p,due:w.atMs});
+      c.save();c.lineCap='round';c.shadowColor='#FF4209';c.shadowBlur=7;
+      for(let i=1;i<=5&&!reduced;i++){
+        const q=roadPoint(from,to,.14+.67*Math.max(0,t-i*.035),true);
+        c.fillStyle=i%2?'#F96817':'#FFDC77';
+        c.beginPath();c.arc(q.x+Math.sin(i*2+now/70)*i,q.y,3-i*.44,0,Math.PI*2);c.fill();
+      }
+      drawArt(c,'fx-flame',p.x-12,p.y-20,24,28);
+      c.fillStyle='#FFF3A1';c.beginPath();c.arc(p.x,p.y,4,0,Math.PI*2);c.fill();c.restore();
+    }
+  }
 }
 
 export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'|'fireWarnings'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
   if(!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
-  const snow=b.mapId==='A02'||b.mapId==='L02',sand=b.mapId==='A03'||b.mapId==='L03';
-  const palette=snow?['#373C3B38','#756F6366','#ACA69395','#48454040']:sand?['#51301638','#795E4166','#BEA47D91','#70543842']:['#35221138','#624F3D66','#AC957696','#60493242'];
-  ctx.save();ctx.setLineDash([]);ctx.lineCap='round';ctx.lineJoin='round';
-  for(const [index,[a,z]] of battleMap(b).roads.entries()){
+  ctx.save();ctx.setLineDash([]);ctx.lineCap='round';
+  for(const [a,z] of battleMap(b).roads){
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
-    // Paint all the way beneath both bases, even on the shortest links.
     const from=point(source),to=point(target),dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
     if(!Number.isFinite(length)||length<1)continue;
-    const active=a===selectedId||z===selectedId,seed=index*1.71+b.mapId.charCodeAt(0);
-    const ux=dx/length,uy=dy/length;
-    roadRibbon(ctx,from,to,6.7*scale,seed,palette[0]!);
-    roadRibbon(ctx,from,to,5.6*scale,seed,palette[1]!);
-    roadRibbon(ctx,from,to,4.7*scale,seed,active?'#F4CB88CF':palette[2]!);
-    ctx.strokeStyle=palette[3]!;ctx.lineWidth=1.1*scale;ctx.beginPath();
-    const marks=Math.max(2,Math.min(16,Math.floor(length/(12*scale))));
-    for(let i=0;i<marks;i++)for(const side of [-1,1]){
-      // Offset and length vary independently, so neither rut reads as a continuous rail.
-      const t=(i+.5+side*.12)/marks,step=length*t,offset=side*(2.25+.45*Math.sin(i*1.8+seed+side))*scale;
-      const run=Math.min((4+4*(.5+.5*Math.sin(seed+i*2.1+side)))*scale,length-step);
-      const x=from.x+ux*step-uy*offset,y=from.y+uy*step+ux*offset;
-      ctx.moveTo(x,y);ctx.lineTo(x+ux*run,y+uy*run);
+    const active=a===selectedId||z===selectedId,kind=roadKind(b.topology,a,z);
+    const chain=b.mapId==='A05'&&linkedShips(a).includes(z);
+    const ferry=!chain&&b.mapId==='A05'&&(linkedShips(a).length||linkedShips(z).length);
+    const material=chain?'iron-chain':kind==='plain'?'road-dirt':`road-${kind}` as const;
+    const width=(chain?10:kind==='mountain'?11:kind==='post'?17:14)*scale;
+    ctx.save();ctx.globalAlpha*=chain||active?1:kind==='plain'?.77:.93;
+    let p=from;
+    const slices=6;
+    if(ferry)ctx.setLineDash([4,4]);
+    for(let i=0;i<slices;i++){
+      const q=roadPoint(from,to,(i+1)/slices,chain);
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(q.y-p.y,q.x-p.x));
+      const span=Math.hypot(q.x-p.x,q.y-p.y);
+      if(ferry||!drawArt(ctx,material,-.4,-width/2,span+.8,width,'stretch',i,slices)){
+        ctx.strokeStyle=ferry?'#F6E8CDAA':chain?'#44372D':'#AA8C63';ctx.lineWidth=ferry?2:width*.65;
+        ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(span,0);ctx.stroke();
+      }
+      ctx.restore();p=q;
     }
-    ctx.stroke();
-    // Sparse worn patches break the centre's flat fill; all marks stay within the road shoulder.
-    ctx.fillStyle=snow?'#F4F2DE36':'#FFE1A92D';ctx.beginPath();
-    for(let i=0;i<Math.min(4,marks);i++){
-      const t=(i+.65)/(Math.min(4,marks)+.4),step=length*t,offset=Math.sin(seed+i*2.3)*2*scale;
-      const x=from.x+ux*step-uy*offset,y=from.y+uy*step+ux*offset,run=Math.min(6*scale,length-step);
-      ctx.moveTo(x-uy*scale,y+ux*scale);ctx.lineTo(x+ux*run-uy*.5*scale,y+uy*run+ux*.5*scale);
-      ctx.lineTo(x+ux*run*.7+uy*scale,y+uy*run*.7-ux*scale);ctx.lineTo(x+uy*.3*scale,y-ux*.3*scale);ctx.closePath();
+    if(kind==='post'){
+      const q=roadPoint(from,to,.54);
+      drawArt(ctx,'milestone',q.x-6*scale+dy/length*7*scale,q.y-13*scale-dx/length*7*scale,12*scale,15*scale);
     }
-    ctx.fill();
-    if(b.mapId==='A05'&&linkedShips(a).includes(z)){
-      const warning=b.fireWarnings?.some(w=>w.sourceId===a&&w.targetId===z||w.sourceId===z&&w.targetId===a);
-      ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);
-      ctx.lineWidth=10*scale;ctx.strokeStyle='#3a2114';ctx.stroke();
-      ctx.lineWidth=7*scale;ctx.strokeStyle=warning?'#ff642e':'#ffcb63';ctx.stroke();
-      ctx.lineWidth=2*scale;ctx.strokeStyle=warning?'#fff6c0':'#673616';ctx.stroke();
-    }
+    ctx.restore();
     if(active){
       const start=a===selectedId?from:to,end=a===selectedId?to:from;
-      const mid={x:(start.x+end.x)/2,y:(start.y+end.y)/2};
+      const mid=roadPoint(start,end,.5,chain);
       const vx=(end.x-start.x)/length,vy=(end.y-start.y)/length;
       arrow(ctx,{x:mid.x-vx*6,y:mid.y-vy*6},{x:mid.x+vx*6,y:mid.y+vy*6},'#604021',2.4);
     }
@@ -136,12 +165,13 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
       ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;const base=ctx.globalAlpha;
       for(let i=0;i<3;i++){
         const t=(cycle+i/3)%1;
-        ctx.globalAlpha=base*.7*Math.sin(t*Math.PI);ctx.beginPath();
-        ctx.moveTo(-7-t*18,(i-1)*13);ctx.lineTo(-21-rear*.65-t*27,(i-1)*17);ctx.stroke();
+        ctx.globalAlpha=base*(.32+.62*Math.sin(t*Math.PI));ctx.beginPath();
+        ctx.moveTo(-5-t*16,(i-1)*11);
+        ctx.quadraticCurveTo(-25-t*19,(i-1)*18,-38-rear*.7-t*30,(i-1)*15);ctx.stroke();
       }
       ctx.restore();
     }
-    ctx.fillStyle=hastened?'#FFE9BD':'#F5D9A3';
+    ctx.fillStyle=hastened?'#D7AA68':'#F5D9A3';
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
       const t=(cycle+i/3)%1;
@@ -157,12 +187,18 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
 
 /** A single ground wave, with a fixed outline in reduced motion. */
 export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,scale:number,age:number,reduced:boolean):void {
-  if(![age,scale,p.x,p.y].every(Number.isFinite)||age<0||age>=500||scale<=0||(tier!==2&&tier!==3))return;
-  const t=age/500,progress=reduced?.55:1-(1-t)**2;
+  if(![age,scale,p.x,p.y].every(Number.isFinite)||age<0||age>=450||scale<=0||(tier!==2&&tier!==3))return;
+  const t=age/450,progress=reduced?.55:1-(1-t)**2;
   const radius=(25+(tier===3?24:18)*progress)*scale;
   ctx.save();ctx.setLineDash([]);
   ctx.beginPath();ctx.ellipse(p.x,p.y,radius,radius*.43,0,0,Math.PI*2);
   const alpha=ctx.globalAlpha;
+  if(!reduced){
+    const top=p.y-78*scale*progress;
+    const light=ctx.createLinearGradient(p.x,top,p.x,p.y);
+    light.addColorStop(0,'#FFE49500');light.addColorStop(.75,'#FFCA51AE');light.addColorStop(1,'#FFCC5500');
+    ctx.save();ctx.globalAlpha*=1-t;ctx.fillStyle=light;ctx.fillRect(p.x-21*scale,top,42*scale,p.y-top);ctx.restore();
+  }
   ctx.globalAlpha=alpha*(reduced?.10:.16*(1-t));ctx.fillStyle='#C5A36B';ctx.fill();
   ctx.globalAlpha=alpha*(reduced?.8:1-t*t);
   ctx.strokeStyle='#A26523';ctx.lineWidth=reduced?2:4-2*t;ctx.stroke();
@@ -246,13 +282,16 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
   ctx.restore();
 }
 
-export function shotAccent(ctx:CanvasRenderingContext2D,from:Point,to:Point,faction:FactionId|null,age:number,volley:boolean,reduced:boolean,crowded:boolean):void {
+export function shotAccent(ctx:CanvasRenderingContext2D,from:Point,to:Point,faction:FactionId|null,age:number,volley:boolean,reduced:boolean,crowded:boolean,skin?:SkinId):void {
   if(![from.x,from.y,to.x,to.y,age].every(Number.isFinite)||age<0||age>=300)return;
   const t=reduced?.8:Math.min(1,age/240),dx=to.x-from.x,dy=to.y-from.y;
-  ctx.save();ctx.globalAlpha*=reduced?.7:Math.min(1,(300-age)/60);ctx.strokeStyle='#e6c47b';ctx.lineCap='round';
+  const playerSkin=faction==='P'&&volley&&skin&&skin!=='iron'?skin:undefined;
+  const shaftColor=playerSkin==='ember'?'#FF7A33':playerSkin==='silver'?'#DDFBFF':playerSkin==='obsidian'?'#F2CA72':playerSkin==='dragon'?'#FFE47A':'#e6c47b';
+  const wakeColor=playerSkin==='ember'?'#FFE082':playerSkin==='silver'?'#7ED9F5':playerSkin==='obsidian'?'#9E783A':playerSkin==='dragon'?'#FF6B35':shaftColor;
+  ctx.save();ctx.globalAlpha*=reduced?.7:Math.min(1,(300-age)/60);ctx.lineCap='round';
   for(let i=0;i<(volley&&!crowded?5:1);i++){
     const offset=volley?(i-2)*3:0,lift=volley?28:5;
-    ctx.save();ctx.globalAlpha*=.2;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.quadraticCurveTo((from.x+to.x)/2,(from.y+to.y)/2-lift*2+offset,to.x+offset,to.y);ctx.stroke();ctx.restore();
-    const tail=Math.max(0,t-Math.min(.12,18/(Math.hypot(dx,dy)+90)));ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(from.x+dx*tail+offset*tail,from.y+dy*tail-lift*Math.sin(tail*Math.PI));ctx.lineTo(from.x+dx*t+offset*t,from.y+dy*t-lift*Math.sin(t*Math.PI));ctx.stroke();
+    ctx.save();ctx.strokeStyle=wakeColor;ctx.globalAlpha*=playerSkin?.34:.2;ctx.lineWidth=playerSkin?1.4:1;ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.quadraticCurveTo((from.x+to.x)/2,(from.y+to.y)/2-lift*2+offset,to.x+offset,to.y);ctx.stroke();ctx.restore();
+    const tail=Math.max(0,t-Math.min(.12,18/(Math.hypot(dx,dy)+90)));ctx.strokeStyle=shaftColor;ctx.lineWidth=playerSkin?2.1:1.6;ctx.beginPath();ctx.moveTo(from.x+dx*tail+offset*tail,from.y+dy*tail-lift*Math.sin(tail*Math.PI));ctx.lineTo(from.x+dx*t+offset*t,from.y+dy*t-lift*Math.sin(t*Math.PI));ctx.stroke();
   }ctx.restore();
 }

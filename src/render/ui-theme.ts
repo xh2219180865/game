@@ -1,25 +1,25 @@
 /** Presentation pigments only. Faction identity and simulation values live outside the UI theme. */
 export const UI={
-  text:{title:'#FFF0CE',body:'#F8E7C9',muted:'#DDC8A7',gold:'#F6CE84'},
+  text:{title:'#FFF2D2',body:'#F6E6C6',muted:'#D6BFA0',gold:'#F7CE7C'},
   paper:{light:'#F9E9C4',edge:'#E5C794',ink:'#382114',note:'#5D3A22',seal:'#711E15'},
-  panel:{wood:'#28130E',edge:'#71402A',light:'#523321',deep:'#281C15',recess:'#170E0AAD'},
-  primary:{top:'#FFE8A0',mid:'#EDBD62',bottom:'#C38A3F',rim:'#FFE4A0',text:'#361D0C',base:'#70421D',glint:'#FFF8D5'},
-  secondary:{top:'#46362A',bottom:'#241D19',rim:'#957755',text:'#F7E4C3'},
-  selected:{top:'#664329',bottom:'#382214',rim:'#D9AB60',text:'#FFE3A1'},
-  quiet:{top:'#312922',bottom:'#201B17',rim:'#766450',text:'#E5D3B5'},
-  danger:{top:'#512524',bottom:'#311718',rim:'#BA6050',text:'#FFBAA7'},
+  panel:{wood:'#1D100B',edge:'#9B7647',light:'#462B1C',deep:'#1F140E',recess:'#120A07B8'},
+  primary:{top:'#FFECA6',mid:'#E6AE4C',bottom:'#9E5F20',rim:'#FFE291',text:'#2E1608',base:'#52280E',glint:'#FFF9DB'},
+  secondary:{top:'#412E21',bottom:'#1F1611',rim:'#A78352',text:'#F7E6C6'},
+  selected:{top:'#6D3E21',bottom:'#381D10',rim:'#F0BF62',text:'#FFEAB2'},
+  quiet:{top:'#2E221A',bottom:'#1A130F',rim:'#8B6F4B',text:'#EADAC0'},
+  danger:{top:'#5E2320',bottom:'#311212',rim:'#C86452',text:'#FFC0AE'},
   orders:{
-    offensive:{thread:'#FF9154',glow:'#F762278E',cloth:'#852F1D',base:'#421D17'},
-    support:{thread:'#91CCF0',glow:'#579ED88A',cloth:'#244965',base:'#172D40'},
-    tactical:{thread:'#77E2B6',glow:'#39C3917F',cloth:'#185344',base:'#133831'},
-    passive:{thread:'#F4D18D',glow:'#FFDA8F90',cloth:'#802F1D',base:'#54311A'},
+    offensive:{thread:'#FF9A5C',glow:'#F7642899',cloth:'#96301D',base:'#451B14'},
+    support:{thread:'#93D2F5',glow:'#59A4DF94',cloth:'#224B6B',base:'#152B3E'},
+    tactical:{thread:'#7DE5BC',glow:'#3AC7958C',cloth:'#175746',base:'#11342D'},
+    passive:{thread:'#F5D38E',glow:'#FFDC9296',cloth:'#85301C',base:'#542F18'},
   },
   result:{
-    win:{art:'drill-yard',veil:'#421F0D32',rim:'#FFDC7B',title:'#FFE39A',shadow:'#231208'},
-    tie:{art:'war-table',veil:'#243634A8',rim:'#CFAF82',title:'#F2D9AF',shadow:'#142220'},
-    loss:{art:'terrain-snow',veil:'#193449B3',rim:'#8BA2B4',title:'#D9E7EF',shadow:'#0C1928'},
+    win:{art:'drill-yard',veil:'#3D1A0B2E',rim:'#FFDE7E',title:'#FFE7A4',shadow:'#1D0E06'},
+    tie:{art:'war-table',veil:'#20312FA0',rim:'#D6B585',title:'#F5DDB4',shadow:'#121D1B'},
+    loss:{art:'terrain-snow',veil:'#162E42AD',rim:'#91A8BA',title:'#DCE9F2',shadow:'#0B1624'},
   },
-  field:{sun:{'terrain-plains':'#F9DC6E24','terrain-desert':'#FFCB6B26','terrain-snow':'#FFEFCC14'},shadow:'#23190F99'},
+  field:{sun:{'terrain-plains':'#F9D86A2A','terrain-desert':'#FFC8662E','terrain-snow':'#FFEFCC1A'},shadow:'#1C1209B0'},
 } as const;
 export type ButtonStyle='primary'|'secondary'|'selected'|'quiet'|'danger';
 export type ResultMood=keyof typeof UI.result;

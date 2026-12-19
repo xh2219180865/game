@@ -106,7 +106,7 @@ test('a tie, first win, reload, stronger win and weaker attempt keep only one fi
     assert.equal(result.daily!.merit,0);
     assert.equal(restored.profile!.dailyChallenge!.best.troops,40);
   }
-  assert.equal(restored.profile!.rankPoints,TIERED_MERIT.tied+3*TIERED_MERIT.champion+20);
+  assert.equal(restored.profile!.rankPoints,TIERED_MERIT.tied+3*TIERED_MERIT.champion+TIERED_MERIT.fourth+20);
   h.time(midnight);
   await restored.replayChallenge();await restored.claim(restored.profile!.choice!.candidateIds[0]!);
   assert.equal(restored.page,'prepare');assert.equal(restored.formalPreview.dailyAffix,'strategy');
@@ -132,7 +132,7 @@ test('midnight invalidates queued starts, never changes a resumed battle or awar
   const report=view(resumed);
   assert.match(report.text(),/跨过北京零点/);
   report.find('choice-'+resumed.profile!.choice!.candidateIds[0]).run();report.draw();
-  assert.equal(report.find('again').label,'领赏看今日图');
+  assert.equal(report.find('again').label,'领取【屯田积谷】并看今日图');
   report.find('again').run();await idle(resumed);
   assert.equal(resumed.profile!.choice!.state,'claimed');assert.equal(resumed.page,'prepare');
   assert.equal(resumed.formalPreview.dailyAffix,'strategy');assert.equal(resumed.match,null);
@@ -190,11 +190,11 @@ function view(s:GameSession,width=390,height=844){
 
 test('a narrow screen keeps the entire daily switch and description reachable after changing mode',async()=>{
   const {s}=await setup();const h=view(s,280,508);
-  h.v.wheel(50);h.draw();h.v.wheel(-50);h.draw();h.find('prepare-challenges').run();h.draw();h.find('atlas-daily').run();h.draw();
+  h.v.wheel(50);h.draw();h.v.wheel(-50);h.draw();h.find('back').run();h.draw();h.find('home-daily').run();h.draw();h.find('atlas-daily').run();h.draw();
   assert.equal(h.find('map-daily').label,'切回常规');
   h.v.wheel(50);h.draw();assert.ok(h.text().includes(DAILY_AFFIXES.swift.description));
   h.v.wheel(-50);h.draw();
-  h.find('map-daily').run();h.draw();assert.equal(h.find('prepare-challenges').label,'挑战');
+  h.find('map-daily').run();h.draw();assert.equal(h.find('prepare-options').label,'好友切磋');
 });
 
 test('daily cooldowns use approximate previews and exact details with stratagem',async()=>{
@@ -208,12 +208,14 @@ test('daily cooldowns use approximate previews and exact details with stratagem'
     const ui=view(s,w,h);ui.v.wheel(10000);ui.draw();
     const card=ui.find('equipped-mobilize');
     assert.ok(card.label.includes('冷却 '+seconds+' 秒'));
-    const caption=ui.d.texts.find(t=>t.visible&&t.text.endsWith('约 22 秒')&&
-      t.x>=card.x&&t.x<card.x+card.w&&t.y>=card.y&&t.y<card.y+card.h);
-    assert.ok(caption&&caption.right<=card.x+card.w-2,`cooldown overflows at ${w}px`);
+    card.run();ui.draw();assert.ok(ui.v.modal!.body.includes('冷却 '+seconds+' 秒'));
     for(const from of ['prepare-deck','prepare-library']){
-      const pane=view(s,w,h);pane.find(from).run();pane.draw();
-      pane.find(from==='prepare-deck'?'strategy-detail-mobilize':'library-mobilize').run();pane.draw();
+      const pane=view(s,w,h);pane.v.wheel(10000);pane.draw();pane.find(from).run();pane.draw();
+      if(from==='prepare-deck'){
+        const r=pane.find('equipped-mobilize');assert.ok(r.label.includes('冷却 '+seconds+' 秒'));
+        pane.v.down(1,r.x+10,r.y+10);pane.v.draw(10000);pane.v.up(1,r.x+10,r.y+10);
+      }else pane.find('library-mobilize').run();
+      pane.draw();
       assert.ok(pane.text().includes('冷却 '+seconds+' 秒'));assert.equal(tacticCooldown(s.formalPreview,'mobilize'),22108);
     }
   }
@@ -222,7 +224,7 @@ test('daily cooldowns use approximate previews and exact details with stratagem'
 test('preparation, live AI simulation, pause details, recovery and the report read the battle affix',async()=>{
   for(let day=0;day<3;day++){
     const h=await setup(midnight-1+day*86400000),s=h.s,ui=view(s);
-    ui.find('prepare-challenges').run();ui.draw();ui.find('atlas-daily').run();ui.draw();
+    ui.find('back').run();ui.draw();ui.find('home-daily').run();ui.draw();ui.find('atlas-daily').run();ui.draw();
     const affix=DAILY_AFFIXES[dailyChallenge(s.today).affix];
     assert.ok(ui.text().includes(affix.description));
     assert.ok(ui.find('start-arena').label.includes(affix.name));
@@ -239,6 +241,6 @@ test('preparation, live AI simulation, pause details, recovery and the report re
     assert.match(panel.text(),/含每日一图首胜军功 \+20/);assert.match(panel.text(),/今日最佳/);
     panel.find('result-rewards').run();panel.draw();
     panel.find('choice-'+resumed.profile!.choice!.candidateIds[0]).run();panel.draw();
-    assert.equal(panel.find('again').label,'领赏再战此图');
+    assert.equal(panel.find('again').label,'领取【屯田积谷】并再战');
   }
 });

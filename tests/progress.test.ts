@@ -31,10 +31,11 @@ test('champion gets exactly one fixed passive choice, claimed once',()=>{
   assert.equal(restored.passiveLevels.farming,1);
   assert.equal(claimChoice(restored,p.choice!.choiceId,'mobilize',NOW),false);assert.equal(restored.rankPoints,30);
 });
-test('fourth place preserves points and cannot decrease historical maximum',()=>{
+test('fourth place grants participation merit and cannot decrease historical maximum',()=>{
   const p=unlocked();p.rankPoints=3;p.highestRankPoints=480;
-  const r=settleMatch(p,ended(p,'A01',4),NOW,'natural',()=>0);
-  assert.equal(r.rankDeltaRequested,0);assert.equal(r.rankDeltaApplied,0);assert.equal(p.rankPoints,3);assert.equal(p.highestRankPoints,480);assert.equal(p.formalCompleted,1);
+  const id=ended(p,'A01',4);p.activeMatch!.battle.result!.atMs=60000;
+  const r=settleMatch(p,id,NOW,'natural',()=>0);
+  assert.equal(r.rankDeltaRequested,5);assert.equal(r.rankDeltaApplied,5);assert.equal(p.rankPoints,8);assert.equal(p.highestRankPoints,480);assert.equal(p.formalCompleted,1);
 });
 test('no dispatch removes positive rewards at all ranks',()=>{
   for(const rank of [1,2,3,4]){
@@ -70,24 +71,22 @@ test('Beijing Monday expires weekly assets and pending choice, preserving perman
   assert.equal(p.activeMatch!.battle.factions[0]!.passives.farming,3);assert.equal(p.activeMatch!.battle.factions[1]!.orders!.readyAt.supply,0);
   assert.equal(observeTime(p,NOW),'backward');assert.equal(p.weekId,'2026-09-14');assert.equal(p.maxObservedTime,monday);
 });
-test('G15: rank thresholds and high-rank continuation follow points alone',()=>{
-  for(const [points,name]of [[0,'新卒'],[30,'军司马 · 1 级'],[150,'军司马 · 5 级'],[180,'都尉 · 1 级'],[450,'校尉 · 5 级'],[480,'中郎将 · 1 级'],[1050,'骠骑将军 · 5 级'],[1080,'大将军 · 1 级'],[1230,'大将军 · 6 级']] as const)assert.equal(rankName(points),name);
-  assert.equal(rankName(470),'校尉 · 5 级');
+test('G15: commander level thresholds and Lv.10 cap follow points alone',()=>{
+  for(const [points,name]of [[0,'Lv.1 新卒'],[30,'Lv.2 伍长'],[70,'Lv.3 军司马'],[120,'Lv.4 都尉'],[180,'Lv.5 校尉'],[260,'Lv.6 中郎将'],[360,'Lv.7 偏将军'],[480,'Lv.8 车骑将军'],[620,'Lv.9 骠骑将军'],[800,'Lv.10 镇国大将军'],[1230,'Lv.10 镇国大将军']] as const)assert.equal(rankName(points),name);
+  assert.equal(rankName(470),'Lv.7 偏将军');
 });
-test('Q04: every rank boundary matches the documented title before, at and after the threshold',()=>{
-  const titles=['军司马','都尉','校尉','中郎将','偏将军','车骑将军','骠骑将军'];
-  for(const [index,title]of titles.entries())for(let level=1;level<=5;level++){
-    const points=30+index*150+(level-1)*30;
-    const previous=level>1?`${title} · ${level-1} 级`:index===0?'新卒':`${titles[index-1]} · 5 级`;
-    assert.equal(rankName(points-1),previous);assert.equal(rankName(points),`${title} · ${level} 级`);assert.equal(rankName(points+1),`${title} · ${level} 级`);
+test('Q04: every commander level boundary matches its title before, at and after the threshold',()=>{
+  const levels=[[0,'Lv.1 新卒'],[30,'Lv.2 伍长'],[70,'Lv.3 军司马'],[120,'Lv.4 都尉'],[180,'Lv.5 校尉'],[260,'Lv.6 中郎将'],[360,'Lv.7 偏将军'],[480,'Lv.8 车骑将军'],[620,'Lv.9 骠骑将军'],[800,'Lv.10 镇国大将军']] as const;
+  for(let i=1;i<levels.length;i++){
+    const [points,title]=levels[i]!,[,previous]=levels[i-1]!;
+    assert.equal(rankName(points-1),previous);assert.equal(rankName(points),title);assert.equal(rankName(points+1),title);
   }
-  for(const [points,title]of [[1079,'骠骑将军 · 5 级'],[1080,'大将军 · 1 级'],[1081,'大将军 · 1 级'],[1229,'大将军 · 5 级'],[1230,'大将军 · 6 级'],[1231,'大将军 · 6 级'],[31050,'大将军 · 1000 级']] as const)assert.equal(rankName(points),title);
+  assert.equal(rankName(31050),'Lv.10 镇国大将军');
 });
 test('major promotion progress keeps the current grade and never promises an unreachable level',()=>{
   for(const [points,grade,remaining,next] of [[0,0,30,30],[29,0,1,30],[30,1,30,180],[149,4,1,180],[150,5,30,180],[179,5,1,180],[180,1,30,330],[1079,5,1,1080],[1080,1,30,undefined],[1230,6,30,undefined],[Number.MAX_SAFE_INTEGER,Math.floor(Number.MAX_SAFE_INTEGER/30)-35,null,undefined]] as const){
     const rank=rankProgress(points);
     assert.deepEqual([rank.grade,rank.remaining,rank.next?.points],[grade,remaining,next]);
-    assert.equal(rank.current.name,rankName(points).split(' · ')[0]);
   }
 });
 
@@ -103,7 +102,7 @@ test('tiered merit: 60-second boundary, no-dispatch, ties, forfeits, and settlem
   for(const rank of [1,2,3,4])for(const elapsed of [0,59999,60000,240000])for(const dispatched of [false,true]){
     const p=unlocked(),id=ended(p,'A01',rank,dispatched);p.activeMatch!.battle.result!.atMs=elapsed;
     const r=settleMatch(p,id,NOW,'natural',()=>0);
-    const expected=!dispatched?0:rank===1?30:elapsed>=60000?([0,0,15,5,0][rank]!):0;
+    const expected=!dispatched?0:rank===1?30:elapsed>=60000?([0,0,15,8,5][rank]!):0;
     assert.equal(r.rankDeltaApplied,expected);assert.equal(p.choice!==null,dispatched&&rank===1);assert.equal(p.qualifiedArenaWins,dispatched&&rank===1?1:0);
     const saved=JSON.stringify(p);assert.equal(settleMatch(p,id,NOW+100,'natural',()=>.9),r);assert.equal(JSON.stringify(p),saved);
   }

@@ -26,15 +26,27 @@ async function setup(width=390,height=844,top=47,bottom=34){
   const draw=()=>{d.texts.length=0;d.images.length=0;v.draw(++clock*100);assert.equal(d.depth(),0);};
   const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,'missing '+id);return r;};
   const tap=(id:string)=>{
+    if(!v.regions.some(r=>r.id===id)){
+      v.wheel(-10000);draw();
+      for(let i=0;i<60&&!v.regions.some(r=>r.id===id);i++){v.wheel(12);draw();}
+    }
     const r=find(id),x=r.x+r.w/2,y=r.y+r.h/2;
     v.down(1,x,y);v.up(1,x,y);draw();
   };
+  const hold=(id:string)=>{
+    const key=(s.strategyLoadout.includes(id as any)?'equipped-':'reserve-')+id;
+    if(!v.regions.some(r=>r.id===key)){
+      v.wheel(-10000);draw();for(let i=0;i<60&&!v.regions.some(r=>r.id===key);i++){v.wheel(12);draw();}
+    }
+    const r=find(key),x=r.x+r.w/2,y=r.y+r.h/2;
+    v.down(2,x,y);for(let i=0;i<4;i++)draw();v.up(2,x,y);draw();
+  };
   const saved=async()=>{await new Promise(resolve=>setImmediate(resolve));assert.equal(s.busy,0);draw();};
   const text=()=>d.texts.filter(t=>t.visible).map(t=>t.text).join('');
-  draw();return {s,v,d,data,draw,find,tap,saved,text,fail:()=>{fail=true;}};
+  draw();return {s,v,d,data,draw,find,tap,hold,saved,text,fail:()=>{fail=true;}};
 }
 
-test('preparation previews the six equipped orders then shows all eight with artwork, names, cooldown and independent detail targets',async()=>{
+test('preparation previews the six equipped orders then shows all eight with artwork, names, cooldown and full-size targets and long-press details',async()=>{
   await loadArt(()=>{
     const image:ArtImage={width:1536,height:1024,onload:null,onerror:null,src:''};
     queueMicrotask(()=>image.onload?.(new Event('load')));return image;
@@ -44,19 +56,20 @@ test('preparation previews the six equipped orders then shows all eight with art
     assert.equal(v.regions.filter(r=>r.id.startsWith('equipped-')).length,6);
     assert.ok(!v.regions.some(r=>r.id.startsWith('reserve-')));
     assert.equal(d.images.filter(src=>src===ART_SOURCES.cards||src===ART_SOURCES.orders).length,6);
-    const start=find('start-arena').y;
-    tap('prepare-deck');assert.equal(find('start-arena').y,start);
-    assert.match(text(),/上阵策略（8 选 6）/);
-    assert.equal(d.texts.filter(t=>t.visible&&t.text==='i').length,8);
-    assert.ok(!d.texts.some(t=>t.text==='详情'));
-    assert.ok(find('map-preview').y+find('map-preview').h<=find('equipped-mobilize').y);assert.ok(!v.regions.some(r=>r.id==='map-mode'));
+    const slots=v.regions.filter(r=>r.id.startsWith('equipped-'));
+    assert.equal(new Set(slots.map(r=>r.y)).size,1);
+    assert.ok(slots.every(r=>r.w>=44&&r.h>=44));
+    tap('equipped-march');assert.match(v.modal!.body,/冷却[\s\S]*倍/);tap('modal-confirm');
+    tap('prepare-deck');assert.ok(!v.regions.some(r=>['map-preview','prepare-duration','prepare-difficulty','start-arena'].includes(r.id)));
+    assert.match(text(),/上阵策略（6 张）/);
+    assert.equal(d.texts.filter(t=>t.visible&&t.text==='i').length,0);
     assert.equal(d.images.filter(src=>src===ART_SOURCES.cards||src===ART_SOURCES.orders).length,SELECTABLE_ACTIVE_IDS.length);
     for(const id of SELECTABLE_ACTIVE_IDS){
-      const r=find((s.strategyLoadout.includes(id)?'equipped-':'reserve-')+id),detail=find('strategy-detail-'+id);
+      const r=find((s.strategyLoadout.includes(id)?'equipped-':'reserve-')+id);
       const labels=d.texts.filter(t=>t.visible&&t.left>=r.x&&t.right<=r.x+r.w&&t.y>=r.y&&t.y<=r.y+r.h);
       assert.ok(labels.some(t=>t.text===CARDS[id].name));assert.ok(labels.some(t=>t.text.endsWith(tacticCooldown(s.formalPreview,id)/1000+' 秒')));
-      assert.equal(detail.label,CARDS[id].name+'详情');assert.equal(r.y,detail.y);assert.equal(r.x+r.w,detail.x);
-      assert.ok(r.w>=44&&detail.w>=44&&r.h>=44&&detail.h>=44&&r.y+r.h<=find('start-arena').y);
+      assert.ok(!v.regions.some(r=>r.id.startsWith('strategy-detail-')));
+      assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=find('prepare-presets').y);
     }
   }
 });
@@ -64,29 +77,30 @@ test('preparation previews the six equipped orders then shows all eight with art
 test('reserve first, equipped first, then slot exchange persist one ordered deck through challenge start',async()=>{
   const {s,v,tap,find,draw,saved,text}=await setup();
   s.profile!.passiveLevels={fortification:4,farming:3,logistics:4};
-  const code=s.preparationCode()!;assert.ok(s.importCampaign(code));draw();
+  s.enterFairChallenge();s.toggleFairChallenge();
+  const code=s.preparationCode()!;assert.ok(s.importCampaign(code));s.toggleFairChallenge();draw();
   const challenge=s.challenge,camps=structuredClone(s.formalPreview.camps);
   tap('prepare-deck');tap('reserve-ambush');assert.match(text(),/要换下的上阵卡/);tap('equipped-mobilize');await saved();
   assert.match(find('equipped-ambush').label,/1号位 伏兵截道/);
   assert.match(find('reserve-mobilize').label,/鸣鼓征兵/);
-  tap('equipped-march');assert.match(text(),/点备选替换，点上阵调序/);tap('reserve-recall');await saved();
+  tap('equipped-march');assert.match(text(),/已选 急行强袭/);tap('reserve-recall');await saved();
   tap('equipped-ambush');tap('equipped-rampart');await saved();
   const deck=['rampart','recall','supply','feint','barrage','ambush'];
   assert.deepEqual(s.strategyLoadout,deck);assert.deepEqual(s.formalPreview.camps,camps);
   assert.equal(s.challenge,challenge);assert.equal(s.preparationCode(),code);
-  tap('prepare-info');assert.match(v.modal!.body,/仅修改地图或赛制才会退出/);tap('modal-confirm');assert.equal(find('start-arena').label,'接受挑战 · 开始');
+  tap('prepare-deck');tap('prepare-info');assert.match(v.modal!.body,/仅修改地图或赛制才会退出/);tap('modal-confirm');assert.equal(find('start-arena').label,'接受挑战 · 开始');
   tap('start-arena');await saved();assert.equal(s.match!.challengeCode,code);
   assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),deck.map(id=>'card-'+id));
 });
 
-test('drag to swap or replace a strategy, ignore a drop on the start button and keep the saved order',async()=>{
+test('drag to swap or replace a strategy, ignore a drop on the preset button and keep the saved order',async()=>{
   const {s,v,find,tap,saved,data}=await setup();tap('prepare-deck');
   const drag=(from:string,to:string)=>{
     const a=find(from),b=find(to);
     v.down(1,a.x+a.w/2,a.y+a.h/2);v.move(1,b.x+b.w/2,b.y+b.h/2);v.up(1,b.x+b.w/2,b.y+b.h/2);
   };
   const before=[...data];
-  drag('equipped-march','start-arena');await saved();
+  drag('equipped-march','prepare-presets');await saved();
   assert.deepEqual([...data],before);assert.equal(s.match,null);
   drag('equipped-mobilize','equipped-march');await saved();
   assert.deepEqual(s.strategyLoadout.slice(0,2),['march','mobilize']);
@@ -101,7 +115,7 @@ test('first tap, cancellation, stale input, switching reserves and leaving the p
   tap('reserve-recall');assert.match(find('reserve-recall').label,/已选/);assert.doesNotMatch(find('reserve-ambush').label,/已选/);
   tap('reserve-recall');tap('equipped-march');tap('equipped-march');assert.doesNotMatch(find('equipped-march').label,/已选/);
   tap('equipped-feint');v.escape();draw();assert.equal(s.page,'prepare');assert.doesNotMatch(find('equipped-feint').label,/已选/);
-  tap('reserve-ambush');tap('back');assert.equal(s.page,'home');s.page='prepare';draw();
+  tap('reserve-ambush');tap('prepare-deck');tap('back');assert.equal(s.page,'home');s.page='prepare';draw();
   assert.ok(!v.regions.some(r=>r.id.startsWith('reserve-')));tap('prepare-deck');
   assert.doesNotMatch(find('reserve-ambush').label,/已选/);
   assert.equal(s.busy,0);assert.deepEqual([...data],before);assert.deepEqual(s.strategyLoadout,ALL_ACTIVE_IDS);
@@ -123,7 +137,7 @@ test('long press opens details once, without selecting or swapping, and dragging
   const r=find('equipped-march'),x=r.x+10,y=r.y+12;
   v.down(1,x,y);v.move(1,x+20,y);for(let i=0;i<6;i++)draw();v.up(1,x+20,y);draw();
   assert.match(find('reserve-recall').label,/已选/);
-  v.down(2,x,y);for(let i=0;i<4;i++)draw();
+  v.down(2,x,y);for(let i=0;i<3;i++)draw();
   assert.ok(find('equipped-march'));draw();find('card-sheet-close');
   v.up(2,x,y);draw();find('card-sheet-close');
   v.escape();draw();assert.match(find('reserve-recall').label,/已选/);
@@ -131,29 +145,27 @@ test('long press opens details once, without selecting or swapping, and dragging
 });
 
 test('details and the settings sheet preserve the selected card and scroll offset',async()=>{
-  const {s,v,tap,find,draw,data}=await setup(320,568,16,12),before=[...data];
+  const {s,v,tap,hold,find,draw,data}=await setup(320,568,16,12),before=[...data];
   tap('prepare-deck');v.wheel(10000);draw();
   tap('reserve-recall');const y=find('reserve-recall').y;
-  tap('strategy-detail-ambush');assert.equal(s.page,'prepare');
+  hold('ambush');assert.equal(s.page,'prepare');
   assert.deepEqual(v.regions.map(r=>r.id),['card-sheet-close','card-rules','card-sheet-done']);
   assert.equal(find('card-sheet-done').label,'返回战前布阵');tap('card-rules');v.wheel(10000);draw();
   tap('card-sheet-done');assert.equal(find('reserve-recall').y,y);assert.match(find('reserve-recall').label,/已选/);
-  tap('strategy-detail-march');v.escape();draw();assert.match(find('reserve-recall').label,/已选/);
-  const stale=find('start-arena');tap('prepare-options');tap('campaign-advanced');find('campaign-import');
+  hold('march');v.escape();draw();assert.match(find('reserve-recall').label,/已选/);
+  const stale=find('prepare-presets');tap('prepare-deck');v.wheel(-10000);draw();tap('prepare-options');tap('campaign-advanced');find('campaign-import');
   assert.ok(!v.regions.some(r=>r.id==='start-arena'||r.id.startsWith('reserve-')));
   stale.run();assert.equal(s.busy,0);v.escape();draw();
-  assert.equal(find('reserve-recall').y,y);assert.match(find('reserve-recall').label,/已选/);
-  v.viewport={width:390,height:844,top:47,bottom:34};draw();find('prepare-options');find('reserve-ambush');
+  v.viewport={width:390,height:844,top:47,bottom:34};draw();find('prepare-options');find('start-arena');
   assert.deepEqual([...data],before);
 });
 
 for(const [width,height] of [[280,508],[390,844]] as const)test(`order details ${width}: long explanations stay inside the paper and clear the return button`,async()=>{
-  const {v,d,find,tap,draw}=await setup(width,height);
+  const {v,d,find,tap,draw,hold}=await setup(width,height);
   tap('prepare-deck');
   for(const id of SELECTABLE_ACTIVE_IDS){
     v.wheel(-10000);draw();
-    for(let i=0;i<50&&!v.regions.some(r=>r.id==='strategy-detail-'+id);i++){v.wheel(16);draw();}
-    tap('strategy-detail-'+id);tap('card-rules');v.wheel(10000);draw();
+    hold(id);tap('card-rules');v.wheel(10000);draw();
     const done=find('card-sheet-done'),start=d.texts.findIndex(m=>m.text.includes('收起说明'));
     assert.ok(start>=0);
     const lines=d.texts.slice(start+1).filter(m=>m.y<done.y);
@@ -168,13 +180,13 @@ for(const [width,height] of [[280,508],[390,844]] as const)test(`order details $
 });
 
 test('current challenge card faces, detail sheet and expanded effect descriptions use that opening’s rules',async()=>{
-  const {s,find,draw,tap,text}=await setup();
+  const {s,v,find,draw,tap,text,hold}=await setup();
   const code=encodeCampaign({engagementVersion:1,tuningVersion:1,topology:{version:1,template:'pass',seed:11},durationMs:240000,difficulty:'normal',aiVersion:1,passives:s.profile!.passiveLevels});
-  assert.ok(s.importCampaign(code));draw();tap('prepare-deck');const b=s.formalPreview;
+  assert.ok(s.importCampaign(code));s.toggleFairChallenge();draw();tap('prepare-deck');const b=s.formalPreview;
   for(const id of SELECTABLE_ACTIVE_IDS){
     const cooldown='冷却 '+tacticCooldown(b,id)/1000+' 秒';
     assert.ok(find((s.strategyLoadout.includes(id)?'equipped-':'reserve-')+id).label.includes(cooldown));
-    tap('strategy-detail-'+id);tap('card-rules');
+    hold(id);tap('card-rules');
     assert.ok(text().includes(CARDS[id].name)&&text().includes(cooldown));
     if(id==='mobilize')assert.ok(text().includes('额外征兵最多 '+MOBILIZE.budget+' 兵'));
     if(id==='rampart')assert.ok(text().includes('减伤 '+RAMPART.reduction+'%'));
@@ -182,18 +194,18 @@ test('current challenge card faces, detail sheet and expanded effect description
     if(id==='feint')assert.match(text(),/每秒损失/);
     if(id==='march')assert.match(text(),/18%|含战鼓/);
     if(id==='barrage')assert.match(text(),/相邻己城.*驻军.*未受压制/);
-    tap('card-sheet-close');assert.equal(find('start-arena').label,'接受挑战 · 开始');
+    tap('card-sheet-close');find('prepare-presets');
   }
-  tap('prepare-duration');assert.match(text(),/退出好友挑战/);tap('modal-cancel');assert.ok(s.challenge);assert.equal(s.matchDuration,240000);
-  tap('prepare-duration');tap('modal-confirm');assert.equal(s.matchDuration,180000);assert.equal(s.challenge,null);assert.equal(find('start-arena').label,'快速开始');
+  tap('prepare-deck');tap('prepare-duration-long');assert.equal(v.modal,null);assert.match(find('prepare-duration').label,/退出好友挑战/);assert.ok(s.challenge);assert.equal(s.matchDuration,240000);
+  tap('prepare-duration');assert.equal(v.modal,null);assert.equal(s.matchDuration,180000);assert.equal(s.challenge,null);assert.equal(find('start-arena').label,'快速开始');
 });
 
 test('invalid decks, competing taps during save and failed writes cannot replace the saved six',async()=>{
   const {s,v,tap,data,saved,fail}=await setup(),before=[...data];
   assert.equal(await s.selectStrategies([...ALL_ACTIVE_IDS,'recall']),false);
   assert.equal(await s.selectStrategies(ALL_ACTIVE_IDS.map(()=>'march')),false);
-  fail();tap('equipped-march');tap('reserve-ambush');assert.ok(s.busy);
-  tap('equipped-mobilize');tap('start-arena');assert.equal(s.busy,1);await saved();
+  fail();tap('prepare-deck');tap('equipped-march');tap('reserve-ambush');assert.ok(s.busy);
+  tap('equipped-mobilize');tap('prepare-deck');tap('start-arena');assert.equal(s.busy,1);await saved();
   assert.equal(s.page,'recovery');assert.ok(s.error);assert.equal(s.match,null);assert.deepEqual(s.strategyLoadout,ALL_ACTIVE_IDS);
   assert.deepEqual([...data],before);assert.ok(!v.regions.some(r=>r.id==='start-arena'));
 });
@@ -208,7 +220,7 @@ for(const [width,height] of [[280,508],[390,844]] as const)test(`embedded librar
     return find(id);
   };
   tap('prepare-deck');tap('equipped-feint');
-  const source=find('equipped-feint'),old=find('start-arena');
+  const source=find('equipped-feint'),old=find('prepare-presets');
   tap('prepare-library');old.run();assert.equal(s.match,null);
   assert.ok(!v.regions.some(r=>r.id==='start-arena'||r.id==='prepare-deck'));
   for(const id of ['ambush','spoils']){
@@ -223,7 +235,7 @@ for(const [width,height] of [[280,508],[390,844]] as const)test(`embedded librar
     tap('card-sheet-done');assert.equal(find(key).y,cell.y);
   }
   v.escape();draw();assert.equal(find('equipped-feint').y,source.y);assert.match(find('equipped-feint').label,/已选/);
-  v.escape();draw();v.escape();draw();assert.equal(find('prepare-deck').label,'调整策略');
+  v.escape();draw();v.escape();draw();assert.equal(seek('prepare-deck').label,'调整 ›');
   assert.deepEqual(s.profile,before);assert.deepEqual([...data],slots);
 });
 
@@ -261,7 +273,7 @@ for(const [width,height,top,bottom] of [[390,844,47,34],[280,508,60,34],[280,394
   const before=[...data];
   assert.ok(!v.regions.some(r=>r.id==='prepare-presets'));
   tap('prepare-deck');tap('equipped-rampart');
-  const y=find('equipped-rampart').y,stale=find('start-arena');
+  const y=find('equipped-rampart').y,stale=find('prepare-deck');
   tap('prepare-presets');stale.run();assert.equal(s.match,null);
   assert.match(text(),/三套沿用手配/);
   assert.deepEqual(v.regions.map(r=>r.id),['preset-0','preset-1','preset-2','prepare-presets']);
@@ -283,18 +295,19 @@ test('switching presets uses the same manual slots across navigation, reload and
   assert.ok(await s.selectStrategies(hand));draw();
   tap('prepare-deck');tap('prepare-presets');tap('preset-1');await saved();
   assert.deepEqual(s.strategyLoadout,['ambush','barrage','feint','supply','march','recall']);
-  tap('back');s.page='prepare';draw();tap('prepare-deck');tap('prepare-presets');
+  tap('prepare-deck');tap('back');s.page='prepare';draw();tap('prepare-deck');tap('prepare-presets');
   assert.match(find('restore-manual').label,/铁壁.*箭雨.*火攻.*驰援.*急行.*征兵/);
   tap('preset-2');await saved();
   const defense=['rampart','barrage','ambush','supply','recall','mobilize'];
   assert.deepEqual(s.strategyLoadout,defense);
   await s.load();assert.equal(s.page,'home');draw();
   assert.deepEqual(s.strategyLoadout,defense);assert.deepEqual(s.profile!.manualLoadout,hand);
-  const code=s.preparationCode()!;assert.ok(s.importCampaign(code));draw();
+  s.page='prepare';s.enterFairChallenge();s.toggleFairChallenge();
+  const code=s.preparationCode()!;assert.ok(s.importCampaign(code));s.toggleFairChallenge();draw();
   tap('prepare-deck');tap('prepare-presets');tap('restore-manual');await saved();
   assert.deepEqual(s.strategyLoadout,hand);assert.equal(s.profile!.manualLoadout,undefined);
   tap('prepare-presets');tap('preset-2');await saved();
-  tap('start-arena');await saved();assert.equal(s.match!.challengeCode,code);
+  tap('prepare-deck');tap('start-arena');await saved();assert.equal(s.match!.challengeCode,code);
   assert.deepEqual(s.match!.battle.factions.find(f=>f.id==='P')!.orders!.equipped,defense);
   assert.equal(await s.selectStrategies(hand,true),false);
 });
@@ -350,16 +363,27 @@ for(const count of [6,8,12])test(`preparation layout for ${count} cards keeps ev
       for(let scroll=0;;scroll=Math.min(layout.overflow,scroll+8)){
         for(let i=0;i<count;i++){
           const x=layout.x(i),y=meta+layout.y(i)-scroll;
-          assert.ok(x>=0&&x+layout.cell<=width&&layout.cell-44>=44);
-          if(i%2)assert.ok(x>=layout.x(i-1)+layout.cell);
-          if(i>=2)assert.ok(y>=meta+layout.y(i-2)-scroll+layout.cardH);
+          assert.ok(x>=0&&x+layout.cell<=width+.001&&layout.cell>=44);
+          if(i%2)assert.ok(x+.001>=layout.x(i-1)+layout.cell);
+          if(count>6&&i>=2)assert.ok(y>=meta+layout.y(i-2)-scroll+layout.cardH);
           if(y>=0&&y+layout.cardH<=available&&layout.cardH>=44)reached.add(i);
         }
         if(scroll===layout.overflow)break;
       }
       assert.equal(reached.size,count);
-      assert.equal(layout.y(count-1)+layout.cardH+4,layout.end);
+      assert.equal(layout.y(count-1)+layout.cardH+(count===6?8:24),layout.end);
       assert.ok(layout.end-layout.overflow+meta<=available);
     }
   }
+});
+
+test('a missing unlocked combo order jumps to the editor and waits for an explicit replacement',async()=>{
+  const {s,find,tap,saved}=await setup();
+  const before=[...s.strategyLoadout];
+  tap('prepare-combos');tap('combo-cutoff');
+  assert.match(find('reserve-ambush').label,/已选/);
+  assert.deepEqual(s.strategyLoadout,before);
+  tap('equipped-mobilize');await saved();
+  assert.deepEqual(s.strategyLoadout,before.map(id=>id==='mobilize'?'ambush':id));
+  await s.load();assert.ok(s.strategyLoadout.includes('ambush'));
 });

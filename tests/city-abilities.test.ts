@@ -51,14 +51,14 @@ test('city abilities: wood reduces accumulated damage, not every individual hit 
   c.owner=null;c.feintUntil=0;assert.equal(defendedDamage(b,c,10),10);
 });
 
-test('city abilities: stone strikes one target; fire hits nearby separate armies without global damage',()=>{
+test('city abilities: stone splashes around one target; fire hits nearby separate armies without global damage',()=>{
   for(const ability of ['stone','fire'] as const){
-    const b=fresh(),c=owned(b,ability);for(const x of b.camps)if(x!==c)x.nextShotAtMs=null;
-    b.armies=[army(b,c,c.x+30,c.y),army(b,c,c.x+36,c.y+5),army(b,c,c.x+45,c.y+3),army(b,c,c.x+32,c.y+2),army(b,c,c.x-50,c.y)];
+    const b=fresh(),c=owned(b,ability);c.type='barracks';for(const x of b.camps)if(x!==c)x.nextShotAtMs=null;
+    b.armies=[army(b,c,c.x+30,c.y),army(b,c,c.x+36,c.y),army(b,c,c.x+45,c.y+3),army(b,c,c.x+32,c.y+2),army(b,c,c.x-50,c.y)];
     const e=advanceBattle(b,c.nextShotAtMs!);
     const losses=b.armies.map(a=>20-a.remainingCount);
-    assert.equal(losses.reduce((a,z)=>a+z,0),ability==='stone'?3:6);
-    assert.equal(losses.filter(n=>n>0).length,ability==='stone'?1:3);
+    assert.deepEqual(losses,ability==='stone'?[5,2,2,2,0]:[3,3,0,3,0]);
+    assert.equal(losses.filter(n=>n>0).length,ability==='stone'?4:3);
     assert.ok(e.some(e=>e.type==='tower-shot'&&e.ability===ability));
     assert.equal(b.armies.at(-1)!.remainingCount,20);
   }
@@ -70,7 +70,7 @@ test('city abilities: empty, neutral and suppressed weapons cannot shoot, or ban
     b.armies=[army(b,c,c.x+20,c.y)];
     if(state==='empty'){c.garrison=0;c.feintUntil=6000;}if(state==='neutral'){c.owner=null;c.nextShotAtMs=null;}if(state==='suppressed')c.feintUntil=6000;
     assert.equal(advanceBattle(b,3200).filter(e=>e.type==='tower-shot').length,0);
-    if(state!=='neutral')assert.equal(c.nextShotAtMs,6400);
+    if(state!=='neutral')assert.equal(c.nextShotAtMs,8000);
   }
 });
 
@@ -163,7 +163,7 @@ test('open strategies: rampart works at full capacity, expires exactly and stack
 test('open strategies: failed new casts and malformed new cooldowns cannot change or bypass rules',()=>{
   const b=fresh(),c=b.camps.find(c=>c.owner==='P')!;c.feintUntil=6000;const before=structuredClone(b);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'rampart',targetId:c.id,faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
-  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=7001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
+  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=9001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
   const old=createBattle('A01',{id:'old-orders',ruleRevision:'1.8'}),oldBefore=structuredClone(old);
   assert.equal(applyBattleAction(old,{kind:'card',cardId:'barrage',targetId:'A01-E1',faction:'P',sequence:1}).ok,false);assert.deepEqual(old,oldBefore);
 });

@@ -169,7 +169,7 @@ function ui(s:GameSession,width=390,height=844,top=16,bottom=12){
 }
 test('home help opens without changing the return route, daily preview explains eligibility and the miniature is read-only',async()=>{
   const {s}=await setup(),h=ui(s),before=structuredClone(s.profile);
-  h.tap('settings');h.tap('about');assert.equal(s.page,'settings');assert.match(h.shown(),/取消续派/);
+  h.tap('settings');h.tap('about');assert.equal(s.page,'settings');assert.match(h.shown(),/续派/);
   h.tap('about-rules');h.tap('about-section-0');assert.match(h.shown(),/快战最后 45 秒.*标准局最后 60 秒/);
   h.tap('back');assert.equal(s.page,'settings');h.tap('back');assert.equal(s.page,'home');h.tap('home-daily');h.tap('atlas-daily');
   assert.equal(s.mapMode,'daily');assert.doesNotMatch(h.shown(),/北京时间当日开局并结算/);
@@ -177,24 +177,22 @@ test('home help opens without changing the return route, daily preview explains 
   h.tap('map-daily');const base=s.formalPreview.camps.find(c=>c.owner==='P')!;
   h.tap('preview-'+base.id);assert.match(h.v.modal!.title,/粮仓/);assert.match(h.v.modal!.body,/相邻/);
   assert.ok(!h.v.regions.some(r=>r.id==='start-arena'));h.tap('modal-confirm');
-  h.tap('prepare-options');assert.match(h.shown(),/仅本次启动有效/);
+  h.tap('prepare-options');assert.match(h.shown(),/开启周兵法娱乐场/);
   h.tap('prepare-options');assert.match(h.find('prepare-duration').label,/分钟/);
   assert.deepEqual(s.profile,before);
 });
 
 test('a clipped strategy row scrolls into full view before selection and ignores drags',async()=>{
   const {s}=await setup();s.page='prepare';s.profile!.passiveLevels.logistics=1;
-  const h=ui(s,320,568),before=structuredClone(s.profile);
-  const edge=h.find('prepare-deck').y-1;
-  // Move the first card just above the bottom edge by varying the upper safe inset.
-  h.v.viewport={width:320,height:568,top:42,bottom:12};h.draw();
-  const title=h.d.texts.find(t=>t.text==='鸣鼓征兵')!;
-  assert.ok(title.y<edge&&title.y+22>edge);
+  const h=ui(s,280,508),before=structuredClone(s.profile);
+  h.v.viewport={width:280,height:508,top:60,bottom:34};h.draw();
+  const edge=h.find('prepare-combos').y-1;
+  h.v.wheel(10000);h.draw();h.v.wheel(-64);h.draw();
   assert.ok(!h.v.regions.some(r=>r.id==='equipped-mobilize'));
-  h.click(title.x,title.y);
+  h.click(32,edge-10);
   const r=h.find('equipped-mobilize');
   assert.ok(r.h>=44&&r.y+r.h<=edge);assert.doesNotMatch(r.label,/已选/);
-  h.tap('equipped-mobilize');assert.match(h.find('equipped-mobilize').label,/已选/);
+  h.tap('equipped-mobilize');assert.match(h.v.modal!.body,/冷却/);
   h.v.escape();h.draw();
   h.v.down(8,r.x+8,r.y+20);h.v.move(8,r.x+8,r.y-80);h.v.up(8,r.x+8,r.y-80);h.draw();
   assert.ok(!h.v.regions.some(r=>r.label.startsWith('已选')));assert.deepEqual(s.profile,before);

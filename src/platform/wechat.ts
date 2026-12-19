@@ -1,3 +1,4 @@
+import { SOUND_ROOT } from './sound-bank.ts';
 import { GAME_TITLE } from '../game-title.ts';
 import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadWechatFont } from './fonts.ts';
@@ -9,7 +10,8 @@ import { GameSession } from '../app/session.ts';
 import type { StoragePort } from '../app/storage.ts';
 import { GameView } from '../render/game.ts';
 import { GameAudio, type AudioContextPort } from './audio.ts';
-import { getArtStatus, loadArt, retryArt, type ArtImage } from '../render/assets.ts';
+import { getArtStatus, loadArt, loadSubpackageArt, retryArt, setArtSubpackagePrefix, type ArtImage } from '../render/assets.ts';
+import { WECHAT_SUBPACKAGE_NAME, WECHAT_SUBPACKAGE_ROOT } from '../render/subpackage-art.ts';
 
 interface Touch {identifier:number;clientX:number;clientY:number}
 interface TouchEvent {changedTouches:Touch[]}
@@ -18,8 +20,10 @@ interface WechatPort extends WechatSharingApi,WechatLeaderboardApi {
   getLaunchOptionsSync?():{query?:unknown};
   loadFont?(path:string):string|null;
   createCanvas():HTMLCanvasElement;
+  createOffscreenCanvas?(options:{type:'2d';width:number;height:number}):HTMLCanvasElement;
   createImage():ArtImage;
   createWebAudioContext?():AudioContextPort;
+  getFileSystemManager?():{readFile(options:{filePath:string;success:(result:{data:ArrayBuffer})=>void;fail:()=>void}):void};
   getWindowInfo?():WindowInfo;
   getSystemInfoSync():WindowInfo;
   getMenuButtonBoundingClientRect?():{bottom:number};
@@ -33,7 +37,8 @@ interface WechatPort extends WechatSharingApi,WechatLeaderboardApi {
   onHide(callback:()=>void):void;
   onShow(callback:(options?:{query?:unknown})=>void):void;
   onWindowResize?(callback:()=>void):void;
-  vibrateShort?(options:{type:'light'|'medium';fail?:()=>void}):void;
+  loadSubpackage?(options:{name:string;success?:()=>void;fail?:(error:unknown)=>void}):void;
+  vibrateShort?(options:{type:'light'|'medium'|'heavy';fail?:()=>void}):void;
 }
 declare const wx:WechatPort;
 let session:GameSession,view:GameView,audio:GameAudio;
@@ -41,7 +46,25 @@ let session:GameSession,view:GameView,audio:GameAudio;
 if(typeof wx!=='undefined'&&wx&&['createCanvas','createImage','getStorageSync','setStorage','removeStorage','onTouchStart','onTouchMove','onTouchEnd','onTouchCancel','onHide','onShow'].every(key=>typeof (wx as unknown as Record<string,unknown>)[key]==='function')&&(typeof wx.getWindowInfo==='function'||typeof wx.getSystemInfoSync==='function')){
 loadWechatFont(wx);
 function reportArt(){if(getArtStatus().failed)console.warn('部分画面资源未载入，暂用简化画面，可重新载入。');}
+const failedPacks=new Set<string>(),inFlight=new Map<string,Promise<void>>();
+function requestPack(name:string,ready:()=>void|Promise<void>):Promise<void>{
+  const pending=inFlight.get(name);if(pending)return pending;
+  const request=new Promise<void>(resolve=>{
+    let settled=false;
+    const fail=()=>{if(!settled){settled=true;clearTimeout(timer);failedPacks.add(name);resolve();}};
+    const timer=setTimeout(fail,15000);
+    try{wx.loadSubpackage!({name,fail,success:()=>{
+      if(settled)return;
+      settled=true;clearTimeout(timer);
+      Promise.resolve().then(ready).then(()=>failedPacks.delete(name),()=>failedPacks.add(name)).finally(resolve);
+    }});}catch{fail();}
+  }).finally(()=>inFlight.delete(name));
+  inFlight.set(name,request);return request;
+}
+const loadHD=()=>requestPack(WECHAT_SUBPACKAGE_NAME,()=>loadSubpackageArt().then(reportArt));
+if(typeof wx.loadSubpackage==='function')setArtSubpackagePrefix(WECHAT_SUBPACKAGE_ROOT+'/',true);
 void loadArt(()=>wx.createImage()).then(reportArt);
+if(typeof wx.loadSubpackage==='function')void loadHD();
 const canvas=wx.createCanvas(),ctx=canvas.getContext('2d');
 if(!ctx)throw new Error('Canvas 2D unavailable');
 const storage:StoragePort={
@@ -50,13 +73,22 @@ const storage:StoragePort={
   remove(key){return new Promise((resolve,reject)=>wx.removeStorage({key,success:resolve,fail:reject}));},
 };
 audio=new GameAudio(()=>{if(typeof wx.createWebAudioContext!=='function')throw new Error('WebAudio unavailable');return wx.createWebAudioContext();},()=>Date.now(),()=>{if(!hidden&&session.profile?.settings.sound)view.notify('声音未能播放，请在设置中试听重试');});
-
+const loadSounds=()=>requestPack('audio',()=>{
+  audio.setSampleLoader(path=>new Promise((resolve,reject)=>{
+    wx.getFileSystemManager!().readFile({filePath:SOUND_ROOT+'/'+path,success:res=>resolve(res.data),fail:reject});
+  }));
+});
+if(typeof wx.loadSubpackage==='function'&&typeof wx.getFileSystemManager==='function')void loadSounds();
+async function reloadResources(){
+  await Promise.all([failedPacks.has(WECHAT_SUBPACKAGE_NAME)?loadHD():null,failedPacks.has('audio')?loadSounds():null,retryArt()]);
+  reportArt();
+}
 const feedback=feedbackPort({enabled:()=>!hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
   if(typeof wx!=='undefined'&&typeof wx.vibrateShort==='function')wx.vibrateShort({type,fail:()=>{}});
 }});
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
-session=new GameSession({storage,leaderboard:wechatLeaderboard(wx),ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
+session=new GameSession({storage,leaderboard:wechatLeaderboard(wx),ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,boonsEnabled:true,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
   view.events(events);
   const battle=session.match?.battle,match=battle?.id??session.profile?.latestResult?.matchId??'';
   // The terminal tick precedes the saved result. Reserve its sound and vibration for that receipt.
@@ -65,6 +97,8 @@ session=new GameSession({storage,leaderboard:wechatLeaderboard(wx),ads:new MockA
   battleFeedback.consume(events,match,session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
+if(typeof wx.createOffscreenCanvas==='function')view.createTerrainCanvas=(width,height)=>wx.createOffscreenCanvas!({type:'2d',width,height});
+view.resources={failed:()=>failedPacks.size>0,reload:reloadResources};
 view.soundPreview=()=>audio.preview();
 view.sharing=wechatSharing(wx,()=>{
   const record=session.temporary?null:session.profile?.latestResult;
@@ -89,11 +123,11 @@ function resize():void{
   const safeTop=Math.max(validY(info.safeArea?.top)?info.safeArea.top:16,validY(info.statusBarHeight)?info.statusBarHeight:0);
   let menuBottom:number|undefined;
   try{menuBottom=(typeof wx.getMenuButtonBoundingClientRect==='function'?wx.getMenuButtonBoundingClientRect():undefined)?.bottom;}catch{/* Some runtimes cannot report menu geometry. */}
-  const top=validY(menuBottom)&&menuBottom>safeTop?menuBottom+6:safeTop+44;
+  const top=validY(menuBottom)&&menuBottom>safeTop?menuBottom+12:safeTop+44;
   const bottom=validY(info.safeArea?.bottom)&&info.safeArea.bottom>safeTop?info.windowHeight-info.safeArea.bottom:0;
   canvas.width=Math.round(info.windowWidth*ratio);canvas.height=Math.round(info.windowHeight*ratio);ctx!.setTransform(ratio,0,0,ratio,0,0);
   view.pixelRatio=ratio;
-  view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom:Math.max(12,bottom)};
+  view.viewport={width:info.windowWidth,height:info.windowHeight,top,bottom};
   view.cancel();
 }
 wx.onTouchStart(e=>{if(hidden)return;if(session.profile?.settings.sound||session.profile?.settings.music){audio.unlock();if(session.profile?.settings.sound)audio.click(true);}for(const t of e.changedTouches)view.down(t.identifier,t.clientX,t.clientY);});
@@ -103,7 +137,7 @@ wx.onTouchCancel(e=>{for(const t of e.changedTouches)view.cancel(t.identifier);}
 let hidden=false,last=Date.now(),previousPage:GameSession['page']|null=session.page;
 wx.onHide(()=>{hidden=true;lastIncoming=null;view.cancel();audio.suspend();void session.suspend();});
 wx.onShow(options=>{
-  hidden=false;last=Date.now();resize();void retryArt().then(reportArt);
+  hidden=false;last=Date.now();resize();void reloadResources();
   receiveCampaign(launchCampaign(options?.query));
   if(loaded)session.refreshLeaderboard();
 });

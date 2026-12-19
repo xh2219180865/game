@@ -151,8 +151,8 @@ test('attacking a protected opponent credits actual kills and preserves the fire
   advance(t,1000);
   const events=issue(t,{...cast,cardId:'barrage',targetId:enemy,sequence:2});
   assert.equal(events.find(e=>e.type==='card')!.combo,'firestorm');
-  assert.equal(reload(t).battle.strategyStats!.barrage,3);
-  assert.equal(boatStats(t.boats,1000,'E1').converted,3);
+  assert.equal(reload(t).battle.strategyStats!.barrage,5);
+  assert.equal(boatStats(t.boats,1000,'E1').converted,5);
   assert.equal(stats(t).casts,0);
 });
 

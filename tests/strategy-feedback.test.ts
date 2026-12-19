@@ -88,3 +88,13 @@ test('only actual equipped refunds produce receipts, and a lost city stops its f
  draw();assert.deepEqual(labels,['-4s','-1.75s']);
  b.gameMs=850;labels.length=0;draw();assert.deepEqual(labels,[]);
 });
+
+test('only the credited card bounces after exactly 350 ms, never during reduced motion',()=>{
+ const {b,fx,draw,labels}=harness();fx.observe(b);
+ fx.consume(b,{id:1,type:'capture',atMs:0,targetId:b.camps[0]!.id,faction:'P',cooldownRefundMs:4000,orderRefunds:{march:4000}},false);
+ b.gameMs=349;draw();assert.deepEqual(labels,[]);
+ b.gameMs=350;draw();assert.deepEqual(labels,['-4s']);
+ assert.equal(fx.digitScale('march',349,false),1);assert.ok(fx.digitScale('march',480,false)>1);
+ assert.equal(fx.digitScale('supply',480,false),1);assert.equal(fx.digitScale('march',480,true),1);
+ assert.equal(fx.digitScale('march',610,false),1);fx.reset();assert.equal(fx.digitScale('march',480,false),1);
+});

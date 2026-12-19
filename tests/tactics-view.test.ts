@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
+import { canvasRecorder } from './canvas-recorder.ts';
+import { COMBO_TAB_HEIGHT } from '../src/render/combo-cinematic.ts';
 import { GameView } from '../src/render/game.ts';
 import { CARD_IDS } from '../src/core/progress.ts';
-import { applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
+import { advanceBattle, applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
 import { cardTargetPreview } from '../src/render/battle-presentation.ts';
 import { ALL_ACTIVE_IDS, TACTICS } from '../src/core/tactics.ts';
 import { CARDS, PASSIVE_IDS } from '../src/core/progress.ts';
@@ -105,7 +107,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`open 
 test('arrow rain feedback displays actual capped casualties instead of its nominal damage',async()=>{
   for(const [guard,loss] of [[20,6],[3,3],[41,9]] as const){
     const {s,v,draw,labels}=await harness(375,812);await s.startFormal();const b=s.match!.battle,target=b.camps.find(c=>c.id==='A01-N4')!;
-    target.owner='E1';target.garrison=guard;target.nextShotAtMs=4800;draw();
+    target.owner='E1';target.garrison=guard;target.nextShotAtMs=4500;draw();
     const r=applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1});assert.equal(r.ok,true);v.events(r.events);draw();
     assert.equal(target.garrison,guard-loss);
     assert.equal(r.events.find(e=>e.type==='garrison-loss')?.amount,loss);
@@ -124,7 +126,7 @@ async function battleHarness(){
 for(const card of ['mobilize','supply','feint','barrage','rampart'] as const)test(`drag ${card}: casts once without troop dispatch, even without move events`,async()=>{
   const h=await battleHarness(),b=h.s.match!.battle;
   const target=card==='feint'||card==='barrage'?b.camps.find(c=>c.id==='A01-N4')!:b.camps.find(c=>c.owner==='P')!;
-  if(card==='feint'||card==='barrage'){target.owner='E1';target.garrison=20;target.nextShotAtMs=4800;}
+  if(card==='feint'||card==='barrage'){target.owner='E1';target.garrison=20;target.nextShotAtMs=4500;}
   h.drag(card,h.point(target.id),false);assert.equal(h.v.card,null);await idle(h.s);h.draw();
   assert.equal(factionOf(h.s.match!.battle,'P')!.orders!.readyAt[card],TACTICS[card].cooldown);
   assert.equal(h.s.match!.battle.armies.length,0);assert.ok(!h.v.regions.some(r=>r.id==='card-hint'));
@@ -144,7 +146,7 @@ for(const mode of ['empty','enemy','full','cancel','second-pointer','march-drag'
 test('tap failure clears selection; subsequent upgrade and normal troop drag remain available',async()=>{
   const h=await battleHarness(),city=h.s.match!.battle.camps.find(c=>c.owner==='P')!;city.garrison=50;h.draw();
   h.tap('card-supply');h.draw();const p=h.point(city.id);h.v.down(1,p.x,p.y);h.v.up(1,p.x,p.y);await idle(h.s);h.draw();
-  assert.equal(h.v.card,null);assert.ok(h.v.regions.some(r=>r.id===`upgrade-camp-${city.id}`));
+  assert.equal(h.v.card,null);h.v.down(2,p.x,p.y);h.v.up(2,p.x,p.y);h.draw();assert.ok(h.v.regions.some(r=>r.id==='upgrade'));
   const t=h.point('A01-N4');h.v.down(1,p.x,p.y);h.v.move(1,t.x,t.y);h.v.up(1,t.x,t.y);await idle(h.s);
   assert.equal(h.s.match!.battle.armies.length,1);assert.equal(factionOf(h.s.match!.battle,'P')!.orders!.readyAt.march,0);
 });
@@ -164,4 +166,68 @@ test('storage failure after release cannot leave a selected order or consume coo
   const h=await battleHarness();const before=structuredClone(h.s.match!.battle);before.status='paused';
   h.failWrites();h.drag('supply',h.point('A01-P1'));await idle(h.s);h.draw();
   assert.equal(h.v.card,null);assert.deepEqual(h.s.match!.battle,before);assert.ok(h.s.error);assert.ok(!h.v.regions.some(r=>r.id==='card-hint'));
+});
+
+test('safe areas, fast card taps and the six-second combo window share the same card positions',async()=>{
+  const {s,v,draw,tap,labels}=await harness(390,844);
+  v.viewport={width:390,height:844,top:89,bottom:34};s.page='prepare';draw();
+  const friend=v.regions.find(r=>r.id==='prepare-options')!;
+  assert.ok(friend.y>=83+52&&friend.y===v.regions.find(r=>r.id==='prepare-atlas')!.y);
+  assert.ok(await s.startFormal());draw();
+  const card=(id:string)=>v.regions.find(r=>r.id==='card-'+id)!;
+  const base=card('march').y;
+  for(let i=0;i<20;i++){
+    const id=ALL_ACTIVE_IDS[i%6]!,r=card(id);assert.ok(r.y+r.h<=844-34-8);
+    tap(r.id);assert.equal(v.card,id);v.escape();draw();
+  }
+  assert.ok(await s.action({kind:'card',cardId:'feint',targetId:'A01-E1'}));draw();
+  const b=s.match!.battle;
+  b.gameMs=150;draw();assert.ok(labels.includes('火矢焚天')&&labels.includes('烈焰奇袭'));
+  assert.equal(labels.filter(t=>t==='可连携·').length,2);
+  assert.match(card('march').label,/可连携·烈焰奇袭/);assert.match(card('barrage').label,/可连携·火矢焚天/);
+  for(const id of ['march','barrage'])assert.equal(card(id).y,base-8-COMBO_TAB_HEIGHT);
+  const r=card('barrage');v.down(1,r.x+r.w/2,r.y+4);v.up(1,r.x+r.w/2,r.y+4);
+  assert.equal(v.card,'barrage');v.escape();
+  b.gameMs=5999;draw();assert.ok(labels.includes('火矢焚天'));
+  b.gameMs=6000;draw();assert.ok(!labels.some(t=>t.startsWith('可连携·')));
+  b.gameMs=6150;draw();assert.equal(card('march').y,base);assert.equal(card('barrage').y,base);
+});
+
+for(const width of [320,390])test('capture receipt and card refund obey quiet and compact settings at '+width,async()=>{
+  const {s,v,draw,labels}=await harness(width,width===320?568:844);
+  await s.start('A01');
+  const b=createBattle('A01',{id:'capture-juice',firstDragCompleted:true,topology:{version:4,template:'radial',seed:101}});
+  s.match!.battle=b;s.profile!.settings.reducedMotion=true;
+  const source=b.camps.find(c=>c.id==='A01-N4')!,target=b.camps.find(c=>c.id==='A01-N5')!;
+  Object.assign(source,{owner:'P',garrison:40});Object.assign(target,{owner:'E1',garrison:4});
+  draw();
+  const result=applyBattleAction(b,{kind:'dispatch',march:true,sequence:1,faction:'P',sourceId:source.id,targetId:target.id});
+  assert.ok(result.ok);v.events(result.events);draw();
+  const at=b.armies[0]!.arrivalAtMs;
+  v.events(advanceBattle(b,at-1));const events=advanceBattle(b,at);
+  assert.equal(events.find(e=>e.type==='capture')?.cooldownRefundMs,4000);
+  v.events(events);const before=JSON.stringify(b);draw();
+  assert.ok(labels.includes('+1 城'));assert.ok(labels.includes('-4s'));
+  s.profile!.settings.compactDamage=true;draw();assert.ok(!labels.includes('+1 城'));assert.ok(labels.includes('-4s'));
+  assert.equal(JSON.stringify(b),before);
+  s.profile!.settings.compactDamage=false;v.events(advanceBattle(b,at+900));draw();
+  assert.ok(!labels.includes('+1 城'));assert.ok(!labels.includes('-4s'));
+});
+
+test('terrain reuses one canvas while effects animate, repaints on resize and falls back after a platform error',async()=>{
+  const {s,v,draw,labels}=await harness(390,844);await s.start('A01');
+  const d=canvasRecorder();let allocated=0,painted=0;
+  d.ctx.setTransform=()=>{painted++;};
+  const image={width:0,height:0,getContext:()=>d.ctx};
+  v.createTerrainCanvas=()=>{allocated++;return image as unknown as HTMLCanvasElement;};
+  v.pixelRatio=2;draw();assert.deepEqual([image.width,image.height],[780,1688]);
+  const b=s.match!.battle;b.gameMs+=40;draw();v.card='feint';draw();
+  assert.equal(allocated,1);assert.equal(painted,1);
+  v.viewport={...v.viewport,width:320,height:568};draw();
+  assert.equal(allocated,1);assert.equal(painted,2);assert.equal(d.depth(),0);
+  assert.deepEqual([image.width,image.height],[640,1136]);
+  d.ctx.setTransform=()=>{throw Error('unsupported');};
+  v.pixelRatio=1;draw();draw();
+  assert.equal(v.createTerrainCanvas,undefined);
+  assert.ok(labels.includes(CARDS.feint.short));assert.ok(v.regions.some(r=>r.id==='card-feint'));
 });

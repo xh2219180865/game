@@ -68,7 +68,7 @@ test('390px radial grid keeps both bridges and road progress without city tags a
   v.draw(0);
   const map=battleMap(b),sites=b.camps.map(c=>probe.point(c));
   const columns=[...new Set(sites.map(p=>Math.round(p.x)))].sort((a,z)=>a-z);
-  assert.deepEqual(columns,[37,195,353]);
+  assert.deepEqual(columns,[43,195,347]);
   assert.equal(new Set(sites.map(p=>Math.round(p.y))).size,3);
   const city=(id:string)=>b.camps.find(c=>c.id===id)!;
   const routes=map.roads.map(([a,z])=>({from:probe.point(city(a)),to:probe.point(city(z))}));
@@ -162,8 +162,8 @@ test('short northbound road keeps a readable count and a tappable recall at comp
   v.viewport={width:320,height:568,top:16,bottom:12};v.draw(0);
   const p=probe.point(armyPosition(a,b.gameMs)),badge=probe.campBadge(b.camps.find(c=>c.id===a.targetId)!);
   recorder.texts.length=0;v.card='recall';v.draw(1);
-  const count=recorder.texts.find(t=>t.visible&&t.text===String(a.remainingCount)&&Math.abs(t.y-p.y)<6);
-  assert.ok(count&&count.left>p.x&&count.y-count.size/2>badge.y+17*badge.scale);
+  const count=recorder.texts.find(t=>t.visible&&t.text===String(a.remainingCount)&&Math.abs(t.y-p.y)<48&&t.size===14);
+  assert.ok(count&&count.left>p.x&&(count.left>badge.x+17*badge.scale||count.y-count.size/2>badge.y+17*badge.scale));
   v.down(1,p.x,p.y);v.up(1,p.x,p.y);
   while(s.busy)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(s.match!.battle.armies[0]!.maneuver?.returning,true);

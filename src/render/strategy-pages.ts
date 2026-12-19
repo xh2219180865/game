@@ -11,24 +11,27 @@ import {CARDS} from '../core/progress.ts';
 import type {Battle,CardId,PassiveCardId} from '../core/types.ts';
 
 // Coordinates exclude the optional map modifiers. Each group starts on its own row.
-export function preparationLayout(width:number,available:number,equipped:number,reserves:number){
-  const rows=Math.ceil(equipped/2),extra=Math.ceil(reserves/2);
-  const compact=available<540,gap=compact?3:6,heading=compact?26:34;
-  const reserveHeading=extra?(compact?22:30):0;
-  const total=rows+extra;
-  const gaps=rows-1+Math.max(0,extra-1);
-  const space=available-2*44-heading-reserveHeading-gaps*gap-4;
-  const cardH=Math.max(44,Math.min(62,Math.floor((space-226)/total)));
-  const minMap=available<240||space>=176+total*44?176:196;
-  const mapH=Math.max(minMap,space-total*cardH);
-  const firstRow=mapH+88+heading;
-  const reserveTop=firstRow+rows*(cardH+gap)-gap;
-  const end=reserveTop+reserveHeading+(extra?extra*(cardH+gap)-gap:0)+4;
-  const side=width<340?12:20,cell=(width-2*side-8)/2;
-  const x=(i:number)=>side+(i%2)*(cell+8);
-  const y=(i:number)=>i<equipped?firstRow+Math.floor(i/2)*(cardH+gap)
-    :reserveTop+reserveHeading+Math.floor((i-equipped)/2)*(cardH+gap);
-  return {side,cell,x,y,heading,cardH,mapH,reserveTop,reserveHeading,end,overflow:Math.max(0,end-available)};
+export function preparationLayout(width:number,available:number,equipped:number,reserves:number,fourRows=false){
+  const side=width<340?8:20;
+  if(!reserves){
+    // On short phones the deck controls share the fixed footer with the library.
+    const compact=width<340&&available>=280&&available<360;
+    const cell=(width-side*2)/equipped,heading=compact?0:44,cardH=compact?Math.min(66,Math.max(48,available-240)):76;
+    // The four-row maps need a taller preview. Leave the entire deck below
+    // the fold when only a fragment of the cards would fit.
+    const minimum=fourRows?204:width<340?144:164;
+    const room=available-88-heading;
+    const minMapH=room<minimum+cardH?Math.max(minimum,room):minimum;
+    const mapH=Math.max(minMapH,available-88-heading-cardH-8),firstRow=mapH+88+heading,end=firstRow+cardH+8;
+    return {side,cell,x:(i:number)=>side+i*cell,y:()=>firstRow,heading,cardH,mapH,reserveTop:end,reserveHeading:0,end,overflow:Math.max(0,end-available)};
+  }
+  const rows=Math.ceil(equipped/2),extra=Math.ceil(reserves/2),gap=8,heading=76,reserveHeading=40;
+  const cardH=Math.max(72,Math.min(100,Math.floor((available-heading-reserveHeading-24)/(rows+extra))-gap));
+  const cell=(width-2*side-gap)/2,reserveTop=heading+rows*(cardH+gap)-gap;
+  const end=reserveTop+reserveHeading+extra*(cardH+gap)-gap+24;
+  const x=(i:number)=>side+(i%2)*(cell+gap);
+  const y=(i:number)=>i<equipped?heading+Math.floor(i/2)*(cardH+gap):reserveTop+reserveHeading+Math.floor((i-equipped)/2)*(cardH+gap);
+  return {side,cell,x,y,heading,cardH,mapH:0,reserveTop,reserveHeading,end,overflow:Math.max(0,end-available)};
 }
 
 export function passivePercent(id:PassiveCardId,level:number,rules:Pick<Battle,'tuningVersion'>=CURRENT_RULES):string {

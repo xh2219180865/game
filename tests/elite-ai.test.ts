@@ -27,13 +27,13 @@ function send(b:Battle,faction:FactionId,n:number,march=false){
   issue(b,{faction,kind:'dispatch',sourceId:source.id,targetId:camp(b,'N4').id,sequence:1,march});
 }
 
-test('elite uses normal clocks, garrisons and modifiers with exactly six legal orders',()=>{
+test('elite uses faster clocks, equal garrisons and modifiers with exactly six legal orders',()=>{
   const elite=game('A04'),normal=game('A04','normal');
   assert.deepEqual(elite.camps,normal.camps);
-  assert.equal(aiInterval(elite),aiInterval(normal));
+  assert.equal(aiInterval(elite),3200);assert.equal(aiInterval(normal),3500);
   for(const f of elite.factions){
     const other=factionOf(normal,f.id)!;
-    assert.equal(f.nextAiAtMs,other.nextAiAtMs);
+    assert.equal(f.nextAiAtMs,other.nextAiAtMs-1500);
     assert.deepEqual(f.passives,other.passives);
     assert.deepEqual(f.orders!.readyAt,other.orders!.readyAt);
     assert.ok(validStrategyLoadout(f.orders!.equipped));

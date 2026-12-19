@@ -2,6 +2,8 @@ import { CITY_DYES } from './city-ink.ts';
 import type { BattleEvent, FactionId, Point } from '../core/types.ts';
 import { factionColor } from './faction-palette.ts';
 import { drawArt } from './assets.ts';
+import type { BannerId } from '../core/cosmetics.ts';
+import { drawBannerCaptureBurst, drawRankBannerArt } from './cosmetics.ts';
 
 /** A bounded visual formation, not one sprite per simulated soldier. Its head stays authoritative. */
 export function marchFormation(from:Point,head:Point,angle:number,count:number,crowded=false,corridors:readonly {x:number;y:number;radius:number}[]=[]):{point:Point;scale:number}[]{
@@ -44,24 +46,34 @@ export function drawThreatRing(c:CanvasRenderingContext2D,p:Point,clock:number,r
   c.restore();
 }
 
-export const CAPTURE_MS=600,CAPTURE_WAVE_MS=620;
+export const CAPTURE_MS=1000,CAPTURE_WAVE_MS=CAPTURE_MS;
 export type CaptureChange={previous:FactionId|null|undefined;last:boolean};
 const flagNames={P:'赤',E:'蓝',E1:'蓝',E2:'绿',E3:'黄'} as const;
 
 /** Only the rooftop standard changes in stages. The plaque already belongs to the winner. */
-export function drawCaptureFlag(c:CanvasRenderingContext2D,x:number,roof:number,owner:FactionId,change:CaptureChange,age:number,reduced:boolean,scale:number):void{
-  if(age<0||age>=CAPTURE_MS||![x,roof,age,scale].every(Number.isFinite)||scale<=0)return;
-  const falling=!reduced&&age<250;
+export function drawCaptureFlag(c:CanvasRenderingContext2D,x:number,roof:number,owner:FactionId,change:CaptureChange,age:number,reduced:boolean,scale:number,banner:BannerId='plain'):void{
+  if(age<0||![x,roof,age,scale].every(Number.isFinite)||scale<=0)return;
+  const resting=reduced||age>=CAPTURE_MS,falling=!resting&&age<250;
   const faction=falling?change.previous:owner;
-  if(!faction)return;
-  const lift=reduced?1:falling?Math.min(1,(250-age)/150):Math.min(1,(age-250)/200);
-  if(lift<=0)return;
-  const size=(change.last?32:change.previous===null?21:26)*scale;
-  const bottom=roof+size*(.82-.66*lift);
+  if(!faction||!resting&&age===250)return;
+  const progress=Math.max(0,Math.min(1,(age-250)/400));
+  const emphasis=change.last?4:change.previous===null?-4:0;
+  const settle=Math.min(1,Math.max(0,(age-650)/350));
+  const size=scale*(resting||falling?34*.8:(34+emphasis)*(1-settle)+34*.8*settle);
+  const bottom=roof+size*(.16+(falling?age/400:resting?0:-.72*(1-progress*progress)));
+  if(!resting&&age>=650&&faction==='P')drawBannerCaptureBurst(c,x,bottom,banner,220+(age-650)*380/350,false,scale);
   c.save();
-  c.globalAlpha*=reduced?1:lift*(falling?.8:Math.min(1,(CAPTURE_MS-age)/90));
+  c.globalAlpha*=falling?1-age/250:resting?1:Math.min(1,progress*5);
+  const frame=Math.floor(age/240)%4;
+  const tilt=falling?age/250:resting&&!reduced?[0,.06,0,-.06][frame]!:0;
+  if(!resting&&age>=650){
+    const bounce=.25*Math.cos(settle*Math.PI*3)*Math.exp(-4*settle);
+    c.translate(x,bottom);c.scale(1+bounce*.65,1-bounce);c.translate(-x,-bottom);
+  }
+  if(tilt){c.translate(x,bottom);c.rotate(tilt);c.translate(-x,-bottom);}
   c.shadowColor='#24170F';c.shadowBlur=2;c.shadowOffsetY=1;
-  if(!drawArt(c,`flag-${faction}`,x-size/2,bottom-size,size,size)){
+  const drewRank=faction==='P'&&drawRankBannerArt(c,x-size/2,bottom-size,size,size,banner,age,reduced,'bottom');
+  if(!drewRank&&!drawArt(c,`flag-${faction}`,x-size/2,bottom-size,size,size)){
     c.font='700 12px sans-serif';c.textAlign='center';c.textBaseline='middle';
     c.fillStyle='#FFE6AC';c.strokeStyle='#291A12';c.lineWidth=3;
     c.strokeText(flagNames[faction],x,bottom-size/2);c.fillText(flagNames[faction],x,bottom-size/2);
@@ -72,9 +84,9 @@ export function drawCaptureFlag(c:CanvasRenderingContext2D,x:number,roof:number,
 /** The closing pulse follows the raised standard. Keep a constant tint in quiet mode. */
 export function drawCaptureGlow(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean,strength=1):void{
   if(![p.x,p.y,age,strength].every(Number.isFinite)||age<0||age>=CAPTURE_MS||strength<=0)return;
-  const pulse=reduced?.48:age<450?.28+.62*age/450:.9*(CAPTURE_MS-age)/150;
+  const pulse=reduced?.54:age<650?.36+.6*age/650:.96*(CAPTURE_MS-age)/350;
   c.save();c.globalAlpha*=Math.min(1,pulse*strength);
-  c.translate(p.x,p.y+9);c.scale(45*strength,18*strength);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
+  c.translate(p.x,p.y+9);c.scale(48*strength,20*strength);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
 }
 
 /** Cosmetic time is always game time: pause freezes it and restore discards transients. */
@@ -88,7 +100,7 @@ export function captureScale(age:number,reduced=false):number{
   return 1;
 }
 
-const GROUND_PIGMENTS={...CITY_DYES,target:'#C1A16A',flash:'#FFFFFF'} as const;
+const GROUND_PIGMENTS={...CITY_DYES,soil:'#211911',target:'#C1A16A',flash:'#FFFFFF'} as const;
 const groundGradients=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();
 /** Unit-space pigments are reused across positions, tiers and frames; no offscreen canvases. */
 function groundPigment(c:CanvasRenderingContext2D,key:keyof typeof GROUND_PIGMENTS):CanvasGradient{
@@ -111,29 +123,25 @@ export function drawCampGlow(c:CanvasRenderingContext2D,p:Point,tier:number,owne
   if(![p.x,p.y,clock,tier,scale].every(Number.isFinite)||![1,2,3].includes(tier)||scale<=0)return;
   c.save();c.translate(p.x,p.y);
   if(owner){
-    const radius=campRingRadius(tier,scale)*1.26;
-    c.save();c.globalAlpha*=.72;c.translate(0,12);c.scale(radius,radius*.40);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
+    const radius=campRingRadius(tier,scale)*1.28;
+    c.save();c.globalAlpha*=.92;c.translate(0,12);c.scale(radius,radius*.42);c.fillStyle=groundPigment(c,owner);c.fillRect(-1,-1,2,2);c.restore();
   }
-  // A round court in ground perspective covers the overlapping road ends.
-  const radius=(25+3*tier)*scale;
-  c.setLineDash([]);c.beginPath();c.ellipse(0,0,radius,radius*.56,0,0,Math.PI*2);
-  c.fillStyle=owner?'#493C2BED':'#52483BEC';c.fill();
-  c.lineWidth=3*scale;c.strokeStyle='#33281DCF';c.stroke();
-  c.lineWidth=1.25*scale;c.strokeStyle=tier===3?'#DBB66A':'#D1BC94CA';c.stroke();
-  c.beginPath();c.ellipse(0,0,radius-2.5*scale,radius*.56-2.5*scale,0,0,Math.PI*2);
-  c.fillStyle=owner?CITY_DYES[owner]+'94':'#998B7566';c.fill();
-  c.lineWidth=2*scale;c.strokeStyle=owner?CITY_DYES[owner]:'#C0AE92';c.stroke();
+  // Feather the contact shadow instead of drawing a hard disc beneath the walls.
+  const radius=(27+3*tier)*scale;
+  c.translate(2*scale,3*scale);c.scale(radius,radius*.5);
+  c.fillStyle=groundPigment(c,'soil');c.fillRect(-1,-1,2,2);
   c.restore();
 }
 
 /** Legal strategy targets breathe in warm gold; pause and reduced motion remain deterministic. */
 export function drawStrategyTarget(c:CanvasRenderingContext2D,p:Point,clock:number,reduced:boolean,scale=1):void{
   if(![p.x,p.y,clock,scale].every(Number.isFinite)||scale<=0)return;
-  const pulse=reduced?.5:(1+Math.sin(clock/215))/2,r=(40+pulse*3)*scale;
+  const pulse=reduced?.5:(1+Math.sin(clock/115))/2,r=(39+pulse*5)*scale;
   c.save();c.translate(p.x,p.y-5);c.setLineDash([]);
   c.save();c.scale(r*1.4,r*1.4);c.fillStyle=groundPigment(c,'target');c.fillRect(-1,-1,2,2);c.restore();
   c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.lineWidth=3;c.strokeStyle='#593010BC';c.stroke();
-  c.lineWidth=1.3;c.strokeStyle='#FFDB82';c.stroke();c.rotate(reduced?0:clock/1650);
+  c.shadowColor='#FFAC2E';c.shadowBlur=reduced?0:3+8*pulse;
+  c.lineWidth=1.3;c.strokeStyle='#FFDB82';c.stroke();c.shadowBlur=0;c.rotate(reduced?0:clock/1650);
   c.globalAlpha*=.78+.22*pulse;c.strokeStyle='#FFF1AB';c.fillStyle='#FFDA6F';c.lineWidth=2.5;
   for(let i=0;i<4;i++){
     c.rotate(Math.PI/2);c.beginPath();c.arc(0,0,r+3,-.35,.35);c.stroke();
@@ -160,12 +168,17 @@ export function drawAmbushMarker(c:CanvasRenderingContext2D,p:Point,edge:Point,c
   c.globalAlpha*=.25+.45*pulse;c.beginPath();c.arc(0,0,16+3*pulse,0,Math.PI*2);c.stroke();c.restore();
 }
 
-export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean,strength=1):void{
+export function drawCaptureWave(c:CanvasRenderingContext2D,p:Point,owner:FactionId,age:number,reduced:boolean,strength=1,iron=false):void{
   if(reduced||![p.x,p.y,age,strength].every(Number.isFinite)||age<0||age>=CAPTURE_WAVE_MS||strength<=0)return;
-  const progress=age/CAPTURE_WAVE_MS,radius=(18+42*(1-(1-progress)**2))*strength;
-  c.save();c.setLineDash([]);c.strokeStyle=factionColor(owner);c.globalAlpha*=Math.min(1,strength*(1-progress));c.lineWidth=5*(1-progress)+.5;
+  const progress=(age-650)/(CAPTURE_WAVE_MS-650);if(progress<0)return;
+  const radius=(18+42*(1-(1-progress)**2))*strength,fade=1-progress;
+  c.save();c.setLineDash([]);c.globalAlpha*=Math.min(1,strength*fade);
+  c.strokeStyle=iron?'#352F29':factionColor(owner);c.lineWidth=(iron?7:4.5)*fade+.6;
+  c.beginPath();c.ellipse(p.x,p.y+8*strength,Math.min(60,radius*1.08),Math.min(28,radius*.48),0,0,Math.PI*2);c.stroke();
+  c.strokeStyle=iron?'#D0A15C':'#FFE8A8';c.lineWidth=1.6*fade+.4;c.stroke();
+  c.strokeStyle=iron?'#352F29':factionColor(owner);c.lineWidth=5*fade+.5;
   c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);c.stroke();
-  c.strokeStyle='#FFE8A8';c.lineWidth=1;c.stroke();c.restore();
+  c.strokeStyle=iron?'#D0A15C':'#FFE8A8';c.lineWidth=1.2;c.stroke();c.restore();
 }
 
 export function impactFrame(amount:number,age:number,reduced=false):{offsetX:number;rise:number;alpha:number}|null{

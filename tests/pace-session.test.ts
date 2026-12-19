@@ -33,7 +33,7 @@ for(const width of [280,375,430])test(`UI ${width}: duration selector and phase 
   const h=await setup(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width,height:width===280?508:width===375?812:932,top:44,bottom:28};h.s.page='prepare';v.draw(0);
   // Scroll the preparation page until the duration control is visible.
   for(let i=0;i<8&&!v.regions.some(r=>r.id==='prepare-duration');i++){v.wheel(120);v.draw(i+1);}
-  const r=v.regions.find(r=>r.id==='prepare-duration');assert.ok(r);r.run();v.draw(10);assert.equal(h.s.matchDuration,180000);v.regions.find(item=>item.id==='modal-confirm')!.run();v.draw(11);assert.equal(h.s.matchDuration,240000);
+  const r=v.regions.find(r=>r.id==='prepare-duration');assert.ok(r);r.run();v.draw(10);assert.equal(h.s.matchDuration,180000);v.regions.find(item=>item.id==='prepare-duration-long')!.run();v.draw(11);assert.equal(h.s.matchDuration,240000);assert.equal(v.modal,null);assert.match(h.messages.at(-1)!,/4 分钟/);
   h.s.selectDuration(180000);await h.s.startFormal();const b=h.s.match!.battle;b.gameMs=134999;v.draw(19);b.gameMs=135000;for(const f of b.factions)f.nextAiAtMs=180001;
   let bannerAlpha=0;const fill=d.ctx.fillText.bind(d.ctx);d.ctx.fillText=(text,x,y)=>{if(text.includes('决战时刻'))bannerAlpha=d.ctx.globalAlpha;fill(text,x,y);};
   const before=JSON.stringify(b);d.texts.length=0;v.draw(20);assert.ok(bannerAlpha>0,'entry frame must visibly paint the banner');const text=d.texts.find(t=>t.text.includes('决战时刻'));assert.ok(text);assert.ok(text.left>=12&&text.right<=width-12);assert.equal(JSON.stringify(b),before);assert.ok(d.texts.some(t=>t.text==='00:45'));
@@ -67,22 +67,21 @@ for(const [width,duration,affix] of [[390,180000,undefined],[280,240000,undefine
     };
     const start=decisiveStart(b)!;
     assert.equal(start,affix==='decisive'?duration/2:duration*.75);
-    assert.equal(frame(duration-start+1).labels.includes('我落后 5 兵'),!affix,'main route compares equal cities before decisive time');
-    assert.ok(frame(duration-start).labels.some(t=>t.startsWith('决战时刻')));
-    assert.ok(!frame(30001).labels.includes('同城比兵'));
-    const thirty=frame(30000);assert.ok(thirty.labels.includes('同城比兵')&&thirty.labels.includes('我落后 5 兵'));
-    const normal=frame(10001),ten=frame(10000);
-    assert.ok(ten.size>normal.size);assert.ok(ten.labels.includes('00:10'));
-    assert.ok(frame(3001).labels.includes('城多者胜'));
-    const three=frame(3000);assert.ok(three.size>ten.size);assert.ok(three.labels.includes('我落后 5 兵'));
-    assert.ok(!three.labels.some(t=>/城多者胜|同城比兵|当前领先/.test(t)));
+    for(const left of [duration-start+1,duration-start,30001,30000,10001,10000,3001,3000]){
+      const {labels,size}=frame(left);
+      const beat=!s.profile!.settings.reducedMotion&&(left===10000||left===3000);
+      assert.equal(size,beat?22*(1+.14):22);assert.ok(labels.includes('蓝 1城·25')&&labels.includes('我 1城·20'));
+      assert.ok(labels.some(t=>t.endsWith('现第2')));
+      assert.equal(labels.filter(t=>/城·\d+$/.test(t)).length,4);
+      if(left===10000)assert.ok(labels.includes('00:10'));
+    }
     b.camps.find(c=>c.owner==='E2')!.garrison=25;
-    assert.ok(frame(2000).labels.includes('我落后 5 兵'),'opponents sharing first are still ahead');
+    assert.ok(frame(2000).labels.some(t=>t.endsWith('现第3')));
     b.camps.find(c=>c.owner==='P')!.garrison=25;
-    assert.ok(frame(1000).labels.includes('我方并列第一'));
+    assert.ok(frame(1000).labels.some(t=>t.endsWith('现第1')));
     b.camps.find(c=>!c.owner)!.owner='P';
     v.notify('目标无效');const end=frame(1);
-    assert.ok(end.labels.includes('我领先 1 城')&&end.labels.includes('目标无效'));
+    assert.ok(end.labels.some(t=>t.startsWith('我 2城·'))&&end.labels.includes('目标无效'));
     assert.equal(v.regions.filter(r=>r.id.startsWith('card-')).length,6);
   });
 }
@@ -102,7 +101,7 @@ for(const outcome of ['reversal','tie','loss','write failure'] as const){
     assert.ok(draw().includes('00:01'));
     if(outcome==='reversal'){
       assert.ok(await s.action({kind:'card',cardId:'supply',targetId:own.id}),s.error);
-      assert.ok(draw().includes('我领先 5 兵'));
+      assert.ok(draw().some(t=>t.endsWith('现第1')));
     }
     const card=v.regions.find(r=>r.id==='card-rampart')!;
     v.down(1,card.x+10,card.y+10);

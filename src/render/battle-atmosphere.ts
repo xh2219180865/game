@@ -35,8 +35,12 @@ export class BattleParticles {
     for(const e of events){
       if(!Number.isFinite(e.atMs)||e.atMs<0||e.atMs>b.gameMs||e.id<=this.seen)continue;
       this.seen=e.id;if(reduced||b.gameMs-e.atMs>1000)continue;
-      const camp=b.camps.find(c=>c.id===e.targetId),p=e.type==='volley'?camp:e.position??camp;if(!p)continue;
-      if(e.type==='arrival'&&e.reason==='enemy'){
+      const camp=b.camps.find(c=>c.id===e.targetId),p=e.type==='volley'&&e.reason!=='intercept'?camp:e.position??camp;if(!p)continue;
+      if(e.type==='upgrade'){
+        this.burst(p.x,p.y,e.atMs,5,e.id,'#CEA264','dust');
+      }else if(e.type==='fire-spread'||e.type==='card'&&e.reason==='feint'){
+        for(const side of [-1,1])this.burst(p.x+side*23,p.y-14,e.atMs,4,e.id,'#FFB449','ember');
+      }else if(e.type==='arrival'&&e.reason==='enemy'){
         const from=b.camps.find(c=>c.id===e.sourceId);
         const angle=from?Math.atan2(from.y-p.y,from.x-p.x):0;
         this.burst(p.x+Math.cos(angle)*39,p.y+Math.sin(angle)*39,e.atMs,6,e.id,'#FFD574','spark');
@@ -93,7 +97,19 @@ export class BattleParticles {
   }
 }
 
-const BANNER={y:88,height:31},COMPACT_BANNER={y:82,height:18};
+const BANNER={y:63,height:17};
+const edgeBeaconGradients=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+function edgeBeacon(c:CanvasRenderingContext2D):CanvasGradient{
+  let g=edgeBeaconGradients.get(c);
+  if(!g){
+    g=c.createLinearGradient(0,0,1,0);
+    g.addColorStop(0,'#D95428CC');
+    g.addColorStop(.5,'#B63E1E44');
+    g.addColorStop(1,'#B63E1E00');
+    edgeBeaconGradients.set(c,g);
+  }
+  return g;
+}
 /** Crossing detector is view-local; entering an already decisive save never replays the ceremony. */
 export class DecisiveAtmosphere {
   private previous:number|null=null;private entered:number|null=null;
@@ -103,18 +119,26 @@ export class DecisiveAtmosphere {
     if(this.previous!==null&&start!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=b.gameMs;
     this.previous=b.gameMs;
   }
-  bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<2200?clock-this.entered:null;}
-  statusTop(clock:number,compact:boolean):number{
-    const box=compact?COMPACT_BANNER:BANNER;
-    return this.bannerAge(clock)===null?COMPACT_BANNER.y:box.y+box.height+1;
+  bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<1200?clock-this.entered:null;}
+  statusTop(clock:number):number{
+    return this.bannerAge(clock)===null?BANNER.y:BANNER.y+BANNER.height+1;
   }
-  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean,compact=false):void{
+  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean):void{
     if(!isDecisive(b))return;
+    const edgeW=Math.min(26,w*.068);
+    if(edgeW>0&&h>top){
+      const pulse=reduced?.16:.16+.12*(.5+.5*Math.sin(b.gameMs/360));
+      const grad=edgeBeacon(c);
+      c.save();c.globalAlpha*=pulse;
+      c.save();c.translate(0,top);c.scale(edgeW,h-top);c.fillStyle=grad;c.fillRect(0,0,1,1);c.restore();
+      c.save();c.translate(w,top);c.scale(-edgeW,h-top);c.fillStyle=grad;c.fillRect(0,0,1,1);c.restore();
+      c.restore();
+    }
     const age=this.bannerAge(b.gameMs);if(age===null)return;
-    const fade=reduced?1:Math.min(1,(2200-age)/350),{y:offset,height}=compact?COMPACT_BANNER:BANNER;
-    const y=top+offset-(compact||reduced?0:6*(1-Math.min(1,age/220)));
-    c.save();c.globalAlpha*=fade;c.fillStyle='#38231ee8';c.fillRect(12,y,w-24,height);c.strokeStyle='#b8944a';c.lineWidth=1;c.strokeRect(12.5,y+.5,w-25,height-1);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} · 新出征移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
+    const fade=reduced?1:Math.min(1,(1200-age)/220),{y:offset,height}=BANNER;
+    const y=top+offset;
+    c.save();c.globalAlpha*=fade;c.fillStyle='#582019DB';c.fillRect(24,y,w-48,height);
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
   }
 }
 

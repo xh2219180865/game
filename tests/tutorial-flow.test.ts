@@ -94,10 +94,10 @@ for(const opened of [2,3,4,5,6] as const)test(`replaying lesson one respects ${o
 for(const [width,height] of [[320,568],[375,812],[430,932]])test(`prepare rules and map selection ${width}`,async()=>{
  const t=await harness(width,height);t.s.profile!.tutorialFirstWins=['L01'];t.s.profile!.conquest!.inherited=2;t.s.page='prepare';t.draw();const before=JSON.stringify(t.s.profile);
  const seek=(id:string)=>{t.v.wheel(-10000);t.draw();for(let i=0;i<150;i++){if(t.v.regions.some(r=>r.id===id))return;t.v.wheel(12);t.draw();}assert.fail(`missing ${id}`);};
- seek('prepare-challenges');t.tap('prepare-challenges');seek('atlas-random');
+ seek('back');t.tap('back');seek('home-daily');t.tap('home-daily');seek('atlas-random');
  t.tap('atlas-random');t.draw();assert.equal(t.s.mapMode,'random');
  const seed=t.s.nextTopology.seed;seek('map-reroll');t.tap('map-reroll');t.draw();assert.notEqual(t.s.nextTopology.seed,seed);seek('map-pass');t.tap('map-pass');t.draw();assert.equal(t.s.selectedTemplate,'pass');
- seek('prepare-atlas');t.tap('prepare-atlas');seek('atlas-radial');t.tap('atlas-radial');t.draw();assert.equal(t.s.mapMode,'random');seek('atlas-prepare');t.tap('atlas-prepare');t.draw();assert.equal(t.s.mapMode,'preset');
+ seek('prepare-atlas');t.tap('prepare-atlas');seek('atlas-radial');t.tap('atlas-radial');t.draw();assert.equal(t.s.mapMode,'preset');
  assert.ok(!t.v.regions.some(r=>r.id==='prepare-rules'||r.id.startsWith('prepare-card-')));assert.equal(JSON.stringify(t.s.profile),before);
 });
 

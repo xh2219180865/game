@@ -33,14 +33,14 @@ test('expedition accepts one base passive per departure and no weekly or ranked 
 test('three real wins, reloading before each reinforcement, cannot double claim or enter a fourth leg',()=>{
   let run=fresh();
   for(const [index,target] of ['N4','N6','N2'].entries()){
-    assert.ok(depart(run,index,'logistics'));
+    assert.ok(depart(run,index,'farming'));
     const b=run.legs[index]!.battle;
     assert.equal(b.ai?.difficulty,['beginner','normal','elite'][index]);
-    assert.equal(passiveMilestone(b,factionOf(b,'P'),'logistics'),index===2);
-    assert.deepEqual(factionOf(b,'P')!.passives,{...emptyPassives(),logistics:index+1});
-    assert.ok(b.factions.filter(f=>f.id!=='P').every(f=>f.passives.logistics===0));
+    assert.equal(passiveMilestone(b,factionOf(b,'P'),'farming'),index===2);
+    assert.deepEqual(factionOf(b,'P')!.passives,{...emptyPassives(),farming:index+1});
+    assert.ok(b.factions.filter(f=>f.id!=='P').every(f=>f.passives.farming===0));
     assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:b.mapId+'-P1',targetId:b.mapId+'-'+target,sequence:1,faction:'P'}).ok);
-    for(let at=1500;!b.result;at+=1500){
+    for(let at=1500;!b.result;at+=index===0?1200:1000){
       advanceSimulation(b,at);
       if(b.result)break;
       const copy=cloneBattle(b);delete copy.ai;
@@ -49,12 +49,12 @@ test('three real wins, reloading before each reinforcement, cannot double claim 
     }
     run=restore(snapshot(run));
     assert.equal(phase(run),index===2?'cleared':'upgrade');
-    assert.equal(depart(run,index,'farming'),false);
-    assert.equal(layers(run).logistics,index+1);
+    assert.equal(depart(run,index,'logistics'),false);
+    assert.equal(layers(run).farming,index+1);
     if(index===0){
       const mixed=restore(snapshot(run));
       assert.ok(depart(mixed,1,'fortification'));
-      assert.deepEqual(layers(mixed),{farming:0,logistics:1,fortification:1});
+      assert.deepEqual(layers(mixed),{farming:1,logistics:0,fortification:1});
       const retired=restore(snapshot(run));
       assert.ok(retire(retired));assert.equal(phase(restore(snapshot(retired))),'retired');
     }

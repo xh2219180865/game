@@ -51,7 +51,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   const before=JSON.stringify(session.profile);
   find('prepare-deck').run();view.draw(0);view.wheel(10000);view.draw(0);find('reserve-recall').run();view.draw(0);
   assert.match(find('reserve-recall').label,/已选/);
-  view.wheel(-10000);view.draw(0);
+  find('prepare-deck').run();view.draw(0);view.wheel(-10000);view.draw(0);
   find('prepare-options').run();view.draw(1);
   assert.deepEqual(view.regions.map(r=>r.id),['campaign-copy','campaign-fair','campaign-advanced','prepare-options']);
   find('campaign-advanced').run();view.draw(2);
@@ -60,14 +60,14 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   assert.deepEqual(view.regions.map(r=>r.id).sort(),['campaign-advanced','campaign-code','campaign-copy','campaign-fair','campaign-import','prepare-options']);
   assert.equal(find('prepare-options').label,'返回布阵');
   find('prepare-options').run();view.draw(3);
-  view.wheel(10000);view.draw(4);assert.match(find('reserve-recall').label,/已选/,'closing the friend sheet keeps the selected strategy');
+  view.draw(4);assert.ok(find('fair-rules'));
   view.wheel(-10000);view.draw(5);assert.ok(!view.regions.some(r=>r.id==='map-reroll'));
   const seek=(id:string)=>{
     view.wheel(-10000);view.draw(4);
     for(let i=0;i<120&&!view.regions.some(r=>r.id===id);i++){view.wheel(12);view.draw(5+i);}
     return find(id);
   };
-  seek('prepare-challenges').run();seek('atlas-random').run();view.draw(130);
+  seek('back').run();session.returnToConquest();seek('home-daily').run();seek('atlas-random').run();view.draw(130);
   const reroll=find('map-reroll'),reached=new Set<string>();
   for(let i=0;i<80;i++){
     for(const r of view.regions){
@@ -79,18 +79,19 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)test(`prepar
   }
   for(const id of ['map-radial','map-pass','map-poisson','map-reroll','prepare-duration','prepare-difficulty','start-arena'])assert.ok(reached.has(id),id);
   assert.ok(!reached.has('campaign-copy'));
-  seek('prepare-atlas').run();seek('atlas-radial').run();seek('atlas-prepare').run();view.draw(215);
+  seek('prepare-atlas').run();seek('atlas-radial').run();view.draw(215);
   const fixed=session.nextTopology;
   reroll.run();assert.deepEqual(session.nextTopology,fixed,'a stale reroll cannot change a preset');
-  find('prepare-deck').run();view.draw(215);view.wheel(10000);view.draw(216);
+  seek('prepare-deck').run();view.draw(215);view.wheel(10000);view.draw(216);
   assert.doesNotMatch(find('reserve-recall').label,/已选/,'changing maps cancels the unfinished swap');
+  find('prepare-deck').run();view.draw(217);
   const start=find('start-arena');assert.equal(start.h,60);assert.ok(start.y+start.h<=height-12);
   assert.ok(!view.regions.some(r=>r.id==='map-mode'));
   assert.equal(JSON.stringify(session.profile),before);assert.equal(writes(),0);
 });
 
 test('switching an expanded about section keeps its new heading and opening explanation visible',()=>{
-  const {session,view,labels,find,writes}=harness();session.page='settings';view.draw(0);find('about').run();view.draw(0);find('about-rules').run();view.draw(0);const before=JSON.stringify(session.profile);
+  const {session,view,labels,find,writes}=harness();session.page='settings';view.draw(0);view.wheel(9999);view.draw(0);find('about').run();view.draw(0);find('about-rules').run();view.draw(0);const before=JSON.stringify(session.profile);
   find('about-section-0').run();view.draw(1);view.wheel(80);view.draw(2);
   const clicked=find('about-section-1');assert.ok(clicked.y>=80);
   clicked.run();labels.length=0;view.draw(3);

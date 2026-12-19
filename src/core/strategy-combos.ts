@@ -1,20 +1,77 @@
-import {FEINT} from './config.ts';
+import {AMBUSH,FEINT,MOBILIZE,RAMPART} from './config.ts';
 import {distance,travelTime} from './geometry.ts';
-import {roadId} from './maneuvers.ts';
-import type {Army,Battle,BattleEvent,Camp,FactionId} from './types.ts';
+import {roadEndpoints,roadId} from './maneuvers.ts';
+import type {ActiveCardId,Army,Battle,BattleEvent,Camp,FactionId} from './types.ts';
+
+export const COMBO_WINDOW_MS = 6000;
+export const COMBO_RULES = {
+  firestorm: { extraDamage: 4, extendMs: 2000 },
+  raid: { extraCharge: 4 },
+  fortress: { extraTroops: 4, extendMs: 2000, backlash: 2 },
+  muster: { extraTroops: 5, extendMs: 2000 },
+  cutoff: { extraDamage: 4 },
+  return: { refundMs: 4000, extendMs: 2000 },
+} as const;
 
 export const COMBOS={
-  raid:['奇袭破城','火攻未熄，急行夺城'],
-  cutoff:['断援夺城','伏兵拖慢援军，抢先夺城'],
-  firestorm:['火箭齐发','灼烧与箭雨都击中守军'],
-  fortress:['固若金汤','驰援补兵，铁壁挡住攻势'],
-  return:['回师救主','收兵回防，守住原城'],
+  firestorm:['火矢焚天',`火攻接箭雨，额外穿透伤 ${COMBO_RULES.firestorm.extraDamage} 兵并延长火势 ${COMBO_RULES.firestorm.extendMs/1000} 秒`],
+  raid:['烈焰奇袭',`火攻接急行，破城突击额外 +${COMBO_RULES.raid.extraCharge} 伤`],
+  fortress:['金城汤池',`驰援接铁壁，再补 ${COMBO_RULES.fortress.extraTroops} 兵并延长护盾 ${COMBO_RULES.fortress.extendMs/1000} 秒`],
+  muster:['百万雄师',`征兵接驰援，瞬间爆兵 +${COMBO_RULES.muster.extraTroops}（可短时超容）`],
+  cutoff:['十面埋伏',`伏兵接箭雨，伏箭齐射重创过路敌军 +${COMBO_RULES.cutoff.extraDamage} 伤`],
+  return:['神兵天降',`急行接收兵，极速回防并返还 ${COMBO_RULES.return.refundMs/1000} 秒冷却`],
   relief:['千里驰援','急行增援，守住城池'],
 } as const;
 export type ComboId=keyof typeof COMBOS;
 
+export const COMBO_RECIPES: readonly { id: Exclude<ComboId,'relief'>; first: ActiveCardId; second: ActiveCardId; name: string; detail: string }[] = [
+  { id: 'firestorm', first: 'feint', second: 'barrage', name: COMBOS.firestorm[0], detail: COMBOS.firestorm[1] },
+  { id: 'raid', first: 'feint', second: 'march', name: COMBOS.raid[0], detail: COMBOS.raid[1] },
+  { id: 'fortress', first: 'supply', second: 'rampart', name: COMBOS.fortress[0], detail: COMBOS.fortress[1] },
+  { id: 'muster', first: 'mobilize', second: 'supply', name: COMBOS.muster[0], detail: COMBOS.muster[1] },
+  { id: 'cutoff', first: 'ambush', second: 'barrage', name: COMBOS.cutoff[0], detail: COMBOS.cutoff[1] },
+  { id: 'return', first: 'march', second: 'recall', name: COMBOS.return[0], detail: COMBOS.return[1] },
+];
+
+/** Read-only live hints for glowing combo cards and camp countdown rings. */
+export function activeComboHints(b:Battle){
+  const cards=new Map<ActiveCardId,{combo:ComboId;untilMs:number}>();
+  const targets=new Map<string,{untilMs:number;durationMs:number;combo:ComboId}>();
+  const now=b.gameMs;
+  const hint=(card:ActiveCardId,combo:ComboId,start:number,end:number,id?:string)=>{
+    const untilMs=Math.min(start+COMBO_WINDOW_MS,end);
+    if(start>now||untilMs<=now)return;
+    if((cards.get(card)?.untilMs??0)<untilMs)cards.set(card,{combo,untilMs});
+    if(id&&!targets.has(id))targets.set(id,{combo,untilMs,durationMs:COMBO_WINDOW_MS});
+  };
+  for(const c of b.camps){
+    const fire=c.playerFire?.[0];
+    if(c.owner&&c.owner!=='P'&&fire!==undefined){
+      hint('barrage','firestorm',fire,c.feintUntil,c.id);
+      hint('march','raid',fire,c.feintUntil,c.id);
+    }
+    if(c.owner!=='P')continue;
+    const wall=c.rampartUntil??0;
+    if(c.comboTag?.card==='supply'){
+      if(wall<=now&&c.feintUntil<=now)hint('rampart','fortress',c.comboTag.atMs,Infinity,c.id);
+      if(c.mobilizeUntil<=now&&c.feintUntil<=now)hint('mobilize','muster',c.comboTag.atMs,Infinity,c.id);
+    }
+    if(wall>now)hint('supply','fortress',wall-RAMPART.durationMs,wall,c.id);
+    if(c.mobilizeUntil>now)hint('supply','muster',c.mobilizeUntil-MOBILIZE.durationMs,c.mobilizeUntil,c.id);
+  }
+  for(const z of b.ambushes??[])if(z.faction==='P'&&z.untilMs>now){
+    for(const id of roadEndpoints(b,z.roadId)??[]){
+      const camp=b.camps.find(c=>c.id===id);
+      if(camp?.owner&&camp.owner!=='P')hint('barrage','cutoff',z.untilMs-AMBUSH.durationMs,z.untilMs,id);
+    }
+  }
+  for(const a of b.armies)if(a.faction==='P'&&a.charging&&!a.maneuver?.returning&&a.remainingCount>0)
+    hint('recall','return',a.departedAtMs,a.arrivalAtMs);
+  return {cards,targets};
+}
+
 // Suppression includes its start, while a burn at a boundary closes the preceding cast.
-function playerFireAt(c:Camp,ms:number,burn=false):boolean{
+export function playerFireAt(c:Camp,ms:number,burn=false):boolean{
   const from=c.playerFire?.[0];
   return from!==undefined&&(burn?from<ms&&ms<=from+FEINT.durationMs:from<=ms&&ms<from+FEINT.durationMs);
 }

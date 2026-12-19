@@ -17,9 +17,23 @@ export const AI_CONFIG = {
     mobilizeAt:0, attackMarchAt:0, tier2At:0, tier3At:0, upgradeGap:0, strongNeutralAt:0 },
 } as const;
 // Version 2 brings the first neutral expansion forward; subsequent safety gates are unchanged.
-export const AI_CONFIG_V2={...AI_CONFIG,elite:AI_CONFIG.normal,beginner:{...AI_CONFIG.beginner,firstAt:5000,stagger:500}} as const;
-export function policyConfig(policy:AiPolicy){return policy.version===1&&policy.difficulty==='beginner'?AI_CONFIG.beginner:AI_CONFIG_V2[policy.difficulty];}
+export const AI_CONFIG_V2={normal:{...AI_CONFIG.normal,firstAt:3000},elite:{...AI_CONFIG.normal,firstAt:1500,interval:3200},beginner:{...AI_CONFIG.beginner,firstAt:5000,stagger:500}} as const;
+export function policyConfig(policy:AiPolicy){return policy.version===1&&policy.difficulty!=='elite'?AI_CONFIG[policy.difficulty]:AI_CONFIG_V2[policy.difficulty];}
 export const BALANCE_WEIGHTS = { campShare:.4, campLead:2, troopShare:.45, troopRatio:1.5, leaderBonus:60, weakPenalty:40, finishBonus:20, preferredAttackFloor:0 } as const;
+export const CONTROL={window:10000,duration:8000,penalty:65} as const;
+export const PERSONALITIES={
+  E1:{neutral:15,travel:6,upgradeDelay:10000},
+  E2:{production:26,upgradeFloor:45,rampartLoss:.5},
+  E3:{facility:20,leader:72},
+} as const;
+/** Bounded by the three computer factions. A change of owner clears history. */
+export function controlPenalty(c:Camp,actor:FactionId,now:number):number{
+  if(!c.controlHits||!c.owner||c.owner===actor)return 0;
+  const times=Object.entries(c.controlHits).filter(([id])=>id!==actor).map(([,at])=>at!);
+  if(times.length<2)return 0;
+  const latest=Math.max(...times);
+  return latest-Math.min(...times)<=CONTROL.window&&now-latest<CONTROL.duration?CONTROL.penalty:0;
+}
 export function aiConfig(b:Battle){return b.ai?policyConfig(b.ai):null;}
 export function aiInterval(b:Battle,at=b.gameMs):number {
   const c=aiConfig(b);return c?(at<c.openingUntil?c.openingInterval:at<c.settlingUntil?c.settlingInterval:c.interval):3500;
@@ -43,8 +57,11 @@ export function strategicTargetBonus(b:Battle,actor:FactionId,target:Camp,situat
   if(live.length<=2)return owner?.camps===1?w.finishBonus:0;
   if(target.owner===leader){
     const strength=owner!.troops;
-    const incoming=b.armies.filter(a=>a.faction!==leader&&b.camps.some(c=>c.id===a.targetId&&c.owner===leader)).reduce((n,a)=>n+a.remainingCount,0);
-    return w.leaderBonus*Math.max(0,1-incoming/Math.max(1,strength));
+    const marching=b.armies.filter(a=>a.faction!==leader&&b.camps.some(c=>c.id===a.targetId&&c.owner===leader));
+    const otherAttackers=new Set(marching.filter(a=>a.faction!==actor).map(a=>a.faction));
+    if(otherAttackers.size>=2)return 0;
+    const incoming=marching.reduce((n,a)=>n+a.remainingCount,0);
+    return (actor==='E3'?PERSONALITIES.E3.leader:w.leaderBonus)*Math.max(0,1-(incoming*1.4)/Math.max(1,strength));
   }
   return owner?.camps===1?-w.weakPenalty:0;
 }

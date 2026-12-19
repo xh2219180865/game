@@ -28,7 +28,7 @@ export function fieldPaper(c:CanvasRenderingContext2D,x:number,y:number,w:number
 }
 
 /** Each page selects one painting. Darken the reading area without blanketing all the art. */
-export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,art:'war-table'|'order-archive'|'field-tent'|'drill-yard',wash='#170E09A6'):void{
+export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,art:'war-table'|'order-archive'|'field-tent'|'drill-yard',wash='#140B0784'):void{
   c.save();c.fillStyle=UI.panel.wood;c.fillRect(0,0,w,h);
   drawArt(c,art,0,0,w,h,art==='war-table'||art==='field-tent'?'stretch':'cover');
   c.fillStyle=wash;c.fillRect(0,0,w,h);
@@ -36,9 +36,9 @@ export function drawDeskScene(c:CanvasRenderingContext2D,w:number,h:number,art:'
 }
 
 function vignette(c:CanvasRenderingContext2D,w:number,h:number):void{
-  c.save();c.translate(w/2,h*.46);c.scale(w*.68,h*.65);
-  const g=c.createRadialGradient(0,0,.22,0,0,1);
-  g.addColorStop(0,'#10080200');g.addColorStop(.62,'#13080326');g.addColorStop(1,'#0C0705B5');
+  c.save();c.translate(w/2,h*.44);c.scale(w*.66,h*.62);
+  const g=c.createRadialGradient(0,0,.18,0,0,1);
+  g.addColorStop(0,'#10080200');g.addColorStop(.58,'#13080338');g.addColorStop(1,'#090402D4');
   c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();
 }
 

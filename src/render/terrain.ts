@@ -28,10 +28,21 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
   ctx.fillStyle=ground[0];ctx.fillRect(0,0,width,height);
   const painted=drawArt(ctx,artwork,0,0,width,height,'cover');
   if(fieldLighting){
-    const light=ctx.createLinearGradient(0,height*.16,width,height*.8);
-    light.addColorStop(0,UI.field.sun[artwork]);light.addColorStop(.5,'#F6D06906');
-    light.addColorStop(1,artwork==='terrain-plains'?'#384E2129':'#502D171F');
+    const light=ctx.createLinearGradient(0,height*.12,width,height*.84);
+    const mapWashStart=mapId==='A04'?'#D9943E2E':mapId==='A06'?'#A63A242E':UI.field.sun[artwork];
+    const mapWashEnd=mapId==='A04'?'#42240D3A':mapId==='A06'?'#26100C42':artwork==='terrain-plains'?'#2D3F1A34':'#47251228';
+    light.addColorStop(0,mapWashStart);light.addColorStop(.5,'#F6D06908');
+    light.addColorStop(1,mapWashEnd);
     ctx.fillStyle=light;ctx.fillRect(0,0,width,height);
+    if(painted){
+      // Soft edge vignette keeps our sunlit cliffs vivid while framing the central clash.
+      ctx.save();
+      ctx.translate(width/2,height*.48);ctx.scale(width*.68,height*.62);
+      const v=ctx.createRadialGradient(0,0,.42,0,0,1);
+      v.addColorStop(0,'#120A0500');v.addColorStop(.75,'#120A0514');v.addColorStop(1,'#0D070446');
+      ctx.fillStyle=v;ctx.fillRect(-1,-1,2,2);
+      ctx.restore();
+    }
   }
   if(painted){
     // Every climate now has its own painted framing; procedural scenery is only a missing-image fallback.

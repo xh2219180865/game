@@ -29,17 +29,17 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`touch
   h.tap(A,200);await idle(h.s);assert.equal(h.city().tier,2);assert.equal(h.city().garrison,30);assert.equal(h.s.match!.battle.armies.length,0);
   h.v.up(1,h.point().x,h.point().y);await idle(h.s);assert.equal(h.city().garrison,30);
   h.draw(240);const cards=h.v.regions.filter(r=>r.id.startsWith('card-'));assert.equal(cards.length,6);
-  for(const r of cards)assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=height!-34-17);
+  for(const r of cards)assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=height!-34-8);
 });
-for(const gap of [320,321])test(`double tap window ${gap} ms uses the exact boundary`,async()=>{
-  const h=await harness();h.tap();h.tap(A,gap);await idle(h.s);assert.equal(h.city().tier,gap===320?2:1);
+for(const gap of [300,301])test(`double tap window ${gap} ms uses the exact boundary`,async()=>{
+  const h=await harness();h.tap();h.tap(A,gap);await idle(h.s);assert.equal(h.city().tier,gap===300?2:1);
 });
 for(const mode of ['drag','cancel','other-city','long-press','owner','tier','threshold','viewport','page','card'] as const)test(`double tap interrupted by ${mode} never upgrades`,async()=>{
   const h=await harness();h.tap();h.draw(100);const p=h.point();
   if(mode==='drag'){h.v.down(1,p.x,p.y);h.v.move(1,p.x+15,p.y);h.v.up(1,p.x,p.y);}
   if(mode==='cancel')h.v.cancel();
   if(mode==='other-city')h.tap(B,100);
-  if(mode==='long-press'){h.v.down(1,p.x,p.y);h.draw(341);h.v.up(1,p.x,p.y);h.draw(350);}
+  if(mode==='long-press'){h.v.down(1,p.x,p.y);h.draw(350);h.v.up(1,p.x,p.y);h.draw(350);}
   if(mode==='owner')h.city().owner='E1';
   if(mode==='tier')h.city().tier=2;
   if(mode==='threshold')h.city().garrison=29;
@@ -81,12 +81,12 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])for(const m
   const h=await harness(width,height);h.city(B).owner='P';h.city(B).garrison=40;
   const weapon=weaponOf(h.s.match!.battle,h.city(B));h.city(B).nextShotAtMs=weapon?weaponInterval(weapon,1):null;
   assert.ok(await h.s.action({kind:'dispatch',sourceId:A,targetId:B,relayTargetId:C}));h.draw(0);
-  assert.ok(h.d.texts.some(t=>t.text==='已设续派 ›'));
+  assert.ok(h.d.texts.some(t=>t.text==='续派 ×'));
   const mark=h.v.regions.find(r=>r.id===`relay-mark-${B}`)!;
   for(const card of h.v.regions.filter(r=>r.id.startsWith('card-')))assert.ok(mark.y+mark.h<=card.y||mark.x+mark.w<=card.x||card.x+card.w<=mark.x,'relay touch target must not overlap a strategy card');
   const r=h.region(`relay-mark-${B}`);h.v.down(1,r.x,r.y);
   if(mode==='cancel'){
-    h.v.up(1,r.x,r.y);h.draw(50);const cancel=h.region('cancel-relay');h.v.down(1,cancel.x,cancel.y);h.v.up(1,cancel.x,cancel.y);
+    assert.deepEqual([mark.w,mark.h],[54,24]);h.v.up(1,r.x,r.y);
   }else{const q=h.point(C);h.v.up(1,q.x,q.y);}
   await idle(h.s);h.draw(100);
   assert.equal(h.city(B).tier,1);assert.equal(h.s.match!.battle.armies.find(a=>a.sourceId===A)!.relayTargetId,undefined);

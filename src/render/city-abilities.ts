@@ -3,17 +3,34 @@ import { FIRE_OIL } from '../core/city-abilities.ts';
 import { CITY_FLIGHT_MS, CITY_HIT_MS } from './vfx-budget.ts';
 import { CITY_FITTINGS } from './camp-architecture.ts';
 import { drawCityAbilityBadge } from './city-identity.ts';
-import { drawCityAttachment } from './assets.ts';
+import { drawCityAttachment,drawArt,hasPreviewArt } from './assets.ts';
 export { drawCityAbilityBadge };
 
-export function drawCityFitting(c:CanvasRenderingContext2D,p:Point,camp:Pick<Camp,'tier'|'ability'|'feintUntil'|'rampartUntil'>,scale:number,clock:number,reduced:boolean):void{
+export function drawCityFitting(c:CanvasRenderingContext2D,p:Point,camp:Pick<Camp,'tier'|'ability'|'feintUntil'|'rampartUntil'>,scale:number,clock:number,reduced:boolean,firing=false):void{
   const {ability,tier}=camp;
   if(!ability||![p.x,p.y,scale,clock].every(Number.isFinite)||scale<=0)return;
   const {x,y,size}=CITY_FITTINGS[tier][ability];
   c.save();c.translate(p.x,p.y);c.scale(scale,scale);
   if(camp.feintUntil>clock)c.globalAlpha*=.32;
   else if(ability==='wood'&&(camp.rampartUntil??0)>clock)c.globalAlpha*=.85;
-  drawCityAttachment(c,ability,x,y+size/2,size);
+  if(hasPreviewArt(ability)){
+    drawCityAttachment(c,ability,x,y+size/2,size);c.restore();return;
+  }
+  const side=Math.abs(x),width=(ability==='wood'?size:ability==='grain'?size*1.28:ability==='stone'?size*1.30:ability==='fire'?size*.88:size*1.08);
+  const at=ability==='drum'?0:ability==='stone'?side:x;
+  const h=ability==='tower'?size*1.52:ability==='wood'?size*.38:width;
+  const bottom=ability==='drum'?10:ability==='tower'?12:ability==='wood'?22:19;
+  const art=ability==='stone'?(firing&&!reduced?'stone-high':'stone-low'):`prop-${ability}` as const;
+  c.shadowColor='#160B04C8';c.shadowBlur=4;c.shadowOffsetY=1.5;
+  if(!drawArt(c,art,at-width/2,bottom-h,width,h,'bottom'))drawCityAttachment(c,ability,x,y+size/2,size);
+  else if(ability==='fire'){
+    drawArt(c,art,side-width/2,bottom-h,width,h,'bottom');
+    if(!reduced)for(const dx of [-side,side]){
+      const t=(clock/1100+(dx>0?.5:0))%1;
+      c.save();c.globalAlpha*=.42*(1-t);c.fillStyle='#291F17';
+      c.beginPath();c.arc(dx+3*t,bottom-h-8*t,1.5+2*t,0,2*Math.PI);c.fill();c.restore();
+    }
+  }
   c.restore();
 }
 

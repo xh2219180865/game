@@ -7,7 +7,7 @@ import {DAILY_FIRST_WIN_MERIT} from './daily.ts';
 import {selectHighlight,type BattleReview,type BattleHighlight,type HighlightId} from './battle-review.ts';
 export {HIGHLIGHTS,type HighlightId} from './battle-review.ts';
 import {participationMinimumMs,type MatchDuration} from './pace.ts';
-import {defaultCosmetics,knownWins,syncCosmetics,syncResultUnlocks,type Cosmetics,type TitleId,type SkinId} from './cosmetics.ts';
+import {BANNERS,defaultCosmetics,knownWins,SKINS,syncCosmetics,syncResultUnlocks,type BannerId,type Cosmetics,type TitleId,type SkinId} from './cosmetics.ts';
 import type { ActiveCardId, Battle, BattleResult, CardId, MapId, TopologyTemplate, BasePassiveId, PassiveCardId, PassiveLevels } from './types.ts';
 
 export const PASSIVE_IDS: BasePassiveId[] = ['farming','logistics','fortification'];
@@ -92,6 +92,7 @@ export interface Settlement {
   firstRandomMerit?:number;
   newManeuvers?:ActiveCardId[];
   newCosmetics?:(TitleId|SkinId)[];
+  newBanners?:BannerId[];
   bonusMerit?:number;
   review?:BattleReview & {strategyStats:NonNullable<Battle['strategyStats']>};
   campaignCode?:string;
@@ -116,21 +117,27 @@ export interface ProgressFields {
   unlockedPassives:string[];
   /** Rank-gated layers and reserved IDs, separate from the original banner counters. */
   extraPassiveLevels:Record<string,number>;
+  lastHighlightAt?:Partial<Record<HighlightId,number>>;
+  comboCounts?:Partial<Record<import("./strategy-combos.ts").ComboId,number>>;
   highlightCounts:Record<HighlightId,number>;
   firstHighlightAt?:Partial<Record<HighlightId,number>>;
   medals:HighlightId[];
   dailyChallenge:{date:string;best:WeekBest}|null;
   weeklyStarterBonusClaimed:boolean;
   tutorialLessons:TutorialLessonId[];
+  claimedRankLevels?:number[];
+  strategyShards?:number;
+  strategyStars?:Partial<Record<ActiveCardId,number>>;
+  freeDrawDate?:string;
+  trialStrategy?:ActiveCardId|null;
 }
 interface BaseProfile {
-  puzzleBest?:import('./puzzles.ts').PuzzleBest;
   firstRandomUsedOn?:string;
   cosmetics:Cosmetics;
   generation:string; nextMatchSequence:number; rankPoints:number; highestRankPoints:number; tutorialFirstWins:MapId[]; unlockedCardIds:CardId[];
   firstDragCompleted:boolean; formalCompleted:number; weekId:string; passiveLevels:PassiveLevels; qualifiedArenaWins:number;
   maxObservedWeek:string; maxObservedTime:number; activeMatch:Match|null; latestResult:Settlement|null; choice:Choice|null;
-  settings:{sound:boolean;music:boolean;vibration:boolean;reducedMotion:boolean};
+  settings:{sound:boolean;music:boolean;vibration:boolean;reducedMotion:boolean;doubleUpgrade?:boolean;slowAim?:boolean;compactDamage?:boolean};
   strategyLoadout?:ActiveCardId[];
   manualLoadout?:ActiveCardId[];
   weeklyRecord?:WeeklyRecord;
@@ -172,7 +179,6 @@ export function observeTime(p:Profile,now:number):'same'|'changed'|'backward' {
   const week=weekIdAt(now);
   if(week<p.maxObservedWeek)return 'backward';
   p.maxObservedTime=Math.max(p.maxObservedTime,now);p.maxObservedWeek=week;
-  if(p.puzzleBest&&p.puzzleBest.date<beijingDateAt(p.maxObservedTime))delete p.puzzleBest;
   if(p.dailyChallenge&&p.dailyChallenge.date<beijingDateAt(p.maxObservedTime))p.dailyChallenge=null;
   if(week===p.weekId)return 'same';
   const previous=p.weeklyRecord,honors=makeWeeklyHonors(p);
@@ -239,15 +245,17 @@ export function firstRandomAward(pointsBefore:number,base:number):number{
 export function dailyFirstWinAward(pointsBefore:number,base:number):number{
   return Math.min(DAILY_FIRST_WIN_MERIT,Math.max(0,Number.MAX_SAFE_INTEGER-pointsBefore-base));
 }
-export const TIERED_MERIT = { champion:30, tied:20, second:15, third:5, minimumMs:participationMinimumMs() } as const;
+export const COMBO_BONUS_MERIT = 5;
+export const TIERED_MERIT = { champion:30, tied:20, second:15, third:8, fourth:5, minimumMs:participationMinimumMs() } as const;
 /** Participation rewards use simulation time; background and paused time never qualify. */
-export function tieredMerit(result:BattleResult|null,champion:boolean,participated:boolean,durationMs?:MatchDuration):number {
+export function tieredMerit(result:BattleResult|null,champion:boolean,participated:boolean,durationMs?:MatchDuration,uniqueCombos=0):number {
   if(!result||!participated||!Number.isSafeInteger(result.atMs)||result.atMs<0)return 0;
-  if(champion)return TIERED_MERIT.champion;
+  const comboExtra=Math.min(3,Math.max(0,uniqueCombos))*COMBO_BONUS_MERIT;
+  if(champion)return TIERED_MERIT.champion+comboExtra;
   if(result.atMs<participationMinimumMs(durationMs))return 0;
-  if(result.playerRank===1&&result.independentWinner===null)return TIERED_MERIT.tied;
-  // Placement merit is independent of choice grants; future runner-up pity belongs there.
-  return result.playerRank===2?TIERED_MERIT.second:result.playerRank===3?TIERED_MERIT.third:0;
+  if(result.playerRank===1&&result.independentWinner===null)return TIERED_MERIT.tied+comboExtra;
+  const rank=result.playerRank===2?TIERED_MERIT.second:result.playerRank===3?TIERED_MERIT.third:TIERED_MERIT.fourth;
+  return rank+comboExtra;
 }
 
 export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement['settlementKind'],random:()=>number):Settlement {
@@ -264,9 +272,10 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
   const qualified=formal&&kind==='natural'&&b.result?.independentWinner==='P'&&b.hasPlayerDispatch;
   const lessonVictory=match.modeId==='tutorial'&&kind==='natural'&&b.result?.independentWinner==='P';
   const firstDrill=lessonVictory&&b.mapId==='L04'&&lessonOpen(p,b.mapId)&&!lessonWon(p,b.mapId);
+  const uniqueCombos=formal&&kind==='natural'?(match.review?.combos?.length??0):0;
   const delta=firstDrill?Math.min(DRILL_MERIT,Number.MAX_SAFE_INTEGER-p.rankPoints):
-    formal&&kind==='natural'?tieredMerit(b.result,qualified,b.hasPlayerDispatch,b.pace?.durationMs):0;
-  const tiedReward=formal&&kind==='natural'&&delta===TIERED_MERIT.tied;
+    formal&&kind==='natural'?tieredMerit(b.result,qualified,b.hasPlayerDispatch,b.pace?.durationMs,uniqueCombos):0;
+  const tiedReward=formal&&kind==='natural'&&b.result?.playerRank===1&&b.result.independentWinner===null&&b.hasPlayerDispatch&&b.result.atMs>=participationMinimumMs(b.pace?.durationMs);
   const daily=b.dailyAffix!==undefined?{date:beijingDateAt(match.realStartedAt),merit:0}:undefined;
   const firstRandomMerit=!daily&&match.firstRandom&&formal&&kind==='natural'&&b.hasPlayerDispatch&&
     !match.challengeCode&&b.topology?.version===5&&p.firstRandomUsedOn===beijingDateAt(match.realStartedAt)
@@ -304,9 +313,17 @@ export function settleMatch(p:Profile,matchId:string,now:number,kind:Settlement[
     result.review={...match.review,kinds:[...match.review.kinds],strategyStats:{...b.strategyStats}};
   }
   if(formal&&kind==='natural'&&b.result){
+    const shardGain=qualified?15:b.result.playerRank<=2?10:6;
+    p.strategyShards=Math.min(Number.MAX_SAFE_INTEGER,(p.strategyShards??0)+shardGain);
+    if(p.trialStrategy)p.trialStrategy=null;
+    for(const combo of match.review?.combos??[]){
+      const counts=p.comboCounts??={};
+      counts[combo.id]=Math.min(Number.MAX_SAFE_INTEGER,(counts[combo.id]??0)+(combo.count??1));
+    }
     const highlight=selectHighlight(b.result,b.highlights,result.review!.reversed);
     if(highlight){
       result.highlight=highlight;
+      (p.lastHighlightAt??={})[highlight.id]=result.settledAt;
       // An existing medal without a date has no recoverable first settlement.
       if(p.highlightCounts[highlight.id]===0&&!p.medals.includes(highlight.id)){
         (p.firstHighlightAt??={})[highlight.id]=result.settledAt;
@@ -353,6 +370,29 @@ export function claimChoice(p:Profile,id:string,cardId:CardId,now:number):boolea
   c.selected=cardId as PassiveCardId;c.state='claimed';if(p.latestResult?.matchId===c.matchId)p.latestResult.resultAcknowledged=true;
   return true;
 }
+export const COMMANDER_LEVELS=[
+  {level:1,name:'新卒',points:0},
+  {level:2,name:'伍长',points:30},
+  {level:3,name:'军司马',points:70},
+  {level:4,name:'都尉',points:120},
+  {level:5,name:'校尉',points:180},
+  {level:6,name:'中郎将',points:260},
+  {level:7,name:'偏将军',points:360},
+  {level:8,name:'车骑将军',points:480},
+  {level:9,name:'骠骑将军',points:620},
+  {level:10,name:'镇国大将军',points:800},
+] as const;
+export function commanderProgress(points:number){
+  let idx=0;
+  for(let i=COMMANDER_LEVELS.length-1;i>=0;i--)if(points>=COMMANDER_LEVELS[i]!.points){idx=i;break;}
+  const current=COMMANDER_LEVELS[idx]!,next=COMMANDER_LEVELS[idx+1]??null;
+  const span=next?next.points-current.points:1;
+  const earned=next?points-current.points:span;
+  const remaining=next?Math.max(0,next.points-points):0;
+  const nextSkin=SKINS.find(s=>s.merit>points)??null;
+  const nextBanner=BANNERS.find(b=>b.merit>points)??null;
+  return {level:current.level,maxLevel:COMMANDER_LEVELS.length,name:current.name,nextName:next?.name??null,earned,needed:span,progress:next?Math.min(1,earned/span):1,remaining,nextSkin,nextBanner};
+}
 export const MERIT_PER_LEVEL=30;
 const LEVELS_PER_RANK=5;
 export const RANKS=['新卒','军司马','都尉','校尉','中郎将','偏将军','车骑将军','骠骑将军','大将军'].map((name,index)=>({
@@ -367,6 +407,6 @@ export function rankProgress(points:number){
   return {level,tier,current,next,grade,earned,remaining:remaining<=Number.MAX_SAFE_INTEGER-points?remaining:null};
 }
 export function rankName(points:number):string {
-  const {current,grade}=rankProgress(points);
-  return grade===0?current.name:`${current.name} · ${grade} 级`;
+  const cp=commanderProgress(points);
+  return `Lv.${cp.level} ${cp.name}`;
 }

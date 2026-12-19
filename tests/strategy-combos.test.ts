@@ -38,7 +38,7 @@ const hits=(events:BattleEvent[])=>events.flatMap(e=>e.combo?[e.combo]:[]);
 
 function scenario(id:ComboId,miss=false){
   if(id==='raid'){
-    const b=field();cast(b,'feint');advanceBattle(b,miss?2119:2118);
+    const b=field(false,24);cast(b,'feint');advanceBattle(b,miss?2119:2118);
     return {b,at:send(b,4,true).arrivalAtMs};
   }
   if(id==='cutoff'){
@@ -49,8 +49,14 @@ function scenario(id:ComboId,miss=false){
     return {b,at};
   }
   if(id==='firestorm'){
-    const b=field(false,miss?6:25);cast(b,'feint');cast(b,'barrage');
-    return {b,at:1000};
+    const b=field(false,miss?6:25);
+    if(!miss)cast(b,'feint');
+    return {b,at:1000,castNow:()=>cast(b,'barrage')};
+  }
+  if(id==='muster'){
+    const b=field(true,25);
+    if(!miss)cast(b,'mobilize');
+    return {b,at:1000,castNow:()=>cast(b,'supply')};
   }
   if(id==='return'){
     const b=field(true,50,'recall'),at=send(b,3).arrivalAtMs;
@@ -78,8 +84,17 @@ function scenario(id:ComboId,miss=false){
 // Replay each batch twice to exercise the same cursor as GameSession.
 for(const id of Object.keys(COMBOS) as ComboId[])test(id+' uses actual outcomes and survives pause and duplicate delivery',()=>{
   for(const miss of [false,true]){
-    const {b,at}=scenario(id,miss);
+    const sc=scenario(id,miss) as {b:Battle;at:number;castNow?:()=>BattleEvent[]};
+    const {b,at,castNow}=sc;
     const review=newBattleReview(b),owners=new Map(b.camps.map(c=>[c.id,c.owner]));
+    if(castNow){
+      const events=castNow();validateBattle(b);
+      assert.deepEqual(hits(events),miss?[]:[id]);
+      observeReview(review,owners,events);const copy=structuredClone(review);
+      observeReview(review,owners,events);assert.deepEqual(review,copy);assert.ok(validReview(review,b.gameMs));
+      assert.deepEqual(review.combos??[],miss?[]:[{id,atMs:b.gameMs,eventId:events.find(e=>e.combo)!.id,targetId:target}]);
+      continue;
+    }
     const ref=structuredClone(b),expected=advanceBattle(ref,at);
     const events=advanceBattle(b,at-1);
     b.status='paused';assert.deepEqual(advanceBattle(b,at),[]);
@@ -111,15 +126,16 @@ test('fire evidence is scoped to one player cast, regardless of hit order',()=>{
 
 test('the last burn belongs to the ending cast, even when the next cast is already queued',()=>{
   const b=field(false,0);cast(b,'feint');cast(b,'feint',target,'E2');
-  advanceBattle(b,6000);cast(b,'supply',target,'E1');cast(b,'barrage');
-  assert.deepEqual(hits(advanceBattle(b,7000)),['firestorm']);
+  advanceBattle(b,6000);cast(b,'supply',target,'E1');
+  const events=cast(b,'barrage');
+  assert.deepEqual(hits(events),['firestorm']);
   assert.equal(camp(b).fireHit,undefined);
 });
 
 test('a first burn and forced capture at the same millisecond give one capture credit',()=>{
   const b=field(false,0);cast(b,'feint');advanceBattle(b,1119);
   const at=send(b,4,true).arrivalAtMs;assert.equal(at,6000);
-  advanceBattle(b,at-1);cast(b,'supply',target,'E1');cast(b,'barrage');
+  advanceBattle(b,at-1);cast(b,'supply',target,'E1');
   const events=advanceBattle(b,at);
   assert.equal(b.strategyStats!.burned,1);assert.deepEqual(hits(events),['raid']);
   assert.equal(camp(b).fireHit,undefined);
@@ -175,10 +191,10 @@ test('cutoff declines a dead column or a contested slowdown, raid takes priority
 test('tampered pending evidence and invalid or duplicate review records fail validation',()=>{
   const {b}=scenario('fortress');b.armies[0]!.suppliedAgainst=b.nextEventId;
   assert.throws(()=>validateBattle(b),/援军组合/);
-  const {b:fire}=scenario('firestorm');camp(fire).fireHit!.kind='both';
+  const {b:fire}=scenario('firestorm');advanceBattle(fire,1000);camp(fire).fireHit!.kind='both';
   assert.throws(()=>validateBattle(fire),/火攻组合/);
   const review=newBattleReview(fire),item={id:'raid',eventId:1,targetId:target,atMs:1};
-  for(const combos of [[item,item],[{...item,id:'constructor'}],[{...item,eventId:999}],[{...item,atMs:2}],[null]]){
+  for(const combos of [[item,item],[{...item,count:-1}],[{...item,count:2}],[{...item,id:'constructor'}],[{...item,eventId:999}],[{...item,atMs:2}],[null]]){
     assert.equal(validReview({...review,combos},1),false);
   }
 });
@@ -197,11 +213,11 @@ test('the saved battle notice, report and review agree without changing any care
   session.profile=reload();session.page='battle';
   for(const [width,height] of [[390,844],[280,508]] as const){
     v.viewport={width,height,top:0,bottom:0};session.profile.settings.reducedMotion=width===280;
-    assert.match(draw(0),/奇袭破城/);
-    assert.match(draw(5000),/奇袭破城/);
+    assert.match(draw(0),/烈焰奇袭/);
+    assert.match(draw(5000),/烈焰奇袭/);
   }
   session.match!.battle.gameMs+=1800;
-  assert.doesNotMatch(draw(5001),/奇袭破城/);
+  assert.doesNotMatch(draw(5001),/烈焰奇袭/);
   b.hasPlayerDispatch=true;b.status='finished';
   b.result={reason:'last-camp',atMs:at,playerRank:1,independentWinner:'P',ranks:{P:1,E1:2},
     stats:[{faction:'P',camps:3,troops:40,rank:1},{faction:'E1',camps:0,troops:0,rank:2}]};
@@ -209,11 +225,21 @@ test('the saved battle notice, report and review agree without changing any care
   settleMatch(control,b.id,now,'natural',()=>.2);
   const r=settleMatch(p,b.id,now,'natural',()=>.2);
   assert.equal(settleMatch(p,b.id,now,'natural',()=>.5),r);
-  const copy=structuredClone(p);delete copy.latestResult!.review!.combos;
-  assert.deepEqual(copy,control);assert.deepEqual(p.medals,['sweep']);assert.equal(p.highlightCounts.sweep,1);
+  assert.deepEqual(p.comboCounts,{raid:1});assert.equal(p.lastHighlightAt?.sweep,now);
+  const invalid=reload();invalid.comboCounts!.raid=-1;assert.throws(()=>validateProfile(invalid),/连携次数/);
+  assert.equal(p.rankPoints,control.rankPoints+5);assert.equal(p.medals.includes('sweep'),true);assert.equal(p.highlightCounts.sweep,1);
   session.profile=reload();session.page='result';v.viewport={width:390,height:844,top:44,bottom:34};
-  assert.match(draw(6000),/奇袭破城/);v.regions.find(r=>r.id==='result-details')!.run();
-  assert.match(draw(6100),/奇袭破城/);
+  assert.match(draw(6000),/烈焰奇袭/);v.regions.find(r=>r.id==='result-details')!.run();
+  assert.match(draw(6100),/烈焰奇袭/);
   r.review!.combos![0]!.atMs=at+1;
   assert.throws(()=>validateProfile(p),/战报过程/);
+});
+
+test('repeat combos keep their last timestamp, count each committed event once',()=>{
+  const {b}=scenario('raid'),review=newBattleReview(b);
+  const first=review.lastEventId+1;
+  const events:BattleEvent[]=[0,1].map(i=>({type:'card',combo:'raid',faction:'P',id:first+i,targetId:target,atMs:10+i}));
+  observeReview(review,new Map(),events);observeReview(review,new Map(),events);
+  assert.deepEqual(review.combos,[{id:'raid',count:2,eventId:first+1,targetId:target,atMs:11}]);
+  assert.ok(validReview(review,12));
 });

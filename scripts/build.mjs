@@ -1,13 +1,14 @@
+import {SOUND_ROOT} from '../src/platform/sound-bank.ts';
 import { GAME_TITLE } from '../src/game-title.ts';
 import { readGameHtml } from './game-html.mjs';
 import { build, transform } from 'esbuild';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { artPaths, artDefine } from './city-art.mjs';
-import { syncArt, checkWechatPackageSize, WECHAT_PACKAGE_LIMIT } from './wechat-package.mjs';
+import { syncArt, checkWechatPackageSize, WECHAT_PACKAGE_LIMIT, WECHAT_TOTAL_LIMIT } from './wechat-package.mjs';
+import { SUBPACKAGE_ART_PATHS, WECHAT_SUBPACKAGE_NAME, WECHAT_SUBPACKAGE_ROOT } from '../src/render/subpackage-art.ts';
 
-for(const destination of ['dist/browser','dist/wechat']){
-  await syncArt(destination,artPaths);
-}
+await syncArt('dist/browser',artPaths);
+await syncArt('dist/wechat',artPaths,{name:WECHAT_SUBPACKAGE_NAME,root:WECHAT_SUBPACKAGE_ROOT,paths:SUBPACKAGE_ART_PATHS});
 
 await mkdir('dist/browser',{recursive:true});
 await build({define:artDefine,entryPoints:['src/platform/browser.ts'],outfile:'dist/browser/game.js',bundle:true,format:'esm',target:'es2022',sourcemap:true,minify:false});
@@ -42,9 +43,6 @@ const internalFields=[
   'savedAt','savingReroll','selectDaily','selectDifficulty','selectDuration','selectMap','selectStrategies',
   'selectedTemplate','setLeaderboardSync','startFormal','store','temporary','today','trackMaintenance',
   'transaction','watchReward','weekBoundary','weekNotice',
-  // Puzzle previews and temporary runs never enter a save.
-  'puzzle','puzzlePage','puzzlePreview','puzzleReport','puzzleSite','todayPuzzle','openPuzzle','startPuzzle',
-  'positions','solution','opening','practice','steps','waves','waitingStart','beginPuzzleClock',
   // GameView and local UI state
   'activeAccents','activeCard','armyLabels','board','boardHeaderHeight','boardScale','box','button',
   'cachedBoundary','campBadge','campDetailCard','campRate','campSummary','campUpgradeReady','cardHintY',
@@ -66,6 +64,23 @@ const internalFields=[
   'playAfterResult','conquestHome','reportCache','routeLabel','reportRewards','toggleResultDetails',
   'returnToConquest','showHelp','cancelLostRelay','armyBadges','toggleDeck','homeInvite','maneuverTarget',
   'drawNeutralSentry','bgmVoices','bgmStep','bgmNextAt','bgmMode','musicTick','stopMusic','stopEffects','removeBgm','emitBgm',
+  'tacticCast','ladder','aiming','captionW','captionY','openLessons','atlasStages','libraryGrid',
+  'preparationPresets','preparationOptions','distances','obstacles','targets','complete','finished','strength','motion',
+  'backlash','frames','record','report','minimum','charged','surface','cleared','topTwo','moving','others','weight',
+  'volleyDamage','axis','note','seal','goal','line','cost','slot','lastY','camp','army','hint','tags',
+  'rim','base','reduced','percent','present','labels','enemy1','resume',
+  'rangePath','rankSummary','lessonRows','rankSheet',
+  'statusTop','ownTroops','survivors','retained','normalMs','captured','defender','drawProjectiles','drawEdges',
+  'reinforcement','abandonChoice','defenderTroop','previewShift','lastUniform','clipBottom','clipTop',
+  'dispatched','reserveTop','attacker','ambushed','sideCue','sideCount','unitScale','requestCode',
+  'remainingMs','projectiles','targetLines','relayLines','sampleCamps','difference',
+  'attackMarchAt','campId','firstRandomAvailable','heatTarget','helpScroll','inspect','lastRefund','lessonOrigin',
+  'libraryFacts','loadoutCard','openWardrobe','perArmy','perSecond','primaryAction','project','refundMs',
+  'reportScroll','rewardScroll','voices','burnPerSecond','burstPercent','chargePercent','combinedPercent',
+  'guardReductionPercent','slowPercent','suppressed','aiDifficulty','aimRemainder','appearanceKind',
+  'atlasSelection','campOwners','compareRewards','editingDeck','leaveInvitation','lessonsExpanded',
+  'libraryReturnScroll','maximum','preparationScroll','profileTab','started',
+  'togglePreparationLibrary','togglePreparationOptions','radius','cards','prize',
   'alternative','tease','chapter','subtitle','milestone','accent','created','settlingInterval','openingInterval',
   'strongNeutralAt','settlingUntil','openingUntil','reserveHeading','formation','anchor',
   'columns','column','starters','preferredAttackFloor','cancelLabel','thresholdReduction','mobilizeAt',
@@ -92,57 +107,59 @@ const nativeKeys=[
   'ellipse','rotate','drawImage','lineCap','lineJoin','bezierCurveTo','createRadialGradient','shadowOffsetX','shadowOffsetY',
   'fillStyle','strokeStyle','beginPath','addColorStop','lineWidth','lineTo','globalAlpha','restore',
   'stroke','fillRect','moveTo','quadraticCurveTo','translate','createLinearGradient','closePath','setLineDash',
-  'setValueAtTime','disconnect','currentTime','frequency',
+  'setValueAtTime','disconnect','currentTime','frequency','replace','finally','connect','padStart','unshift','onended',
+  'setClipboardData','createOscillator','createGain','shareAppMessage','statusBarHeight','onWindowResize','showShareMenu',
+  'vibrateShort','postMessage','windowWidth','destination','split','shift','clear','test','imul','createCanvas','getContext','setTransform',
 ];
 // Computed keys reuse the same strings in object literals and property access.
-// Serialized fields, including puzzle scores, keep their original spelling.
+// Serialized fields keep their original spelling.
 const sharedKeys=[
-  'action','aiFirstAt','aiInterval','aiMinimum','archivedWeeks','atan2','attackMarchAt','banner','barracks',
-  'barrage','beginner','bestWins','body','budget','bulwark','call','campId','captureTroops','ceil',
+  'action','aiFirstAt','aiInterval','aiMinimum','archivedWeeks','atan2','banner','barracks',
+  'barrage','beginner','bestWins','body','budget','bulwark','call','captureTroops','ceil',
   'changedTouches','checksum','combo','combos','completed','cooldown','createWebAudioContext','damage',
   'detail','diversion','duration','enabled','event','eventId','extraCaptureMs','failed','farming','feint',
-  'field','fireHit','firstDrill','firstHighlightAt','firstRandom','firstRandomAvailable',
+  'field','fireHit','firstDrill','firstHighlightAt','firstRandom',
   'formalCompletedAfter','formalCompletedBefore','freeze','getLaunchOptionsSync',
   'getMenuButtonBoundingClientRect','getOpenDataContext','getSystemInfoSync','getWindowInfo','grantQuantity',
-  'guardMs','heatTarget','helpScroll','highestRankPointsAfter','identifier','image','inherited',
-  'initialCount','inspect','join','keys','kinds','lastEventId','lastRefund','lastSuccessAt','lastWeekId',
-  'lastWeekWins','left','lesson','lessonOrigin','libraryFacts','loadoutCard','logistics','march',
+  'guardMs','highestRankPointsAfter','identifier','image','inherited',
+  'initialCount','join','keys','kinds','lastEventId','lastSuccessAt','lastWeekId',
+  'lastWeekWins','left','lesson','logistics','march',
   'maximumMerit','medals','merit','meritAfter','meritBefore','meritPerLayer','meritPerWin','message',
-  'mobilize','onShareAppMessage','openWardrobe','pace','parse','perArmy','perSecond','player','poisson',
-  'primary','primaryAction','project','qualifiedTriggers','radial','rampart','random','recall','refreshed',
-  'refundMs','reportScroll','reset','resolve','reversed','rewardScroll','river','roads','ruleRevision',
+  'mobilize','onShareAppMessage','pace','parse','player','poisson',
+  'primary','qualifiedTriggers','radial','rampart','random','recall','refreshed',
+  'reset','resolve','reversed','river','roads','ruleRevision',
   'rulesetId','safeArea','sequence','setUserCloudStorage','settledAt','sharpshooter','short','size','splice',
   'spoils','start','startWeekId','stratagem','supplied','supply','suspend','themeId','then','toISOString',
-  'toString','totalWins','trailing','tutorialLessons','upgrade','voices','windowHeight',
-  'active','aiMargin','aiVersion','best','burnPerSecond','burstPercent','chargeBonus','chargePercent',
-  'combinedPercent','date','edge','equipped','guardReductionPercent','highlights','inspired',
+  'toString','totalWins','trailing','tutorialLessons','upgrade','windowHeight',
+  'active','aiMargin','aiVersion','best','chargeBonus',
+  'date','edge','equipped','highlights','inspired',
   'maneuverMastery','maneuverVersion','maxObservedWeek','nextAiAtMs','nextEntityId','nextMatchSequence',
   'ordinarySpeedPoints','peakCamps','rankedCommitment','readyAt','returnEvent','right','roadId',
-  'score','shortestOrderMs','slowPercent','speed','suppressed','target','troop','weekBest',
-  'affixIds','aiDifficulty','aiLastUpgradeAt','aimRemainder','appearanceKind','appliedMerit','atMs',
-  'atlasSelection','battle','blocked','bonusMerit','bottom','campOwners','captureCooldownMs','card',
-  'champions','charging','compareRewards','conquest','cooldownRefundMs','credit','daily','delayMs',
-  'delete','editingDeck','error','exponentialRampToValueAtTime','fireWarnings','firstDragCompleted',
+  'score','shortestOrderMs','speed','target','troop','weekBest',
+  'affixIds','aiLastUpgradeAt','appliedMerit','atMs',
+  'battle','blocked','bonusMerit','bottom','captureCooldownMs','card',
+  'champions','charging','conquest','cooldownRefundMs','credit','daily','delayMs',
+  'delete','error','exponentialRampToValueAtTime','fireWarnings','firstDragCompleted',
   'fixedChoices','flatMap','fortification','from','generation','globalCompositeOperation','height',
-  'highlight','highlightCounts','indexOf','kind','layers','leaveInvitation','lessonsExpanded',
-  'libraryReturnScroll','lifetimePassives','maneuverUses','match','maximum','name','newManeuvers',
+  'highlight','highlightCounts','indexOf','kind','layers',
+  'lifetimePassives','maneuverUses','match','name','newManeuvers',
   'nextEventId','nextShotAtMs','oneCampAfterExpansion','openedStage','optedIn','orderRefunds','orders',
-  'pendingWins','pixelRatio','playerFire','points','preparationScroll','profileTab','puzzleBest',
-  'puzzleRun','qualified','rampartBlocked','rank','rankDeltaRequested','reduction','requestedMerit',
-  'result','rushedAgainst','save','scale','seed','segments','settings','started','state','stats',
-  'strategyLoadout','suppliedAgainst','syncStatus','targetChanged','tier','togglePreparationLibrary',
-  'togglePreparationOptions','triggered','troopType','type','unlockSnapshot','unlockedCardIds','values',
+  'pendingWins','pixelRatio','playerFire','points',
+  'qualified','rampartBlocked','rank','rankDeltaRequested','reduction','requestedMerit',
+  'result','rushedAgainst','save','scale','seed','segments','settings','state','stats',
+  'strategyLoadout','suppliedAgainst','syncStatus','targetChanged','tier',
+  'triggered','troopType','type','unlockSnapshot','unlockedCardIds','values',
   'volleySkipReason','weeklyRecord','width','writtenAt',
-  'selected','crossings','threshold','source','review','radius','title','cardId','choiceId','acknowledged',
+  'selected','crossings','threshold','source','review','title','cardId','choiceId','acknowledged',
   'passiveMilestoneVersion','defenseCredit','realStartedAt','manualLoadout','playerDispatched',
   'rankPointsAfter','starterBonus','barrageArmies','weeklyStarterBonusClaimed','speedLimit','multiplier',
   'gameMs','feintUntil','leaderboard','passiveLevels','deadlineMs','armies',
   'independentWinner','ability','highestRankPoints','tutorial','playerRank','maneuver',
   'eliminated','firstRandomMerit','matchId','mapId','dailyAffix','amount',
-  'denominator','departedAtMs','choice','bonusBudget','campaignCode','volleyCheckAtMs',
+  'departedAtMs','choice','bonusBudget','campaignCode','volleyCheckAtMs',
   'status','firstRandomUsedOn','position','settlementKind','factions','cosmetics','untilMs',
   'weeklyHonors','rankPointsBefore','rankDeltaApplied','unlockedPassives',
-  'unlockedTitles','numerator','returning','volleyState','formalCompleted','ambushes','revision',
+  'unlockedTitles','returning','volleyState','formalCompleted','ambushes','revision',
   'extraPassiveLevels','unlockedSkins','newCosmetics','modeId','spreadUntil',
   'qualifiedArenaWins','template','tuningVersion','version',
   'reason','engagementVersion','troops','rankPoints','weekId','passives','difficulty','specialNeutralCityId',
@@ -151,7 +168,8 @@ const sharedKeys=[
   'latestResult','tutorialFirstWins','activeMatch','arrivalAtMs','resultAcknowledged',
   'awaitingFirstDispatch','lastActionSequence','hasPlayerDispatch','strategyVersion','dailyChallenge',
   'challengeCode','relayTargetId','candidateIds','maxObservedTime','recallUntil','unlockedActiveManeuvers','music',
-  'summary','valid','cards','stone','tower','grain','archery','guandu','ambush','first','protection','danger','prize'];
+  'summary','valid','stone','tower','grain','archery','guandu','ambush','first','protection',
+  'homeId','burned','fair','casts','danger','numerator','denominator','playerSkin','comboTag'];
 nativeKeys.push(...sharedKeys);
 const aliases=Object.fromEntries(nativeKeys.map(key=>[key,'__wxCanvas_'+key]));
 const minifyWechat={format:'iife',target:'es2020',minify:true,charset:'utf8'};
@@ -185,7 +203,7 @@ const literals=[
   'poisson','integrity','cancel-relay','active','selected','map-reroll','left','ability-','random',
   'stretch','result-home','quiet','pause','nav-mansion','nav-library','command','camp-fort-3','fx-flame',
   'deadline','invitation','forfeit','field-tent','challenges','atlas','appearance','formal','bottom',
-  'friendly','backward','puzzle','diversion','claimed','bulwark','arrow','wood','plain','guard','drum',
+  'friendly','backward','diversion','claimed','bulwark','arrow','wood','plain','guard','drum',
   'spoils','banner','tactical','mountain','loading','hulao','daily','cover','cooldown','compact','chibi',
   'string','boolean','fire','function','pass','object','date','spark','back','title','enemy','again','smoke',
   'ranks','sine','iron','elite','paused','refund','rock','merit','number','normal','tc-v1','changed',
@@ -201,6 +219,10 @@ const literals=[
   '城数与总兵力相同','公平挑战','六境皆定','保存中…','每日一图','稍后领 · 回首页','请选择己方营地','首课通关后解锁',
   'assets/props/prop_tower.png','assets/props/prop_stone.png','assets/props/prop_grain.png',
   'assets/props/prop_fire.png','assets/props/prop_wood.png','assets/props/prop_drum.png',
+  '未解锁','兵势','passive-claim','volley-skipped','虎牢关','arrows','ironWall','copied',
+  'Invalid passive layers','Invalid random sample','Invalid weekly assets','粘贴完整战役令',
+  'contain','presets','zeroDamage','700 13px sans-serif','700 11px sans-serif','700 15px sans-serif',
+  'abandoned','连船预警异常','铁壁仍在生效','继续好友挑战','关闭营地详情','关闭兵法详情','清除本地存档',
 ];
 const names=Object.fromEntries(literals.map((value,i)=>[value,`__wxValue${i}`]));
 const pooled=marked.replace(new RegExp(`"(${literals.join('|')})"(?!:)`,'g'),(_,value)=>` ${names[value]} `);
@@ -214,8 +236,8 @@ await build({entryPoints:['src/platform/wechat-boot.ts'],outfile:'dist/wechat/ga
 for(const file of ['game.js.map','game-core.js.map'])await rm(`dist/wechat/${file}`,{force:true});
 const openDataContext='weekly-board';
 await build({entryPoints:['src/platform/wechat-open-data.ts'],outfile:`dist/wechat/${openDataContext}/index.js`,bundle:true,format:'iife',target:'es2015',minify:true});
-await writeFile('dist/wechat/game.json',JSON.stringify({deviceOrientation:'portrait',showStatusBar:false,openDataContext},null,2)+'\n');
+await writeFile('dist/wechat/game.json',JSON.stringify({deviceOrientation:'portrait',showStatusBar:false,openDataContext,subpackages:[{name:WECHAT_SUBPACKAGE_NAME,root:WECHAT_SUBPACKAGE_ROOT+'/'},{name:'audio',root:SOUND_ROOT+'/'}]},null,2)+'\n');
 await writeFile('dist/wechat/project.config.json',JSON.stringify({description:`${GAME_TITLE}本地核心验证包，真实 AppID 与平台能力待验证`,projectname:'four-banners',compileType:'game',miniprogramRoot:'./',setting:{es6:false,minified:false,urlCheck:true}},null,2)+'\n');
 console.log('WeChat build: dist/wechat/ (AppID and device validation pending)');
 const result=await checkWechatPackageSize('dist/wechat');
-console.log(`WeChat package: ${result.bytes} / ${WECHAT_PACKAGE_LIMIT} bytes (${(result.bytes/1024/1024).toFixed(2)} MiB), ${result.files.length} files`);
+console.log(`WeChat package: ${result.bytes} / ${WECHAT_PACKAGE_LIMIT} bytes main (${(result.bytes/1024/1024).toFixed(2)} MiB), ${result.totalBytes} / ${WECHAT_TOTAL_LIMIT} bytes total (${(result.totalBytes/1024/1024).toFixed(2)} MiB), ${result.files.length} files`);

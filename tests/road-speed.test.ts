@@ -1,3 +1,5 @@
+import {fairInvitation as fairRules,parseCampaign as parseRules,encodeCampaign as encodeRules} from '../src/core/campaign.ts';
+const fairCode=(input:string)=>encodeRules(fairRules(parseRules(input)!));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
@@ -94,7 +96,7 @@ for(const target of ['N2','N4'])test(target+' ambush entry, expiry, extension, r
     const b=setup(),s=camp(b,'P1'),t=camp(b,target),id=roadId(t.id,s.id);
     b.ambushes=[{faction:'E1',roadId:id,untilMs:1800}];
     const preview=dispatchPreview(b,s,t,march),a=send(b,'P1',target,march),speed=a.speed;
-    assert.ok(preview.ambushed);assert.equal(a.arrivalAtMs,preview.travelMs);
+    assert.equal(preview.ambushed,false);assert.ok(a.arrivalAtMs>preview.travelMs);
     assert.ok(a.maneuver!.segments.some(leg=>leg.untilMs===1800));
     const split=structuredClone(b),events=advanceBattle(b,1900);
     const steps=[];for(let ms=19;ms<=1900;ms+=19)steps.push(...advanceBattle(split,ms));
@@ -146,7 +148,7 @@ test('import, preview, save, pause, resume and share keep the exact challenge, l
   s.profile!.conquest={inherited:2,best:{}};
   assert.ok(s.importCampaign(code));s.selectDifficulty('beginner');
   assert.deepEqual(s.nextTopology,{version:7,template:'pass',seed:202});assert.equal(await s.start('A02',false,trial),false);
-  assert.ok(s.importCampaign(code));assert.equal(s.preparationCode(),code);
+  assert.ok(s.importCampaign(code));assert.equal(s.preparationCode(),fairCode(code));
   const preview=s.formalPreview;
   assert.equal(dispatchPreview(preview,camp(preview,'P1'),camp(preview,'N2'),false).travelMs,6447);
   assert.ok(await s.startFormal(),s.error);assert.ok(await s.action({kind:'dispatch',sourceId:'A02-P1',targetId:'A02-N2'}));

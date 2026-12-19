@@ -24,9 +24,10 @@ export function giltRim(c:CanvasRenderingContext2D):CanvasGradient{
   return rim;
 }
 export const PLAQUE_ABILITY_WIDTH=22;
-const PIGMENTS={P:['#AA3025','#731D18'],E:['#275FC2','#183D83'],E1:['#275FC2','#183D83'],E2:['#206C38','#16522A'],E3:['#9E6C0C','#805409'],neutral:['#645C50','#37322D']} as const;
+const PIGMENTS={P:['#9E2A2B','#641C1D'],E:['#2B4C7E','#1A3152'],E1:['#2B4C7E','#1A3152'],E2:['#2E5E4E','#193C33'],E3:['#8F650E','#664608'],neutral:['#4A4640','#332F2B']} as const;
 export const plaquePigment=(id:FactionId|null)=>PIGMENTS[id??'neutral'];
-const CAPACITY_RIM={P:'#CA8E76',E:'#8DA8C9',E1:'#8DA8C9',E2:'#9CAF82',E3:'#EAB447',neutral:'#C0AE92'} as const;
+// Use the lighter gilt along the edge and darken the centre for warm-white numerals.
+const CAPACITY_RIM={P:'#CA8E76',E:'#8DA8C9',E1:'#8DA8C9',E2:'#9CAF82',E3:'#E8BA4A',neutral:'#C0AE92'} as const;
 export const capacityRim=(id:FactionId|null)=>CAPACITY_RIM[id??'neutral'];
 export const badgeMetal=(id:FactionId|null)=>id===null||id==='E3'?capacityRim(id):PLAQUE.iron;
 const gradients=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();

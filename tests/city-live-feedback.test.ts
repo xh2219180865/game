@@ -49,7 +49,7 @@ test('fire suppression switches a staffed wood fort to innate guard protection o
     const {b,target,send}=field();target.type='fort';
     if(suppressed)assert.ok(applyBattleAction(b,{kind:'card',cardId:'feint',faction:'P',targetId:target.id,sequence:1}).ok);
     const events=advanceBattle(b,send(2).arrivalAtMs),arrival=events.find(e=>e.type==='arrival')!;
-    assert.equal(arrival.defenderLoss,suppressed?18:16);
+    assert.equal(arrival.defenderLoss,suppressed?16:12);
     const feedback=new CityAbilityFeedback();feedback.consume(b,events);
     assert.equal(feedback.frame(target,b.gameMs)?.kind,suppressed?'guard':'wood');
     assert.equal(feedback.frame(target,b.gameMs+900),undefined);
@@ -61,7 +61,7 @@ test('a fully absorbed arrow flashes armour at impact without inventing a loss o
   source.ability='tower';source.nextShotAtMs=1;
   target.type='fort';target.x=source.x+85;target.feintUntil=6000;
   const events=advanceBattle(b,1),hit=events.find(e=>e.type==='tower-shot')!;
-  assert.equal(hit.protection,'guard');assert.equal(target.defenseCredit,9000);
+  assert.equal(hit.protection,'guard');assert.equal(target.defenseCredit,8000);
   assert.ok(!events.some(e=>e.type==='garrison-loss'));
   const f=new CityAbilityFeedback(),at=hit.atMs+CITY_FLIGHT_MS.tower;
   f.consume(b,events);assert.equal(f.frame(target,at-1),undefined);
@@ -92,6 +92,13 @@ test('all weapons skip suppressed ticks, and can fire on the exact expiry bounda
     const {b,target,send}=field();send();
     target.ability=kind;target.feintUntil=3000;target.nextShotAtMs=active?3000:2999;
     const shots=advanceBattle(b,3000).filter(e=>e.type==='tower-shot');
+    if(kind==='fire'){
+      assert.deepEqual(shots,[]); // approaching, outside the oil radius at expiry
+      assert.equal(target.nextShotAtMs,active?3000:2999);
+      const hit=advanceBattle(b,b.armies[0]!.arrivalAtMs).find(e=>e.type==='tower-shot');
+      assert.ok(hit&&hit.atMs>3000);assert.equal(target.nextShotAtMs,hit.atMs+weaponInterval(kind,target.tier));
+      continue;
+    }
     assert.deepEqual(shots.map(e=>e.ability),active?[kind]:[]);
     assert.equal(target.nextShotAtMs,(active?3000:2999)+weaponInterval(kind,target.tier));
   }
@@ -131,7 +138,7 @@ test('each city switches sides before a simultaneous shot and starts a fresh int
     const events=advanceBattle(b,at);
     assert.equal(target.owner,'P');assert.equal(target.ability,ability);
     assert.equal(target.feintUntil,0);assert.equal(target.defenseCredit,0);
-    assert.equal(target.nextShotAtMs,kind?at+weaponInterval(kind,target.tier):null);
+    assert.equal(target.nextShotAtMs,kind==='fire'?at:kind?at+weaponInterval(kind,target.tier):null);
     assert.ok(!events.some(e=>e.type==='tower-shot'));
   }
 });

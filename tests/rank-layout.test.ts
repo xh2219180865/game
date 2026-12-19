@@ -42,15 +42,15 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`comma
       }
       const tab=v.regions.find(r=>r.id===page);assert.ok(tab,page);tab.run();
       if(page==='profile-rank'){
-        assert.match(render(),/军衔不影响战力/);
+        assert.match(render(),/晋升解锁军团外观/);
         assert.match(v.regions.find(r=>r.id===page)!.label,/收起军衔门槛/);
       }
       if(page==='profile-chronicle'){
         const text=render();
         assert.ok(text.includes(mode==='new'?'已获 0 / 6':'已获 2 / 6'));
         if(mode!=='new')assert.match(text,/首次 2026-01-02.*首次日期未记录/);
-        assert.match(text,/未获.*一轮箭雨.*至少 2 队.*25 点.*120 秒.*10 秒.*总兵力.*策略组合/);
-        v.wheel(2000);render();assert.ok(d.texts.some(t=>t.text==='千里驰援'&&t.visible));
+        assert.ok(text.includes('尚未获得'));assert.match(text,/一轮箭雨.*至少 2 队.*25 点.*120 秒.*10 秒.*总兵力.*策略组合/);
+        v.wheel(2000);render();assert.ok(d.texts.some(t=>t.text==='千里驰援 · 战术高光 · 急行增援守城'&&t.visible));
         for(const name of [...Object.values(HIGHLIGHTS),...Object.values(COMBOS).map(c=>c[0])])assert.ok(text.includes(name));
         v.wheel(-2000);
       }

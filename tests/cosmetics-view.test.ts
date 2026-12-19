@@ -15,7 +15,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`perma
  press('profile-appearance');
  for(const kind of ['title','banner','skin']){
    press('appearance-'+kind);
-   for(let i=0;i<30;i++){
+   for(let i=0;i<50;i++){
      h.draw();h.v.regions.forEach(r=>{seen.add(r.id);assert.ok(r.x>=0&&r.x+r.w<=width!&&r.h>=44&&r.w>=44);});
      h.d.texts.filter(t=>t.visible).forEach(t=>texts.add(t.text));h.v.wheel(20);
    }
@@ -23,7 +23,7 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`perma
  for(const t of TITLES)assert.ok(seen.has('title-'+t.id));
  for(const t of BANNERS)assert.ok(seen.has('banner-'+t.id));
  for(const skin of SKINS)assert.ok(seen.has('skin-'+skin.id));
- assert.match([...texts].join(''),/主帅资料.*主帅名帖.*行军战旗.*军阵外观/);assert.equal(JSON.stringify(h.s.profile),before);
+ assert.match([...texts].join(''),/主帅资料.*主帅名帖.*军衔战旗.*主帅皮肤/);assert.equal(JSON.stringify(h.s.profile),before);
  h.v.regions.find(r=>r.id==='back')!.run();assert.equal(h.s.page,'home');
 });
 test('preparation contains no ad entry even when the optional reward service is enabled',async()=>{
@@ -36,24 +36,24 @@ test('all trail skins render moving armies without changing battle state, event 
  for(const skin of SKINS){h.s.profile!.cosmetics!.skin=skin.id;h.draw();assert.equal(JSON.stringify(b),before);regions.push(JSON.stringify(h.v.regions.map(({id,x,y,w,h})=>({id,x,y,w,h}))));}assert.equal(regions[0],regions[1]);assert.equal(regions[1],regions[2]);
 });
 
-test('profile tabs reveal locked titles, banner claims and skin progress without writes',async()=>{
+test('profile tabs reveal locked titles, rank banners and 4-troop skin progress without writes',async()=>{
  const {s,v,d,draw}=await harness(390,844);
  const p=s.profile!;p.rankPoints=p.highestRankPoints=29;
- p.cosmetics={version:1,title:'rookie',skin:'iron',unlockedTitles:['rookie'],unlockedSkins:['iron'],lifetimePassives:{farming:2,logistics:0,fortification:0}};
+ p.cosmetics={version:1,title:'rookie',skin:'iron',banner:'plain',unlockedTitles:['rookie'],unlockedSkins:['iron'],unlockedBanners:['plain'],lifetimePassives:{farming:2,logistics:0,fortification:0}};
  const before=JSON.stringify(p);
  const tap=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,'missing '+id);v.down(1,r.x+r.w/2,r.y+r.h/2);v.up(1,r.x+r.w/2,r.y+r.h/2);draw();};
  const text=()=>d.texts.filter(t=>t.visible).map(t=>t.text).join('');
- draw();tap('mansion');tap('profile-rank');assert.match(text(),/军司马.*还需 1 军功/);
+ draw();tap('mansion');tap('profile-rank');assert.match(text(),/伍长.*还需 1 军功/);
  tap('profile-appearance');assert.match(text(),/江东火神.*29 \/ 30.*0 \/ 1/);
  tap('title-firelord');assert.equal(s.busy,0);
- tap('appearance-banner');assert.match(text(),/金穗军旗.*屯田.*2 \/ 3/);tap('banner-farming');
- tap('appearance-skin');assert.match(text(),/赤壁火纹.*29 \/ 60.*0 \/ 2/);tap('skin-ember');
+ tap('appearance-banner');assert.match(text(),/赤炎牙旗.*29\/30/);tap('banner-ember');
+ tap('appearance-skin');assert.match(text(),/赤壁炎军.*29\/70.*0\/2/);tap('skin-ember');
+ for(const troop of ['infantry','archer','cavalry','guard','all'] as const)tap('troop-'+troop);
  assert.equal(s.busy,0);assert.equal(JSON.stringify(s.profile),before);
 });
 
 test('three equipped items survive reload; stale tabs and a failed change preserve the last saved outfit',async()=>{
  const {s,v,draw,failWrite,data}=await harness(390,844);
- s.profile!.cosmetics.lifetimePassives!.farming=3;
  const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,id);return r;};
  const tap=(id:string)=>{find(id).run();draw();};
  const save=async(id:string)=>{
@@ -62,11 +62,11 @@ test('three equipped items survive reload; stale tabs and a failed change preser
  };
  draw();tap('mansion');tap('current-title');
  const stale=find('title-tiger');tap('appearance-banner');stale.run();assert.equal(s.busy,0);
- await save('banner-farming');assert.match(find('banner-farming').label,/已装备/);
+ await save('banner-tiger');assert.match(find('banner-tiger').label,/已装备/);
  tap('appearance-title');await save('title-firelord');assert.match(find('title-firelord').label,/已装备/);
  tap('appearance-skin');await save('skin-ember');assert.match(find('skin-ember').label,/已装备/);
  const saved=structuredClone(s.profile!.cosmetics);
- assert.deepEqual([saved.title,saved.banner,saved.skin],['firelord','farming','ember']);
+ assert.deepEqual([saved.title,saved.banner,saved.skin],['firelord','tiger','ember']);
  await s.load();draw();assert.deepEqual(s.profile!.cosmetics,saved);assert.equal(s.profile!.rankPoints,600);
  tap('mansion');tap('current-title');const bytes=[...data];failWrite();await save('title-tiger');
  assert.equal(s.page,'recovery');assert.deepEqual(s.profile!.cosmetics,saved);assert.deepEqual([...data],bytes);
@@ -75,25 +75,24 @@ test('three equipped items survive reload; stale tabs and a failed change preser
 
 test('active matches prevent all three changes from a profile opened at home',async()=>{
  const {s,v,draw,data}=await harness(390,844);
- s.profile!.cosmetics.lifetimePassives!.farming=3;
  assert.ok(await s.start('L01'));await s.pause('home');draw();
  const before=structuredClone(s.profile),bytes=[...data];
  const tap=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,id);r.run();draw();};
  tap('mansion');tap('profile-appearance');
- for(const [kind,item]of [['title','firelord'],['banner','farming'],['skin','ember']]){
+ for(const [kind,item]of [['title','firelord'],['banner','tiger'],['skin','ember']]){
    tap('appearance-'+kind);const id=kind+'-'+item;
    assert.match(v.regions.find(r=>r.id===id)!.label,/战后换/);tap(id);assert.equal(s.busy,0);
  }
  assert.deepEqual(s.profile,before);assert.deepEqual([...data],bytes);
 });
 
-test('banner unlock notice opens the banner collection without equipping or changing the claim',async()=>{
+test('settlement rank-banner unlock notice opens the banner collection without equipping',async()=>{
  const {s,v,draw,data}=await harness(390,844),p=s.profile!;
- p.cosmetics.lifetimePassives!.farming=3;p.passiveLevels.farming=1;
- p.choice={choiceId:'claim',matchId:'last',kind:'passive',grantQuantity:1,candidateIds:['farming'],unlockSnapshot:['farming'],weekId:p.weekId,state:'claimed',selected:'farming'};
+ p.latestResult={matchId:'m1',modeId:'arena-four',mapId:'A01',settlementKind:'natural',settledAt:1796356800000,qualified:true,rankDeltaRequested:30,rankDeltaApplied:30,rankPointsBefore:10,rankPointsAfter:40,winsBefore:0,winsAfter:1,fixedChoices:[],resultAcknowledged:false,newBanners:['ember'],result:{independentWinner:'P',playerRank:1,atMs:60000,reason:'all-camps',stats:[{faction:'P',camps:9,troops:120,rank:1}],ranks:{P:1,E1:2,E2:3,E3:4}}};
+ s.page='result';
  const before=structuredClone(p),bytes=[...data];
- v.present({kind:'passive-claim',choiceId:'claim',cardId:'farming',before:0,after:1});draw();
- v.regions.find(r=>r.id==='reward-banner')!.run();draw();assert.equal(s.page,'ranks');
- assert.match(v.regions.find(r=>r.id==='banner-farming')!.label,/金穗军旗，装备/);
- v.escape();draw();assert.equal(s.page,'home');assert.deepEqual(s.profile,before);assert.deepEqual([...data],bytes);
+ draw();
+ v.regions.find(r=>r.id==='wardrobe-banner-ember')!.run();draw();assert.equal(s.page,'ranks');
+ assert.match(v.regions.find(r=>r.id==='banner-ember')!.label,/赤炎牙旗，装备/);
+ v.escape();draw();assert.equal(s.page,'result');assert.deepEqual(s.profile,before);assert.deepEqual([...data],bytes);
 });

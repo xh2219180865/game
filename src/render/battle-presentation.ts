@@ -86,12 +86,13 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
   // March eligibility uses base travel time. The actual route may cross a slowing zone.
   let ambushed=false;
   if(!reason&&target&&b.ambushes?.length){
-    const army=planDeparture(b,source,target,actor,sent,speed,travelMs,march);
+    const visible={...b,ambushes:b.ambushes.filter(z=>z.faction===actor.id||z.triggered)};
+    const army=planDeparture(visible,source,target,actor,sent,speed,travelMs,march);
     if(army.maneuver){
       travelMs=army.arrivalAtMs-b.gameMs;
-      normalMs=march?planDeparture(b,source,target,actor,sent,ordinary,normalMs,false).arrivalAtMs-b.gameMs:travelMs;
+      normalMs=march?planDeparture(visible,source,target,actor,sent,ordinary,normalMs,false).arrivalAtMs-b.gameMs:travelMs;
       const entry=ambushEntry(army);
-      ambushed=b.ambushes.some(z=>z.faction!==actor.id&&z.roadId===roadId(source.id,target.id)&&z.untilMs>entry);
+      ambushed=visible.ambushes.some(z=>z.faction!==actor.id&&z.roadId===roadId(source.id,target.id)&&z.untilMs>entry);
     }
   }
   let towerIds:string[]=[];

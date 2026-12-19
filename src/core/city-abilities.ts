@@ -5,15 +5,21 @@ import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, Topology
 
 export const WOOD_PERCENT=20, DRUM_PERCENT=25;
 export const drumBonus=(inspired:number)=>Math.floor(inspired*DRUM_PERCENT/100);
-export const FIRE_OIL={radius:30,targets:3,damage:2} as const;
-export function weaponDamage(kind:'tower'|'stone'|'fire',tier:Tier):number {
-  return kind==='tower'?1:kind==='stone'?tier+2:FIRE_OIL.damage;
+export const FIRE_OIL={radius:36,targets:3,percent:15,min:3,max:8,charge:2,slowPercent:30,slowMs:2500,interval:8000} as const;
+export const STONE={range:135,interval:4500,percent:12,bonus:2,max:8,radius:22,splashPercent:50,siegeMs:6000,siegeDamage:2} as const;
+export function weaponDamage(kind:'tower'|'stone'|'fire',count:number,charging=false):number {
+  if(kind==='tower')return 1;
+  if(kind==='stone')return Math.min(STONE.max,Math.ceil(count*STONE.percent/100)+STONE.bonus);
+  return Math.max(FIRE_OIL.min,Math.min(FIRE_OIL.max,Math.ceil(count*FIRE_OIL.percent/100)))+(charging?FIRE_OIL.charge:0);
+}
+export function arrowDamage(raw:number,guard:boolean):number{
+  return guard&&raw>0?Math.max(1,Math.floor(raw*(100-ENGAGEMENT_V1.arrowReductionPercent)/100)):raw;
 }
 export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; description: string; color: string }> = {
   tower: { label:'塔', name:'箭塔', description:`持续射击附近敌军，每箭削减 ${weaponDamage('tower',1)} 兵。`, color:'#D4B276' },
-  stone: { label:'石', name:'投石车', description:`集中攻击单个目标，射速慢，每次削减 ${weaponDamage('stone',1)}～${weaponDamage('stone',3)} 兵。`, color:'#ACB8C4' },
+  stone: { label:'石', name:'投石车', description:`远程抛射重创敌军并范围溅射；无敌军来袭时自动炮击相邻敌城守军。`, color:'#ACB8C4' },
   wood: { label:'木', name:'拒马木垒', description:`本城驻军受到的伤害减少 ${WOOD_PERCENT}%，出城后失效。`, color:'#B7A075' },
-  fire: { label:'火', name:'猛火油', description:`灼烧附近最多 ${FIRE_OIL.targets} 支敌军，每队损失 ${FIRE_OIL.damage} 兵。`, color:'#E99452' },
+  fire: { label:'火', name:'猛火油', description:`敌军临城时喷火灼伤 ${FIRE_OIL.percent}% 兵力（${FIRE_OIL.min}–${FIRE_OIL.max} 兵）并减速 ${FIRE_OIL.slowPercent}% 持续 ${FIRE_OIL.slowMs/1000} 秒，克制急行。`, color:'#E99452' },
   drum: { label:'鼓', name:'战鼓', description:`从本城出征，攻城伤害提高 ${DRUM_PERCENT}%。`, color:'#D86C54' },
   grain: { label:'粮', name:'粮仓', description:`粮草充足，本城产兵速度提高 ${GRAIN_PERCENT}%。`, color:'#CDBD70' },
 };
@@ -107,9 +113,9 @@ export function weaponOf(b:Pick<Battle,'ruleRevision'>, c:Camp):'tower'|'stone'|
   return ability==='tower'||ability==='stone'||ability==='fire'?ability:undefined;
 }
 export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
-  return kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?4800-(tier-1)*300:3200-(tier-1)*200;
+  return kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?STONE.interval:FIRE_OIL.interval;
 }
-export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?TOWER_RANGE:kind==='stone'?105:82; }
+export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?TOWER_RANGE:kind==='stone'?STONE.range:FIRE_OIL.radius; }
 /** Innate guard armour is separate from (and not silenced with) city abilities. */
 export function guardReduction(b:Pick<Battle,'engagementVersion'|'ruleRevision'>,c:Pick<Camp,'type'|'owner'>):number{
   return b.engagementVersion===1&&c.owner&&c.type==='fort'?ENGAGEMENT_V1.guardReductionPercent:0;
@@ -126,21 +132,21 @@ export function bulwarkLayers(b:DefenseRules,c:Camp):number{
   return b.tuningVersion===1&&c.owner==='P'?b.factions.find(f=>f.id==='P')?.passives.bulwark??0:0;
 }
 /** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
-export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true):number {
+export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true,pierceGuard=false):number {
   if(!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
   const rule=RAMPART;
-  const protection=includeInnate?garrisonProtection(b,c,defenders):undefined;
-  const innate=protection==='wood'?WOOD_PERCENT:protection==='guard'?ENGAGEMENT_V1.guardReductionPercent:0;
+  const wood=includeInnate&&c.ability==='wood'&&c.feintUntil<=b.gameMs?WOOD_PERCENT:0;
+  const guard=includeInnate&&!pierceGuard?guardReduction(b,c):0;
   const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;
   const recall=includeRecall&&b.strategyVersion===1&&defenders>0&&(c.recallUntil??0)>b.gameMs?RECALL.reduction:0;
   const layers=bulwarkLayers(b,c);
   const passive=layers?asNumber(passiveGain('bulwark',layers,b)):0;
-  return Math.max((100-rule.maximum)*100,Math.round((100-innate)*(100-Math.max(rampart,recall))*(1-passive)));
+  return Math.max((100-rule.maximum)*100,Math.round((100-wood)*(100-guard)/100*(100-Math.max(rampart,recall))*(1-passive)));
 }
 /** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
-export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison):number {
+export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison,pierceGuard=false):number {
   if(raw<=0)return 0;
-  const multiplier=defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders);
+  const multiplier=defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders,true,true,pierceGuard);
   if(multiplier===10000)return raw;
   const scaled=raw*multiplier+(c.defenseCredit??0);
   c.defenseCredit=scaled%10000;

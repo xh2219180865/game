@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
@@ -53,7 +54,7 @@ test('MD4 preserves metadata from preview to saved match and result without chan
   for(const f of restored.match!.battle.factions)f.nextAiAtMs=240001;
   restored.tick(1);await idle(restored);assert.equal(restored.error,'');
   const result=restored.profile!.latestResult!;
-  assert.equal(result.challengeCode,challenge);
+  assert.equal(result.challengeCode,fairCode(challenge));
   assert.deepEqual(parseCampaign(result.campaignCode)!.topology,topology);
   validateProfile(restored.profile);
   result.challengeCode=encodeCampaign(base);assert.throws(()=>validateProfile(restored.profile),/挑战战报/);
@@ -61,15 +62,15 @@ test('MD4 preserves metadata from preview to saved match and result without chan
 test('imported campaign preserves old topology version, match conditions and saved comparison through reload',async()=>{
   const h=await harness();assert.ok(h.s.importCampaign(code()));assert.equal(h.s.page,'prepare');assert.equal(h.s.nextTopology.version,2);assert.equal(h.s.matchDuration,240000);assert.equal(h.s.aiDifficulty,'normal');
   assert.ok(await h.s.startFormal());const b=h.s.match!.battle;assert.deepEqual(b.topology,parseCampaign(code())!.topology);assert.deepEqual(b.factions[0]!.passives,{farming:0,logistics:0,fortification:0},'shared numbers never grant assets');
-  assert.equal(h.s.match!.challengeCode,code());assert.ok(await h.s.action({kind:'card',cardId:'rampart',targetId:b.camps.find(c=>c.owner==='P')!.id}));assert.equal(h.s.match!.review!.casts,1);await h.s.pause();
-  const restored=h.make();await restored.load();assert.equal(restored.page,'pause');assert.equal(restored.match!.challengeCode,code());assert.equal(restored.match!.review!.casts,1);validateProfile(restored.profile);
+  assert.equal(h.s.match!.challengeCode,fairCode(code()));assert.ok(await h.s.action({kind:'card',cardId:'rampart',targetId:b.camps.find(c=>c.owner==='P')!.id}));assert.equal(h.s.match!.review!.casts,1);await h.s.pause();
+  const restored=h.make();await restored.load();assert.equal(restored.page,'pause');assert.equal(restored.match!.challengeCode,fairCode(code()));assert.equal(restored.match!.review!.casts,1);validateProfile(restored.profile);
   await restored.resume();restored.match!.battle.gameMs=239999;for(const f of restored.match!.battle.factions)f.nextAiAtMs=240001;restored.tick(1);await idle(restored);
-  const r=restored.profile!.latestResult!;assert.equal(restored.match,null);assert.equal(r.challengeCode,code());assert.equal(r.review!.casts,1);assert.equal(parseCampaign(r.campaignCode)!.score!.atMs,240000);validateProfile(restored.profile);
+  const r=restored.profile!.latestResult!;assert.equal(restored.match,null);assert.equal(r.challengeCode,fairCode(code()));assert.equal(r.review!.casts,1);assert.equal(parseCampaign(r.campaignCode)!.score!.atMs,240000);validateProfile(restored.profile);
 });
 test('copy before departure matches the exact new map; invalid imports and active-game links do not replace play',async()=>{
   const h=await harness();h.s.selectMap('poisson','random');const copied=h.s.preparationCode()!;assert.equal(h.s.preparationCode(),copied);assert.equal(h.s.importCampaign('broken'),false);assert.equal(h.s.preparationCode(),copied);
   const profile=structuredClone(h.s.profile);assert.equal(await h.s.start('A03',false,h.s.nextTopology,'broken'),false);assert.equal(await h.s.start('A03',false,h.s.nextTopology,code()),false);assert.deepEqual(h.s.profile,profile);assert.equal(h.s.error,'');
-  await h.s.startFormal();assert.deepEqual(campaignFromBattle(h.s.match!.battle),parseCampaign(copied));const before=structuredClone(h.s.match);
+  await h.s.startFormal();assert.deepEqual(campaignFromBattle(h.s.match!.battle,true),parseCampaign(copied));const before=structuredClone(h.s.match);
   assert.ok(h.s.importCampaign(code()));assert.deepEqual(h.s.match,before);assert.equal(h.s.deferredChallenge,code());
 });
 test('changing imported settings exits comparison; failed action does not count a cast',async()=>{

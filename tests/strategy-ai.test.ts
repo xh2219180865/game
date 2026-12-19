@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceSimulation, chooseAiAction, cloneBattle } from '../src/core/ai.ts';
+import { advanceSimulation, chooseAiAction, cloneBattle, publicSnapshot } from '../src/core/ai.ts';
 import { advanceBattle, applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
 import { roadId } from '../src/core/maneuvers.ts';
 import { tacticCooldown } from '../src/core/tactics.ts';
@@ -17,25 +17,37 @@ function trap(b:Battle,from='E3') {
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'ambush',targetId:roadId(camp(b,from).id,'A02-N4'),sequence:1,faction:'P'}).ok);
 }
 
-test('the pass AI predicts an ambushed charge at its actual arrival',()=>{
-  for(const current of [true,false]){
-    const b=pass(current);
-    advanceSimulation(b,12000);trap(b);
-    const saved=cloneBattle(b),events=advanceSimulation(b,16928).filter(e=>e.faction==='E3');
-    assert.deepEqual(events.map(e=>[e.atMs,e.type,e.amount]),[[12900,'dispatch',22],[16400,'upgrade',10],[16928,'arrival',16],[16928,'capture',8]]);
-    for(let t=12250;t<16928;t+=250)advanceSimulation(saved,t);
-    advanceSimulation(saved,16928);assert.deepEqual(saved,b);
-  }
+for(const difficulty of ['beginner','normal','elite'] as const)test(difficulty+' ignores hidden zones and the private movement schedule until first contact',()=>{
+  const b=pass();b.ai!.difficulty=difficulty;
+  const army={kind:'dispatch',sourceId:'A02-E3',targetId:'A02-N4',faction:'E3',sequence:1} as const;
+  const clear=cloneBattle(b);
+  trap(b);
+  assert.equal(publicSnapshot(b,'E3').ambushes!.length,0);
+  assert.equal(publicSnapshot(b,'P').ambushes!.length,1);
+  assert.deepEqual(chooseAiAction(b,'E3'),chooseAiAction(clear,'E3'));
+  assert.ok(applyBattleAction(b,army).ok&&applyBattleAction(clear,army).ok);
+  const entry=b.armies[0]!.maneuver!.segments[1]!.atMs;
+  const before=cloneBattle(b);
+  assert.deepEqual(publicSnapshot(b,'E3').armies,clear.armies);
+  assert.deepEqual(chooseAiAction(b,'E3'),chooseAiAction(clear,'E3'));
+  assert.deepEqual(b,before);
+  advanceBattle(b,entry-1);assert.equal(publicSnapshot(b,'E3').ambushes!.length,0);
+  const events=advanceBattle(b,entry);assert.ok(events.some(e=>e.reason==='ambush'&&e.amount!>0));
+  assert.equal(publicSnapshot(b,'E2').ambushes![0]!.triggered,true);
+  assert.ok(publicSnapshot(b,'E3').armies[0]!.arrivalAtMs>clear.armies[0]!.arrivalAtMs);
+  advanceBattle(before,entry);assert.deepEqual(before,b);
 });
 
 test('a longer clear road can deliver relief earlier than the ambushed shortcut',()=>{
   const b=pass(),target=camp(b,'N4');
-  Object.assign(target,{owner:'E3',garrison:1,nextShotAtMs:3200});
+  Object.assign(target,{owner:'E3',garrison:1,nextShotAtMs:8000});
   Object.assign(camp(b,'N2'),{owner:'E3',garrison:40,nextShotAtMs:1700});
   camp(b,'E3').garrison=40;
   Object.assign(factionOf(b,'E3')!.orders!.readyAt,{rampart:10000,supply:10000});
   trap(b);
   assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:'A02-P1',targetId:target.id,sequence:2,faction:'P'}).ok);
+  assert.equal(chooseAiAction(b,'E3')?.sourceId,'A02-E3');
+  b.ambushes![0]!.triggered=true;
   const action=chooseAiAction(b,'E3');
   assert.ok(action?.kind==='dispatch'&&action.march);assert.equal(action.sourceId,'A02-N2');
   assert.ok(applyBattleAction(b,action).ok);advanceBattle(b,3750);
@@ -61,12 +73,15 @@ test('a coordinated attack waits for the second, slowed column before grading th
 });
 
 function siege(garrison=28,current=true) {
-  const b=pass(current);advanceSimulation(b,12899);
+  const b=pass(current);
+  // This staged siege needs the original resource totals at 12.899 s.
+  b.factions.forEach(f=>f.nextAiAtMs+=5000);
+  advanceSimulation(b,12899);
   Object.assign(camp(b,'N4'),{owner:'P',garrison,nextShotAtMs:13200});
   return b;
 }
 for(const order of ['feint','barrage'] as const)test(`normal AI prepares a short charge with ${order} on separate turns and pays both cooldowns`,()=>{
-  const b=siege(),actor=factionOf(b,'E3')!,ready=actor.orders!.readyAt,seq=actor.lastActionSequence;
+  const b=siege(order==='barrage'?22:28),actor=factionOf(b,'E3')!,ready=actor.orders!.readyAt,seq=actor.lastActionSequence;
   if(order==='barrage')ready.feint=42000;
   const before=cloneBattle(b);
   const chosen=chooseAiAction(b,'E3');
@@ -90,7 +105,7 @@ test('the AI skips wasted, unavailable and illegal setups, and never adds them t
   camp(blocked,'E3').feintUntil=17500;
   const cooling=siege();factionOf(cooling,'E3')!.orders!.readyAt.march=23500;
   const beginner=siege();beginner.ai!.difficulty='beginner';
-  for(const b of [blocked,cooling,beginner,siege(40),siege(22)]){
+  for(const b of [blocked,cooling,beginner,siege(40),siege(14)]){
     const events=advanceSimulation(b,12900);
     assert.ok(!events.some(e=>e.faction==='E3'&&e.type==='card'&&(e.reason==='feint'||e.reason==='barrage')));
   }

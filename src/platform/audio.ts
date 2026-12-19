@@ -1,3 +1,4 @@
+import { CLIPS, clipPath, eventClip, type Clip } from './sound-bank.ts';
 import { decisiveStart, isDecisive } from '../core/pace.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
 
@@ -6,18 +7,29 @@ const BATTLE_NOTES=[146.8,220,174.6,196,220,261.6,293.7,220] as const;
 
 interface AudioParamPort {setValueAtTime(value:number,time:number):unknown;exponentialRampToValueAtTime(value:number,time:number):unknown}
 interface AudioNodePort {connect(destination:AudioNodePort):unknown;disconnect():void}
-interface OscillatorPort extends AudioNodePort {type:string;frequency:AudioParamPort;onended:((...args:never[])=>unknown)|null;start(at:number):void;stop(at?:number):void}
+interface VoiceNode extends AudioNodePort {onended:((...args:never[])=>unknown)|null;start(at:number):void;stop(at?:number):void}
+interface OscillatorPort extends VoiceNode {type:string;frequency:AudioParamPort}
+interface SampleNode extends VoiceNode {buffer:AudioBuffer|null;loop:boolean;playbackRate:{value:number}}
 interface GainPort extends AudioNodePort {gain:AudioParamPort}
 export interface AudioContextPort {
   state:string;currentTime:number;destination:AudioNodePort;
+  createBufferSource?():SampleNode;
+  decodeAudioData?(data:ArrayBuffer,ok:(value:AudioBuffer)=>void,fail:()=>void):Promise<AudioBuffer>|void;
   createOscillator():OscillatorPort;createGain():GainPort;
   resume():Promise<unknown>;suspend():Promise<unknown>;
 }
-interface Sound {key:string;frequency:number;end:number;duration:number;priority:number;wave:'sine'|'triangle';pulses?:number;volume?:number}
+interface Sound {key:string;clip?:Clip;frequency:number;end:number;duration:number;priority:number;wave:'sine'|'triangle';pulses?:number;volume?:number}
 function tone(key:string,priority:number,frequency:number,end:number,duration:number,wave:Sound['wave']='triangle'):Sound {
   return {key,priority,frequency,end,duration,wave};
 }
+const comboPitch:Record<NonNullable<BattleEvent['combo']>,number>={
+  raid:440,firestorm:587.33,fortress:392,muster:523.25,cutoff:493.88,return:659.25,relief:349.23,
+};
 export function eventSound(event:BattleEvent):Sound|null {
+  if(event.combo){
+    const pitch=comboPitch[event.combo];
+    return {...tone('combo',8.5,pitch,pitch*2,.36,'triangle'),pulses:3,volume:.085};
+  }
   if((event.rampartBlocked??0)>0)return tone('impact',5,1470,840,.12);
   switch(event.type){
     case 'result':
@@ -41,6 +53,7 @@ export function eventSound(event:BattleEvent):Sound|null {
       return event.reason==='friendly'?tone('arrival',2,330,392,.09):tone('arrival',2,180,130,.09);
     case 'army-loss': return event.reason==='ambush'&&(event.amount??0)>0?tone('impact',5,195,52,.15):null;
     case 'garrison-loss': return event.reason==='feint'&&(event.amount??0)>0?{...tone('burn',1,120,75,.12),volume:.012}:null;
+    case 'fire-spread': return tone('chain',6,670,140,.2);
     case 'tower-shot': return tone('arrow',2,650,180,.07);
     case 'volley': return tone('arrow',2,830,240,.1);
     default:return null;
@@ -63,7 +76,11 @@ export class GameAudio {
   private lastEvent=0;
   private previous:number|undefined;
   private lastAt=new Map<string,number>();
-  private voices:{osc:OscillatorPort;gain:GainPort;priority:number;end:number}[]=[];
+  private buffers=new Map<Clip,AudioBuffer>();
+  private readClip?: (path:string)=>Promise<ArrayBuffer>;
+  private loadingContext?:AudioContextPort;
+  private musicSource?:SampleNode;
+  private voices:{osc:VoiceNode;gain:GainPort;priority:number;end:number}[]=[];
   private bgmVoices:{osc:OscillatorPort;gain:GainPort;end:number}[]=[];
   private bgmStep=0;
   private bgmNextAt=0;
@@ -76,10 +93,34 @@ export class GameAudio {
   private onFailure:()=>void;
   constructor(createContext:()=>AudioContextPort=()=>new AudioContext(),now:()=>number=()=>Date.now(),onFailure:()=>void=()=>{}){this.createContext=createContext;this.now=now;this.onFailure=onFailure;}
   private reportFailure():void{if(this.failureReported)return;this.failureReported=true;try{this.onFailure();}catch{/* Reporting cannot block input. */}}
+  setSampleLoader(read:(path:string)=>Promise<ArrayBuffer>):void{
+    this.readClip=read;this.loadClips();
+  }
+  private loadClips():void{
+    const ctx=this.context,read=this.readClip;
+    if(!ctx?.decodeAudioData||!ctx.createBufferSource||!read||this.loadingContext===ctx)return;
+    this.loadingContext=ctx;this.buffers.clear();
+    // Decode off the input path. An unavailable file only affects its own cue.
+    const queue=[...CLIPS];
+    const worker=async()=>{
+      while(queue.length&&this.context===ctx){
+        const key=queue.shift()!;
+        try{
+          const bytes=await read(clipPath(key));
+          const buffer=await new Promise<AudioBuffer>((ok,fail)=>{
+            const result=ctx.decodeAudioData!(bytes,ok,fail);
+            result?.then(ok,fail);
+          });
+          if(this.context===ctx&&buffer.duration>0)this.buffers.set(key,buffer);
+        }catch{/* Keep the original fallback for this cue. */}
+      }
+    };
+    void worker();void worker();
+  }
   unlock():void {
     try{
       if(this.context?.state==='closed'){this.stop();this.context=null;this.resumePending=null;}
-      this.context??=this.createContext();
+      this.context??=this.createContext();this.loadClips();
       if((this.context.state==='suspended'||this.context.state==='interrupted')&&!this.resumePending){
         const ctx=this.context,pending=Promise.resolve(ctx.resume()).then(()=>{if(this.context===ctx&&ctx.state!=='running')this.reportFailure();}).catch(()=>this.reportFailure());
         this.resumePending=pending;void pending.then(()=>{if(this.resumePending===pending)this.resumePending=null;});
@@ -116,25 +157,40 @@ export class GameAudio {
     let sound=battle&&enabled&&this.previous!==undefined?drum(battle,this.previous):null;
     if(battle)this.previous=battle.gameMs;
     const seen=this.lastEvent;
-    let playerCapture=false;
+    let playerCapture=false,chosen:BattleEvent|undefined;
     for(const event of events){
       if(event.id<=seen)continue;
       this.lastEvent=Math.max(this.lastEvent,event.id);
       if(!enabled)continue;
       const candidate=eventSound(event);
-      if(candidate&&(!sound||candidate.priority>sound.priority))sound=candidate;
+      if(candidate&&(!sound||candidate.priority>sound.priority||candidate.key==='capture'&&sound.key==='capture'&&event.faction==='P')){
+        sound=candidate;chosen=event;
+      }
       if(event.type==='capture'&&event.faction==='P')playerCapture=true;
     }
     if(!enabled){this.stopEffects();return;}
     if(!sound)return;
     if(sound.key==='result')this.stopMusic();
     const current=()=>this.playedMatch===matchId&&this.restorationVersion===restorationVersion;
+    if(chosen){
+      const clip=eventClip(chosen);
+      sound.clip=chosen.combo?'combo_trigger':clip;
+      if(chosen.combo){
+        if(this.buffers.has(clip))this.afterResume({...sound,key:'finisher',clip},current);
+        // Layer a distinct rising interval over the recorded hit. Without the sample
+        // the main voice already synthesizes that interval.
+        if(this.buffers.has('combo_trigger'))this.afterResume({...sound,key:'overtone',clip:undefined,volume:.042},current);
+      }
+      if(chosen.reason==='feint'&&battle?.fireWarnings?.some(w=>w.sourceId===chosen!.targetId)&&this.buffers.has('fire_chain'))
+        this.afterResume({...sound,key:'chain',clip:'fire_chain'},current);
+    }
     this.afterResume(sound,current);
+    if(sound.clip&&this.buffers.has(sound.clip))return;
     if(sound.key==='upgrade')this.afterResume(tone('upgrade-ring',6,2630,2500,.10,'sine'),current);
     if(sound.key==='capture'&&playerCapture)this.afterResume(tone('capture-drum',8,140,55,.18,'sine'),current);
   }
   private emit(sound:Sound):void {
-    let osc:OscillatorPort|undefined,gain:GainPort|undefined,voice:GameAudio['voices'][number]|undefined;
+    let osc:VoiceNode|undefined,gain:GainPort|undefined,voice:GameAudio['voices'][number]|undefined;
     try{
       const ctx=this.context,now=this.now();if(!ctx||ctx.state!=='running'||now-(this.lastAt.get(sound.key)??-Infinity)<100)return;
       for(const expired of [...this.voices])if(expired.end<=ctx.currentTime)this.remove(expired,true);
@@ -143,8 +199,18 @@ export class GameAudio {
         this.remove(lowest,true);
       }
       this.lastAt.set(sound.key,now);
-      const start=ctx.currentTime;osc=ctx.createOscillator();gain=ctx.createGain();voice={osc,gain,priority:sound.priority,end:start+sound.duration+.01};
-      osc.type=sound.wave;osc.frequency.setValueAtTime(sound.frequency,start);osc.frequency.exponentialRampToValueAtTime(sound.end,start+sound.duration);
+      const start=ctx.currentTime;
+      const key=sound.clip??(sound.key==='drum'?'capture_flag':sound.key==='warning'?'tactic_mobilize':'ui_click');
+      const buffer=sound.key==='overtone'?undefined:this.buffers.get(key);
+      if(buffer&&ctx.createBufferSource){
+        const node=ctx.createBufferSource();osc=node;node.buffer=buffer;gain=ctx.createGain();
+        gain.gain.setValueAtTime(sound.key==='burn'?.04:sound.key==='click'?.19:sound.key==='finisher'?.24:.44,start);
+        voice={osc,gain,priority:sound.priority,end:start+buffer.duration};
+        osc.connect(gain);gain.connect(ctx.destination);this.voices.push(voice);
+        const active=voice;osc.onended=()=>this.remove(active,false);osc.start(start);this.failureReported=false;return;
+      }
+      const synth=ctx.createOscillator();osc=synth;gain=ctx.createGain();voice={osc,gain,priority:sound.priority,end:start+sound.duration+.01};
+      synth.type=sound.wave;synth.frequency.setValueAtTime(sound.frequency,start);synth.frequency.exponentialRampToValueAtTime(sound.end,start+sound.duration);
       // Repeated attacks share a single voice and end with the same oscillator.
       const pulses=sound.pulses??1,step=sound.duration/pulses;
       gain.gain.setValueAtTime(.0001,start);
@@ -158,7 +224,7 @@ export class GameAudio {
       this.reportFailure();
     }
   }
-  private releaseOscillator(osc:OscillatorPort,stop:boolean):void {
+  private releaseOscillator(osc:VoiceNode,stop:boolean):void {
     try{osc.onended=null;}catch{/* Best-effort native cleanup. */}
     if(stop)try{osc.stop();}catch{/* A native node may already have ended. */}
     try{osc.disconnect();}catch{/* Best-effort native cleanup. */}
@@ -190,6 +256,21 @@ export class GameAudio {
     if(!enabled||page==='pause'||page==='loading'||page==='recovery'||page==='result'||(page==='battle'&&!!battle?.result)){this.stopMusic();return;}
     const ctx=this.context;if(!ctx||ctx.state!=='running')return;
     const mode=page==='battle'&&battle?.status==='running'?(isDecisive(battle)?'decisive':'battle'):'camp';
+    const track=mode==='camp'?'camp':'battle',buffer=this.buffers.get(track);
+    if(this.musicSource&&(this.bgmMode==='camp')!==(mode==='camp'))this.stopMusic();
+    if(buffer&&ctx.createBufferSource){
+      try{
+        if(!this.musicSource){
+          this.stopMusic();
+          const node=ctx.createBufferSource();this.musicSource=node;node.buffer=buffer;node.loop=true;
+          const gain=ctx.createGain();this.musicGain=gain;
+          gain.gain.setValueAtTime(.22,ctx.currentTime);node.connect(gain);gain.connect(ctx.destination);
+          node.start(ctx.currentTime);
+        }
+        if(this.bgmMode!==mode)this.musicSource.playbackRate.value=mode==='decisive'?1.12:1;
+        this.bgmMode=mode;return;
+      }catch{this.stopMusic();this.buffers.delete(track);}
+    }
     const now=this.now();
     if(this.bgmMode!==mode){this.bgmMode=mode;this.bgmStep=0;this.bgmNextAt=now;}
     if(now<this.bgmNextAt)return;
@@ -203,7 +284,14 @@ export class GameAudio {
     }
   }
   stopEffects():void {this.stopVersion++;for(const voice of [...this.voices])this.remove(voice,true);}
-  stopMusic():void {for(const voice of [...this.bgmVoices])this.removeBgm(voice,true);this.bgmNextAt=0;this.bgmMode='';}
+  private musicGain?:GainPort;
+  stopMusic():void {
+    if(this.musicSource)this.releaseOscillator(this.musicSource,true);
+    try{this.musicGain?.disconnect();}catch{/* Native context already disposed. */}
+    this.musicSource=undefined;this.musicGain=undefined;
+    for(const voice of [...this.bgmVoices])this.removeBgm(voice,true);
+    this.bgmNextAt=0;this.bgmMode='';
+  }
   stop():void {this.stopEffects();this.stopMusic();}
   suspend():void {this.stop();try{if(this.context?.state==='running')void this.context.suspend().catch(()=>{});}catch{/* Audio failure cannot block a game pause. */}}
 }

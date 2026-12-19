@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {GameSession} from '../src/app/session.ts';
@@ -56,29 +57,28 @@ function view(s:GameSession,View=GameView){
 test('the complete route fits the safe area, handles locked previews and returns to the caller',async()=>{
   const {s,slots}=await setup(),before=[...slots],{d,v,tap,draw}=view(s);
   tap('home-atlas');assert.equal(s.page,'atlas');
-  for(const key of ['lessons','radial','pass','poisson','guandu','chibi','hulao','random','daily']){
+  for(const key of ['lessons','radial','pass','poisson','guandu','chibi','hulao']){
     const r=v.regions.find(r=>r.id==='atlas-'+key)!;
     assert.ok(r.h>=44&&r.y>=47&&r.y+r.h<=810,key);
   }
   const visible=(text:string)=>d.texts.some(t=>t.visible&&t.text===text);
-  assert.equal(d.texts.filter(t=>t.text==='未解锁').length,9);
+  assert.equal(d.texts.filter(t=>t.text==='未解锁').length,6);
   assert.ok(visible('中心重城 · 环路抢点'));
   tap('atlas-pass');assert.ok(visible('河道桥头 · 扼守要道'));
-  tap('atlas-poisson');assert.ok(visible('多路交错 · 箭塔分兵'));
+  v.wheel(-9999);draw();tap('atlas-poisson');assert.ok(visible('多路交错 · 箭塔分兵'));
   for(const [i,step] of ['通关新兵演武第 1 课','逐鹿中原派兵进前二','渡江争锋派兵独胜'].entries()){
     assert.ok(visible(`解锁 ${i+1} · ${step}`));
   }
   tap('atlas-prepare');assert.equal(s.page,'atlas');assert.ok(s.lessonsExpanded);v.escape();draw();assert.equal(s.page,'atlas');assert.ok(!s.lessonsExpanded);
-  v.wheel(1000);draw();tap('atlas-puzzle');assert.equal(s.page,'atlas');
+  v.wheel(1000);draw();
   tap('atlas-daily');tap('atlas-random');assert.equal(s.page,'atlas');assert.equal(s.mapMode,'preset');
   v.wheel(-1000);ready(s.profile!);draw();assert.ok(!v.regions.some(r=>r.id==='atlas-random'));tap('atlas-poisson');
   assert.ok(visible('解锁 1 · 逐鹿中原派兵进前二')&&visible('解锁 2 · 渡江争锋派兵独胜'));
   assert.ok(visible('先去逐鹿中原'));tap('atlas-prepare');assert.equal(s.page,'prepare');
   tap('prepare-atlas');v.escape();draw();assert.equal(s.page,'prepare');
-  tap('prepare-challenges');tap('atlas-random');assert.equal(s.mapMode,'random');
+  tap('back');tap('home-daily');tap('atlas-random');assert.equal(s.mapMode,'random');
   tap('back');assert.equal(s.page,'atlas');assert.equal(s.mapMode,'preset');tap('atlas-daily');assert.equal(s.mapMode,'daily');
-  tap('prepare-atlas');tap('atlas-radial');assert.equal(s.mapMode,'daily');
-  tap('atlas-prepare');assert.equal(s.mapMode,'preset');
+  tap('prepare-atlas');tap('atlas-radial');assert.equal(s.mapMode,'preset');
   assert.deepEqual([...slots],before);
   tap('prepare-atlas');v.viewport={width:240,height:400,top:0,bottom:0};draw();assert.equal(v.regions.length,0);
 });
@@ -88,7 +88,7 @@ test('a new stage starts directly after claiming, then an ordinary loss replays 
   const {v,d,tap,draw}=view(s);
   const wait=async()=>{for(let i=0;i<50&&s.busy;i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(s.busy,0);};
   tap('choice-'+s.profile!.choice!.candidateIds[0]);
-  assert.equal(v.regions.find(r=>r.id==='again')?.label,'领取并进军渡江争锋');
+  assert.equal(v.regions.find(r=>r.id==='again')?.label,'领取【屯田积谷】并进军渡江争锋');
   tap('again');await wait();assert.equal(s.page,'battle');assert.equal(s.selectedTemplate,'pass');assert.equal(s.match!.battle.mapId,'A02');
   assert.equal(s.profile!.choice!.state,'claimed');assert.deepEqual(s.match!.battle.factions[0]!.passives,s.profile!.passiveLevels);draw();await finish(s,'last');draw();
   assert.ok(d.texts.some(t=>t.visible&&t.text==='同城数，比第一名少 10 兵'));
@@ -144,7 +144,7 @@ test('an exact challenge bypasses only the map gate, including replay, never the
   ready(s.profile!);assert.ok(await s.continueChallenge());s.selectDifficulty('normal');
   assert.equal(s.challenge,null);assert.equal(s.selectedTemplate,'radial');
   assert.ok(s.importCampaign(code));assert.ok(await s.startFormal());assert.equal(s.match!.battle.mapId,'A03');
-  await finish(s,'last');assert.ok(await s.replayChallenge());assert.equal(s.match!.challengeCode,code);
+  await finish(s,'last');assert.ok(await s.replayChallenge());assert.equal(s.match!.challengeCode,fairCode(code));
   await finish(s,'win');assert.equal(openStages(s.profile!),1);assert.deepEqual(s.profile!.conquest!.best,{});
   await s.abandonChoice();assert.equal(s.selectedTemplate,'radial');
 });
@@ -179,14 +179,14 @@ test('random, daily and invited wins preserve an existing fixed score across rel
   assert.deepEqual(s.profile!.conquest,progress);
   await s.abandonChoice();
   assert.ok(s.importCampaign(fixed));assert.ok(await s.startFormal());await s.pause();
-  const guest=make();await guest.load();assert.equal(guest.match!.challengeCode,fixed);
+  const guest=make();await guest.load();assert.equal(guest.match!.challengeCode,fairCode(fixed));
   await guest.resume();await finish(guest,'last');
-  assert.ok(await guest.replayChallenge());assert.equal(guest.match!.challengeCode,fixed);
+  assert.ok(await guest.replayChallenge());assert.equal(guest.match!.challengeCode,fairCode(fixed));
   await finish(guest,'win');await guest.abandonChoice();
   const loaded=make();await loaded.load();assert.equal(loaded.error,'');
   assert.deepEqual(loaded.profile!.conquest,progress);
   assert.deepEqual(loaded.profile!.dailyChallenge,daily);
-  assert.equal(loaded.profile!.latestResult!.challengeCode,fixed);
+  assert.equal(loaded.profile!.latestResult!.challengeCode,fairCode(fixed));
   assert.ok(loaded.selectMap('radial','preset'));assert.ok(await loaded.startFormal());
   assert.equal(loaded.match!.challengeCode,undefined);
   await finish(loaded,'win');assert.ok(loaded.profile!.conquest!.best.radial!.won);
@@ -226,12 +226,12 @@ for(const [key,first,type,second,tip] of [
   ['poisson','A03-N1','archery','A03-N3','向上抢箭塔，守住路口再分兵'],
 ] as const)test(`${key} opening follows a real road and can take the suggested camp on the first dispatch`,async()=>{
   const {s}=await setup();ready(s.profile!);s.profile!.conquest!.inherited=3;
-  const {v,tap}=view(s);tap('home-prepare');tap('prepare-atlas');tap('atlas-'+key);
+  const {v,tap}=view(s);tap('home-prepare');tap('prepare-atlas');
   const label=v.regions.find(r=>r.id==='atlas-'+key)!.label;
   assert.ok(label.includes(tip));
   if(key==='poisson')assert.match(label,/派兵独胜，开启官渡之战/);
   else assert.doesNotMatch(label,/，开启/);
-  tap('atlas-prepare');
+  tap('atlas-'+key);
   const b=structuredClone(s.formalPreview),home=b.camps.find(c=>c.owner==='P')!,target=b.camps.find(c=>c.id===first)!;
   assert.equal(target.type,type);assert.equal(target.owner,null);
   if(key==='radial')assert.ok(target.y<home.y);
@@ -248,21 +248,19 @@ test('the recommended stage, replay choice and preview are distinct, and the hin
   p.conquest!.best.pass={rank:1,won:true,camps:6,troops:212,atMs:150000};
   const before=[...slots],{v,tap,draw,d}=view(s);
   tap('home-prepare');tap('prepare-atlas');
-  const action=()=>v.regions.find(r=>r.id==='atlas-prepare')!;
-  const old=action();assert.equal(old.label,'布阵 · 群雄连营');
+  const old=v.regions.find(r=>r.id==='atlas-poisson')!;assert.match(old.label,/群雄连营/);
   const b=s.formalPreview,base=b.camps.find(c=>c.owner==='P')!;
   assert.equal(b.mapId,'A03');assert.equal(b.topology?.version,8);
   assert.deepEqual(neighbors(b,base.id).sort(),['A03-N1','A03-N2']);
   const tower=b.camps.find(c=>c.id==='A03-N1')!,relay=b.camps.find(c=>c.id==='A03-N2')!;
   assert.ok(tower.y<base.y&&relay.x>base.x);
   assert.deepEqual([tower.ability,relay.type,relay.ability],['tower','relay','drum']);
-  assert.ok(d.texts.some(t=>t.visible&&t.text.includes('向上抢箭塔，守住路口再分兵')));
-  tap('atlas-pass');old.run();assert.equal(s.page,'atlas');assert.equal(s.selectedTemplate,'poisson');
+  assert.ok(old.label.includes('向上抢箭塔，守住路口再分兵'));
   assert.match(v.regions.find(r=>r.id==='atlas-pass')!.label,/已征服.*派兵独胜.*最佳 · 独胜 · 6 城 212 兵/);
-  tap('atlas-radial');assert.match(v.regions.find(r=>r.id==='atlas-radial')!.label,/已解锁.*派兵进前二.*最佳 · 第 2 名 · 4 城 129 兵.*江东火神/);
-  tap('atlas-prepare');assert.equal(s.selectedTemplate,'radial');
-  tap('prepare-atlas');assert.equal(action().label,'布阵 · 逐鹿中原');
-  tap('atlas-poisson');v.escape();draw();assert.equal(s.page,'prepare');assert.equal(s.selectedTemplate,'radial');
+  assert.match(v.regions.find(r=>r.id==='atlas-radial')!.label,/已解锁.*派兵进前二.*最佳 · 第 2 名 · 4 城 129 兵.*江东火神/);
+  tap('atlas-pass');old.run();assert.equal(s.page,'prepare');assert.equal(s.selectedTemplate,'pass');
+  tap('prepare-atlas');tap('atlas-radial');assert.equal(s.selectedTemplate,'radial');
+  tap('prepare-atlas');v.escape();draw();assert.equal(s.page,'prepare');assert.equal(s.selectedTemplate,'radial');
   assert.deepEqual([...slots],before);
 });
 
@@ -290,7 +288,8 @@ for(const painted of [false,true])for(const [width,height] of [[390,844],[280,50
     assert.fail(id);
   };
   for(const id of ['radial','pass','poisson','guandu','chibi','hulao','sample-0']){
-    const name='atlas-'+id,r=seek(name);assert.equal(r.w<width/2,painted);
+    const name='atlas-'+id,r=seek(name);assert.ok(r.w<=width-24);
+    if(id==='radial'){tap(name);assert.equal(s.page,'prepare');tap('prepare-atlas');continue;}
     tap(name);assert.equal(s.page,'atlas');
     const title=d.texts.find(t=>t.visible&&t.text.endsWith((width<380?' ':' · ')+r.label.split('，')[0])&&t.size===(width<310?14:19));
     assert.ok(title,r.label);
@@ -299,8 +298,8 @@ for(const painted of [false,true])for(const [width,height] of [[390,844],[280,50
     if(id.startsWith('sample')){tap('atlas-prepare');assert.equal(s.page,'atlas');}
   }
   seek('atlas-lessons');tap('back');assert.equal(s.page,'prepare');
-  tap('prepare-challenges');for(const id of ['atlas-random','atlas-daily','atlas-puzzle'])seek(id);
-  tap('back');assert.equal(s.page,'prepare');tap('back');assert.equal(s.page,'home');assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...slots],bytes);
+  tap('back');tap('home-daily');for(const id of ['atlas-random','atlas-daily'])seek(id);
+  tap('back');assert.equal(s.page,'home');assert.equal(JSON.stringify(s.profile),before);assert.deepEqual([...slots],bytes);
 });
 
 test('the third solo win opens fixed Guandu, including preview, paused reload, score and an isolated challenge',async()=>{
@@ -312,7 +311,7 @@ test('the third solo win opens fixed Guandu, including preview, paused reload, s
   assert.equal(s.profile!.latestResult!.openedStage,'guandu');
   const loaded=make();await loaded.load();assert.equal(loaded.selectedTemplate,'guandu');
   await loaded.abandonChoice();
-  const {tap,v}=view(loaded);tap('home-prepare');tap('prepare-atlas');tap('atlas-guandu');tap('atlas-prepare');
+  const {tap,v}=view(loaded);tap('home-prepare');tap('prepare-atlas');tap('atlas-guandu');
   assert.equal(loaded.page,'prepare');
   assert.equal(loaded.selectMap('guandu','random'),false);
   const preview=loaded.formalPreview;
@@ -346,7 +345,7 @@ test('Chibi from the atlas saves a pending warning and secondary burn, settles o
   route.best.guandu={...route.best.poisson,won:false};
   assert.equal(s.selectMap('chibi'),false);
   route.best.guandu.won=true;
-  const {v,tap}=view(s);tap('home-prepare');tap('prepare-atlas');tap('atlas-chibi');tap('atlas-prepare');
+  const {v,tap}=view(s);tap('home-prepare');tap('prepare-atlas');tap('atlas-chibi');
   assert.equal(s.page,'prepare');assert.equal(s.selectMap('chibi','random'),false);
   assert.ok(v.regions.some(r=>r.id==='preview-A05-N6'&&r.label.includes('北中船')));
   const preview=s.formalPreview;
@@ -378,7 +377,7 @@ test('Hulao requires a Chibi solo win, resumes a burning gate and keeps invited 
   route.best={poisson:win,guandu:win,chibi:{...win,won:false}};
   assert.equal(s.selectMap('hulao'),false);assert.equal(await s.start('A06'),false);
   route.best.chibi!.won=true;
-  const {v,tap,d}=view(s);tap('home-prepare');tap('prepare-atlas');tap('atlas-hulao');tap('atlas-prepare');
+  const {v,tap,d}=view(s);tap('home-prepare');tap('prepare-atlas');tap('atlas-hulao');
   assert.equal(s.selectMap('hulao','random'),false);
   assert.ok(v.regions.some(r=>r.id==='preview-A06-E3'&&r.label.includes('虎牢关 · 拒马木垒')));
   tap('preview-A06-E3');assert.ok(d.texts.some(t=>t.text.includes('火攻压制木垒')));v.escape();
@@ -456,18 +455,22 @@ for(const [width,height,top,bottom] of [[390,844,47,34],[280,508,48,34],[280,466
 test('home and three direct rewards fit without scrolling at '+width+'x'+height,async()=>{
   const {s}=await setup();ready(s.profile!);
   const {v,tap,draw,d}=view(s);v.viewport={width,height,top,bottom};draw();
-  for(const id of ['home-radial','home-pass','home-poisson','home-guandu','home-chibi','home-hulao','primary']){
+  for(const id of ['home-stage','primary','home-atlas','home-prepare','home-daily']){
     const r=v.regions.find(r=>r.id===id)!;assert.ok(r.h>=44&&r.y>=top&&r.y+r.h<=height-bottom,id);
   }
-  if(height>=508)assert.ok(d.texts.some(t=>t.visible&&t.text.includes('试试 · 先占上方弓兵营')&&t.left>=12&&t.right<=width-12));
-  tap('home-hulao');assert.ok(v.modal);v.escape();draw();assert.equal(s.selectedTemplate,'radial');
+  tap('home-stage');assert.equal(s.page,'atlas');
+  for(let i=0;i<60&&!v.regions.some(r=>r.id==='atlas-hulao');i++){v.wheel(16);draw();}
+  assert.ok(v.regions.some(r=>r.id==='atlas-hulao'));
+  tap('back');assert.equal(s.page,'home');assert.equal(s.selectedTemplate,'radial');
   assert.ok(await s.startFormal());await finish(s,'win');draw();
   const choices=v.regions.filter(r=>r.id.startsWith('choice-'));
   assert.equal(choices.length,3);assert.ok(choices.every(r=>r.h>=44&&r.y+r.h<=height-bottom-128));
+  if(width===280)tap('result-rewards');
   assert.equal(v.regions.find(r=>r.id==='result-rewards')!.label,'先选一项兵法');
-  tap('choice-logistics');assert.ok(d.texts.some(t=>t.visible&&t.text.includes('到期')));
+  tap('choice-logistics');assert.ok(d.texts.some(t=>t.visible&&t.text.includes('层 →')));
+  v.wheel(9999);draw();assert.ok(d.texts.some(t=>t.visible&&t.text.includes('到期')));
   tap('result-details');v.escape();draw();
-  assert.equal(v.regions.find(r=>r.id==='again')!.label,'领取并进军渡江争锋');
+  assert.equal(v.regions.find(r=>r.id==='again')!.label,'领取【兵贵神速】并进军渡江争锋');
   await s.claim('logistics','again');assert.equal(s.match!.battle.factions.find(f=>f.id==='P')!.passives.logistics,1);
 });
 
@@ -481,17 +484,17 @@ test('after Hulao the first missed solo victory is offered, then the full route 
   await finish(s,'win');assert.equal(conquestSummary(s.profile!,s.profile!.latestResult!)!.action,'挑选战役再战');
   await s.claim(s.profile!.choice!.candidateIds[0]!,'again');assert.equal(s.page,'home');assert.equal(s.match,null);
   const loaded=make();await loaded.load();const {d,v,tap}=view(loaded);
-  assert.ok(d.texts.some(t=>t.visible&&t.text==='已征服 6/6'));
+  assert.ok(d.texts.some(t=>t.visible&&t.text.includes('已征服 6/6')));
   assert.equal(v.regions.find(r=>r.id==='primary')!.label,'挑选战役再战');
-  tap('home-pass');assert.equal(v.regions.find(r=>r.id==='primary')!.label,'进军渡江争锋');
+  tap('primary');assert.equal(loaded.page,'atlas');
+  tap('atlas-pass');assert.equal(loaded.page,'prepare');assert.equal(loaded.selectedTemplate,'pass');
   assert.equal(openStages(loaded.profile!),6);
 });
 
-test('challenge exits keep puzzles, daily games and regular play distinct',async()=>{
+test('challenge exits keep daily games and regular play distinct',async()=>{
   const {s}=await setup();ready(s.profile!);const {tap,v,draw}=view(s);
-  tap('home-daily');tap('atlas-puzzle');tap('puzzle-practice');assert.ok(s.puzzleRun);
-  await s.pause();draw();tap('save-home');draw();assert.equal(s.page,'puzzle');
-  tap('back');assert.ok(v.regions.some(r=>r.id==='atlas-friends'));
+  tap('home-daily');assert.ok(v.regions.some(r=>r.id==='atlas-friends'));
+  assert.ok(!v.regions.some(r=>r.id==='atlas-puzzle'));
   tap('atlas-daily');assert.equal(s.mapMode,'daily');tap('back');assert.equal(s.page,'atlas');
   tap('atlas-friends');assert.equal(s.page,'prepare');v.escape();draw();tap('back');
   assert.equal(s.page,'atlas');tap('back');assert.equal(s.page,'home');
@@ -503,10 +506,10 @@ test('the first stage compares the second player until the advancing side holds 
   const {draw,d}=view(s),labels=()=>d.texts.filter(t=>t.visible).map(t=>t.text);
   b.hasPlayerDispatch=true;
   for(const c of b.camps)if(c.owner)c.garrison={P:15,E1:29,E2:20,E3:10}[c.owner]!;
-  draw();assert.ok(labels().includes('暂列第 3 名'));assert.ok(labels().includes('距第二名差 5 兵'));
+  draw();assert.ok(labels().includes('进前二 · 现第3'));assert.ok(labels().includes('绿 1城·20'));
   const player=b.camps.find(c=>c.owner==='P')!;
-  player.garrison=21;draw();assert.ok(labels().includes('暂列第 2 名'));assert.ok(labels().includes('保持前二'));
-  player.garrison=15;draw();assert.ok(labels().includes('进前二'));
+  player.garrison=21;draw();assert.ok(labels().includes('进前二 · 现第2'));assert.ok(labels().includes('我 1城·21'));
+  player.garrison=15;draw();assert.ok(labels().includes('进前二 · 现第3'));
 });
 
 const routes=[
@@ -523,8 +526,9 @@ for(const [stage,first,other,hint,alternative] of routes)test(`${stage} keeps th
   for(const key of MAIN_ROUTE.slice(0,MAIN_ROUTE.indexOf(stage)))p.conquest!.best[key]={won:true,rank:1,camps:5,troops:100,atMs:180000};
   const {v,d,tap,draw}=view(s);
   const visible=()=>d.texts.filter(t=>t.visible).map(t=>t.text).join('');
-  assert.ok(visible().includes('试试 · '+hint));assert.ok(!visible().includes(alternative));
-  assert.ok(v.regions.find(r=>r.id==='home-'+stage)!.label.includes(hint));
+  assert.ok(!visible().includes(alternative));
+  tap('home-stage');assert.ok(v.regions.find(r=>r.id==='atlas-'+stage)!.label.includes(hint));
+  tap('back');
   tap('home-prepare');const b=s.formalPreview,base=b.mapId+'-P1',to=b.mapId+'-'+first;
   tap('preview-'+base);assert.ok(v.modal!.body.includes(hint)&&v.modal!.body.includes(alternative));
   v.escape();draw();

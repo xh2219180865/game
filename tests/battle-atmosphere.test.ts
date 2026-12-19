@@ -56,16 +56,16 @@ test('simultaneous bursts saturate fixed slots without consuming the field allow
   assert.ok(active().reduce((sum,n)=>sum+n,VFX_LIMITS.field)<=100);assert.equal(JSON.stringify(b),before);
   impacts.reset();shots.reset();strategy.reset();assert.deepEqual(active(),[0,0,0]);
 });
-for(const durationMs of [180000,240000] as const)test(`decisive ${durationMs}: crossing shows one 2.2s banner, restore is silent`,()=>{
+for(const durationMs of [180000,240000] as const)test(`decisive ${durationMs}: crossing shows one 1.2s banner, restore is silent`,()=>{
   const b=createBattle('A01',{id:'phase',ruleRevision:'1.8',pace:{version:1,durationMs}}),phase=new DecisiveAtmosphere(),at=durationMs*.75;
   b.gameMs=at-1;phase.update(b);b.gameMs=at;phase.update(b);assert.equal(phase.bannerAge(at),0);
-  phase.update(b);assert.equal(phase.bannerAge(at+2199),2199);assert.equal(phase.bannerAge(at+2200),null);
+  phase.update(b);assert.equal(phase.bannerAge(at+1199),1199);assert.equal(phase.bannerAge(at+1200),null);
   phase.reset();phase.update(b);assert.equal(phase.bannerAge(at),null);
   const d=canvasRecorder(),before=JSON.stringify(b);phase.draw(d.ctx,b,280,568,16,true);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
 });
 test('suppression and shield obey exact snapshot deadlines; volley caption uses actual loss',()=>{
   const b=createBattle('A01',{id:'status',ruleRevision:'1.8'}),camp=b.camps[0]!;camp.rampartUntil=6000;camp.feintUntil=3000;
-  const before=JSON.stringify(b),d=canvasRecorder();drawTacticWindow(d.ctx,camp,camp,2999,true);assert.ok(d.texts.some(t=>t.text==='封'));
+  const before=JSON.stringify(b),d=canvasRecorder();drawTacticWindow(d.ctx,camp,camp,2999,true);assert.equal(d.texts.length,0);
   d.texts.length=0;drawTacticWindow(d.ctx,camp,camp,3000,true);assert.equal(d.texts.length,0);
   assert.equal(combatCaption({id:1,atMs:0,type:'volley',amount:6},b,[]),null);
   assert.equal(combatCaption({id:2,atMs:0,type:'garrison-loss',targetId:camp.id,reason:'volley',amount:3},b,[]),'齐射 -3');
@@ -83,7 +83,7 @@ test('weapon phases retain stone shadow, impact rings and bounded fire radius, t
   ellipses.length=0;dots.length=0;drawCityWeaponHit(d.ctx,source,target,'stone',500,false);
   assert.equal(dots.length,0);assert.equal(ellipses[0]![0],target.x,'dust ring lands at committed impact');
   ellipses.length=0;drawCityWeaponHit(d.ctx,source,target,'fire',300,false);
-  assert.ok(ellipses[0]![2]!<=30);assert.equal(ellipses[0]![0],target.x);
+  assert.ok(ellipses[0]![2]!<=36);assert.equal(ellipses[0]![0],target.x);
   ellipses.length=0;
   for(const kind of ['tower','stone','fire'] as const){
     drawCityWeaponHit(d.ctx,source,target,kind,-1,false);
@@ -155,5 +155,31 @@ test('hostile contact brightens only the building for 150 game ms; quiet and fri
 test('decisive: a delayed render still shows the full notice once',()=>{
   const b=createBattle('A01',{id:'late-phase',ruleRevision:'1.8',pace:{version:1,durationMs:180000}}),phase=new DecisiveAtmosphere();
   b.gameMs=134999;phase.update(b);b.gameMs=138000;phase.update(b);assert.equal(phase.bannerAge(b.gameMs),0);
-  phase.update(b);assert.equal(phase.bannerAge(140199),2199);assert.equal(phase.bannerAge(140200),null);
+  phase.update(b);assert.equal(phase.bannerAge(139199),1199);assert.equal(phase.bannerAge(139200),null);
+});
+
+test('decisive edge beacon persists after banner fades and stays static in reduced motion',()=>{
+  const b=createBattle('A01',{id:'edge-beacon',ruleRevision:'1.8',pace:{version:1,durationMs:180000}}),phase=new DecisiveAtmosphere();
+  b.gameMs=145000;phase.update(b);assert.equal(phase.bannerAge(b.gameMs),null);
+  const draw=(at:number,reduced:boolean)=>{
+    b.gameMs=at;const d=canvasRecorder(),rects:number[]=[];
+    const fillRect=d.ctx.fillRect;d.ctx.fillRect=(...args)=>{rects.push(d.ctx.globalAlpha);Reflect.apply(fillRect,d.ctx,args);};
+    phase.draw(d.ctx,b,390,844,48,reduced);assert.equal(d.depth(),0);return rects;
+  };
+  const a=draw(145000,false),c=draw(145400,false);
+  assert.equal(a.length,2);assert.notDeepEqual(a,c);
+  assert.deepEqual(draw(145000,true),draw(145400,true));
+});
+
+test('player strategy cast caption lasts 800 game ms, freezes on pause and clears on restore',()=>{
+  const s=new GameSession({storage:{async read(){return null;},async write(){throw Error('render must not save');},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
+  const p=freshProfile(0,'cast-seal'),b=createBattle('A01',{id:'cast-seal',ruleRevision:'1.8',firstDragCompleted:true});
+  p.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:p.weekId};s.profile=p;s.page='battle';
+  const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:390,height:844,top:48,bottom:16};v.draw(0);
+  v.events([{id:1,type:'card',reason:'supply',faction:'P',targetId:b.camps[0]!.id,amount:10,atMs:0}]);
+  d.texts.length=0;b.gameMs=200;v.draw(200);assert.ok(d.texts.some(t=>t.text==='奇兵驰援'));
+  d.texts.length=0;b.gameMs=799;v.draw(900);assert.ok(d.texts.some(t=>t.text==='奇兵驰援'));
+  d.texts.length=0;b.gameMs=800;v.draw(901);assert.ok(!d.texts.some(t=>t.text==='奇兵驰援'));
+  v.events([{id:2,type:'card',reason:'feint',faction:'P',targetId:b.camps[1]!.id,atMs:1000}]);
+  s.restorationVersion++;d.texts.length=0;b.gameMs=1100;v.draw(1100);assert.ok(!d.texts.some(t=>t.text==='【火攻封城】'));
 });

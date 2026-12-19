@@ -13,3 +13,6 @@ project.private.config.json
 
 # UI 图集打包产物（目录已入库，压缩包不入库）
 docs/ui-catalog-2026-12-07.zip
+
+# 文档导出与验收实拍证据（体积大，不入库）
+docs_export/

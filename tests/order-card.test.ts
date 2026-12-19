@@ -18,7 +18,7 @@ function canvas(failImage=false){
     get(_target,key){if(key in state)return state[String(key)];return(...args:unknown[])=>{
       calls.push({op:String(key),args,alpha:Number(state.globalAlpha),fill:state.fillStyle,stroke:state.strokeStyle,lineWidth:state.lineWidth});
       if(key==='save')stack.push({...state});if(key==='restore')state=stack.pop()!;
-      if(key==='createRadialGradient')return {addColorStop(){}};
+      if(key==='createRadialGradient'||key==='createLinearGradient')return {addColorStop(){}};
       if(key==='measureText')return {width:String(args[0]).length*7};
       if(key==='drawImage'&&failImage)throw Error('image lost');
     };},
@@ -79,7 +79,7 @@ test('all 11 orders use three active families and a separate passive scroll, cac
     const start=d.styles.length;
     drawCardGround(d.ctx,0,0,62,66,id);d.balanced();
     const paint=d.styles.slice(start) as [string,unknown][];
-    const thread={offensive:'#FF9154',support:'#91CCF0',tactical:'#77E2B6',passive:'#F4D18D'}[accent];
+    const thread=UI.orders[accent].thread;
     assert.ok(paint.some(([key,value])=>key==='strokeStyle'&&value===thread),'rim and binding agree');
     assert.equal(paint.some(([key,value])=>key==='fillStyle'&&value==='#FCE1A97A'),accent==='passive','only passive cards use parchment');
     assert.ok(paint.some(([key,value])=>key==='fillStyle'&&value===thread),'dyed binding retains the category');
@@ -92,10 +92,9 @@ test('library orders share dark grain with family colours confined to the rim, w
   await loaded();
   for(const id of SELECTABLE_ACTIVE_IDS){
     const d=canvas();drawRackGround(d.ctx,24,87,107,150,id,'library');d.balanced();
-    assert.deepEqual(d.calls.filter(c=>c.op==='fill').map(c=>c.fill),['#1B1612'],id);
+    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#080402A6'),id);
     assert.deepEqual(d.calls.filter(c=>c.op==='stroke').map(c=>c.stroke),[UI.orders[CARD_STYLE[id].accent].thread],id);
     assert.deepEqual(d.calls.filter(c=>c.op==='drawImage').map(c=>(c.args[0] as ArtImage).src),['assets/art/war-table.jpg'],id);
-    assert.ok(!d.calls.some(c=>c.op==='createRadialGradient'||c.op==='fillRect'),id);
   }
   for(const id of ALL_PASSIVE_IDS){
     const d=canvas();drawRackGround(d.ctx,24,87,107,150,id,'library');d.balanced();
@@ -107,12 +106,12 @@ test('library orders share dark grain with family colours confined to the rim, w
 
 test('reward cards keep the library background and rim under the selected gold frame',async()=>{
   await loaded();
-  const face=(calls:Call[])=>({
-    fills:calls.filter(c=>c.op==='fill').map(c=>c.fill),
-    textureAlpha:calls.find(c=>c.op==='drawImage')?.alpha,
-    glow:calls.some(c=>c.op==='createRadialGradient'),
-    rim:calls.find(c=>c.op==='stroke')?.stroke,
-  });
+    const face=(calls:Call[])=>({
+      fills:calls.filter(c=>c.op==='fill').length,
+      textureAlpha:calls.find(c=>c.op==='drawImage')?.alpha,
+      glow:calls.some(c=>c.op==='createRadialGradient'),
+      rim:calls.find(c=>c.op==='stroke')?.stroke,
+    });
   for(const id of [...SELECTABLE_ACTIVE_IDS,...ALL_PASSIVE_IDS]){
     const library=canvas(),reward=canvas();
     drawRackGround(library.ctx,0,0,165,250,id,'library');
@@ -126,14 +125,13 @@ test('reward cards keep the library background and rim under the selected gold f
 
 test('compact orders share a textured charcoal face and only the two-pixel top rule varies',async()=>{
   await loaded();
-  const threads={mobilize:'#96794C',supply:'#96794C',rampart:'#96794C',march:'#577A77',recall:'#577A77',ambush:'#577A77',feint:'#914F3D',barrage:'#914F3D'};
+  const threads={mobilize:'#C49C57',supply:'#C49C57',rampart:'#C49C57',march:'#4B8575',recall:'#4B8575',ambush:'#4B8575',feint:'#C85538',barrage:'#C85538'};
   for(const id of Object.keys(threads) as ActiveCardId[]){
     const d=canvas();drawOrderCard(d.ctx,10,20,62,66,id,false,false,true,true,'compact');d.balanced();
-    assert.deepEqual(d.calls.filter(c=>c.op==='fill').map(c=>c.fill),['#1B1612']);
-    assert.deepEqual(d.calls.filter(c=>c.op==='stroke').map(c=>c.stroke),['#725C40']);
-    assert.deepEqual(d.calls.filter(c=>c.op==='fillRect').map(c=>[c.fill,...c.args]),[[threads[id],14,21,54,2]]);
+    assert.ok(d.calls.some(c=>c.op==='fill'&&c.fill==='#080402A6'));
+    assert.deepEqual(d.calls.filter(c=>c.op==='stroke').map(c=>c.stroke),['#A4824E']);
+    assert.ok(d.calls.some(c=>c.op==='fillRect'&&c.fill===threads[id]));
     assert.equal(d.calls.filter(c=>c.op==='drawImage').length,2);
-    assert.ok(!d.calls.some(c=>c.op==='createRadialGradient'));
   }
   const cool=canvas();
   drawOrderCard(cool.ctx,10,20,62,66,'supply',false,false,false,true,'compact');cool.balanced();

@@ -34,9 +34,17 @@ async function harness(pixelRatio=2){
     const x=Math.round((board.x+world.x*board.k)*pixelRatio),y=Math.round((board.y+world.y*board.k)*pixelRatio);
     const badge=texts.filter(t=>t.font.includes('monospace'))[index]!;
     assert.equal(badge.value,String(a.remainingCount));
-    assert.equal(badge.x,x);
+    const rect=(view as any).armyBadges.get(a.id);
+    assert.equal(rect.h,17);
+    assert.ok(Math.abs(badge.x-(rect.x+(rect.w+7)/2)*pixelRatio)<.01);
+    assert.ok(Math.abs(badge.y-(rect.y+8.5)*pixelRatio)<.01);
+    assert.ok(Math.abs(x-badge.x)<90*pixelRatio&&Math.abs(y-badge.y)<130*pixelRatio);
+    for(const c of b.camps){
+      const guard=(view as any).campBadge(c);
+      assert.ok(rect.x>=guard.right||rect.x+rect.w<=guard.left||Math.abs(badge.y/pixelRatio-guard.y)>=21);
+    }
     assert.ok(origins.some(o=>o.x===x/pixelRatio+6&&o.y===y/pixelRatio-9),'the flag pole stays on the same side');
-    return {x,y,lift:(y-badge.y)/pixelRatio-48};
+    return {x,y,lift:(labels as any).offsets.get(a.id).lift};
   }
   return {session,view,draw,texts,checkCount};
 }
@@ -53,7 +61,7 @@ for(const count of [10,100])test(`real tower loss ${count}→${count-1} keeps th
   h.view.events(events);const after=h.draw().find(i=>i.id===army.id)!.width;
   assert.equal(h.checkCount().lift,0);
   assert.equal(after,before,'damage must change the truthful text, not the banner width and collision footprint');
-  assert.equal(after,count===10?30:39);
+  assert.equal(after,count===10?34:43);
   assert.ok(h.texts.some(t=>t.value===String(count-1)&&t.font.includes('monospace')&&t.align==='center'),'the actual GameView banner shows the centred remaining count after the hit');
   h.view.events(events);h.draw();
   const effects=Object.getOwnPropertyDescriptor(h.view,'effects')!.value as {event:{id:number;type:string}}[];
@@ -78,8 +86,8 @@ test(`${mapId} ${ratio}x: the gate, bridge and rear-rank changes never redirect 
   }
 });
 
-for(const [drum,march,cue] of [[true,false,'鼓'],[false,true,'疾'],[true,true,'鼓·疾']] as const)
-test(`3x: ${cue}, archer volley and recall share a fixed origin, even when the route reverses`,async()=>{
+for(const [drum,march,cue] of [[true,false,'鼓'],[false,true,''],[true,true,'鼓']] as const)
+test(`3x: ${march?'rush':'normal'} ${cue}, archer volley and recall share a fixed origin, even when the route reverses`,async()=>{
   const h=await harness(3),b=createBattle('A01',{id:'return',ruleRevision:'1.8',firstDragCompleted:true,
     strategyLoadout:['recall','march','supply','feint','barrage','ambush']});
   h.session.match!.battle=b;
@@ -93,7 +101,8 @@ test(`3x: ${cue}, archer volley and recall share a fixed origin, even when the r
     h.view.events(advanceBattle(b,t));h.draw();
     const {x,y,lift}=h.checkCount();assert.equal(lift,0);
     const buff=h.texts.find(text=>text.value===cue)!;
-    assert.equal(buff.x,x);assert.equal(buff.y,y+12*3);
+    assert.ok(!h.texts.some(t=>t.value.includes('疾')));
+    if(cue){assert.equal(buff.x,x);assert.equal(buff.y,y+12*3);}
   }
   assert.equal(a.volleyState,'fired');
   const before=h.checkCount(),recall=applyBattleAction(b,{kind:'card',cardId:'recall',targetId:a.id,faction:'P',sequence:2});
@@ -105,7 +114,7 @@ test(`3x: ${cue}, archer volley and recall share a fixed origin, even when the r
   }
 });
 
-test('opposing columns on one road stagger by at most one row and never jump horizontally',async()=>{
+test('opposing columns on one road stagger by at most one row and keep separate count labels',async()=>{
   const h=await harness(),b=createBattle('A01',{id:'crossing',firstDragCompleted:true});h.session.match!.battle=b;
   const a=b.camps.find(c=>c.id==='A01-N2')!,z=b.camps.find(c=>c.id==='A01-N5')!;
   a.owner='P';a.garrison=50;z.owner='E1';z.garrison=36;z.nextShotAtMs=4000;

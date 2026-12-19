@@ -1,3 +1,4 @@
+import {fairCode} from './fair-code.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
@@ -26,7 +27,7 @@ const sites=(b:Battle)=>b.camps.map(c=>[c.x,c.y]).sort();
 async function checkStart(s:GameSession){
   const preview=s.formalPreview,copy=structuredClone(preview),map=structuredClone(battleMap(preview));
   const code=s.preparationCode();
-  assert.deepEqual(parseCampaign(code),campaignFromBattle(preview));
+  assert.deepEqual(parseCampaign(code),parseCampaign(fairCode(encodeCampaign(campaignFromBattle(preview)!))));
   assert.equal(s.formalPreview,preview,'redrawing or sharing reuses the snapshot');
   assert.equal(await s.startFormal(),true,s.error);
   const b=s.match!.battle;
@@ -52,7 +53,7 @@ for(const template of ['radial','pass','poisson'] as const){
     const s=await setup();s.selectMap(template,'random');s.selectDuration(240000);s.selectDifficulty('normal');
     const before=s.formalPreview,oldCode=s.preparationCode();
     assert.equal(before.topology!.version,5);
-    assert.match(oldCode!,/^MD4\./);
+    assert.match(oldCode!,/^MF1\./);
     assert.ok(s.rerollMap(),'even when the random source repeats');
     const next=s.formalPreview;
     assert.notEqual(next.topology!.seed,before.topology!.seed);
@@ -76,7 +77,7 @@ test('legacy generator, zero and maximum seeds survive challenge import, compari
     const preview=s.formalPreview;
     assert.deepEqual(preview.topology,topology);
     const shared=parseCampaign(s.preparationCode())!;
-    assert.equal(shared.score,undefined);assert.deepEqual(shared.passives,s.profile!.passiveLevels);
+    assert.equal(shared.score,undefined);assert.deepEqual(shared.passives,{fortification:0,farming:0,logistics:0});
     assert.equal(shared.aiVersion,1);assert.equal(shared.tuningVersion,1);
     s.selectDifficulty('beginner');
     assert.deepEqual(s.formalPreview.camps,preview.camps);assert.deepEqual(s.nextTopology,topology);
@@ -110,7 +111,7 @@ test('manual input, cancellation and a deferred invitation are distinct controls
   }
   await run('campaign-deferred');assert.equal(calls,5);assert.equal(s.deferredChallenge,null);
   assert.deepEqual(s.formalPreview.topology,parseCampaign(code)!.topology);
-  await checkStart(s);assert.equal(s.match!.challengeCode,code);
+  await checkStart(s);assert.equal(s.match!.challengeCode,fairCode(code));
 });
 
 test('fixed radial previews explain both routes and the same tower that opens in battle',async()=>{
@@ -143,7 +144,7 @@ test('fixed radial previews explain both routes and the same tower that opens in
   await checkStart(s);
   v.draw(100);v.regions.find(r=>r.id==='ability-A01-N5')!.run();
   d.texts.length=0;v.draw(101);
-  assert.match(d.texts.map(t=>t.text).join(''),/铁卫营 · 箭塔.*占领后.*本城产兵 ×2.*射程 120/);
+  assert.match(d.texts.map(t=>t.text).join(''),/铁卫营 .*箭塔.*占领后.*本城产兵 ×2.*射程 120/);
 });
 
 test('the miniature draws all roads, river and counts without roof labels even on the short board',async()=>{
@@ -151,8 +152,8 @@ test('the miniature draws all roads, river and counts without roof labels even o
   for(const [width,height,top,bottom] of [[390,844,47,34],[320,568,16,12],[280,508,44,28]] as const){
     const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width,height,top,bottom};
     let roads=0,water=0;
+    d.ctx.stroke=()=>{if(d.ctx.strokeStyle==='#AA8C63')roads++;};
     d.ctx.fill=()=>{
-      if(['#35221138','#373C3B38','#51301638'].includes(String(d.ctx.fillStyle)))roads++;
       if(['#367D80DB','#538093E0','#468A83D9'].includes(String(d.ctx.fillStyle)))water++;
     };
     for(const template of ['radial','pass','poisson'] as const){
@@ -168,7 +169,7 @@ test('the miniature draws all roads, river and counts without roof labels even o
         assert.ok(region&&region.w>=44&&region.h>=44);
         if(camp.ability)assert.ok(region.label.includes(CITY_ABILITIES[camp.ability].name));
       }
-      assert.equal(roads,battleMap(preview).roads.length);assert.equal(water,1);
+      assert.equal(roads,battleMap(preview).roads.length*6);assert.equal(water,1);
       assert.deepEqual(s.formalPreview,preview);assert.deepEqual(s.profile,profile);assert.equal(d.depth(),0);
     }
   }
@@ -251,5 +252,18 @@ test('only the linked preset advertises a cavalry exit, including after switchin
       assert.doesNotMatch(v.modal!.body,/向右夺|向上抢/);
       v.escape();
     }
+  }
+});
+
+test('weekly upgrades apply only to regular non-elite games or explicit entertainment matches',async()=>{
+  for(const level of ['beginner','normal','elite'] as const){
+    const s=await setup();s.selectDifficulty(level);
+    const player=()=>s.formalPreview.factions.find(f=>f.id==='P')!;
+    assert.equal(player().passives.fortification,level==='elite'?0:2);
+    const code=s.preparationCode()!;assert.equal(parseCampaign(code)!.fair,true);
+    assert.ok(s.importCampaign(code));assert.equal(player().passives.fortification,0);
+    s.toggleFairChallenge();assert.equal(player().passives.fortification,level==='elite'?0:2);
+    assert.ok(await s.startFormal(),s.error);
+    assert.equal(s.match!.battle.factions.find(f=>f.id==='P')!.passives.fortification,level==='elite'?0:2);
   }
 });

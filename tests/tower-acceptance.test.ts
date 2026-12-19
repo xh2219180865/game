@@ -20,7 +20,7 @@ function fixture(){
 function position(c:Camp,x:number,y=0){c.x=x;c.y=y;}
 function send(b:Battle,s:Camp,t:Camp,sequence=1){assert.equal(applyBattleAction(b,{kind:'dispatch',faction:s.owner!,sequence,sourceId:s.id,targetId:t.id}).ok,true);return b.armies.at(-1)!;}
 test('N08 N10 N11: upgrade thresholds, costs, production and permanent tiers',()=>{
-  for(const [tier,threshold,cost,capacity,rate]of [[1,30,10,90,.39],[2,70,25,140,.48]] as const){const b=fixture(),c=get(b,'P1');c.tier=tier;c.garrison=threshold-1;
+  for(const [tier,threshold,cost,capacity,rate]of [[1,30,10,90,.53625],[2,70,25,140,.66]] as const){const b=fixture(),c=get(b,'P1');c.tier=tier;c.garrison=threshold-1;
     assert.equal(applyBattleAction(b,{kind:'upgrade',faction:'P',sequence:1,targetId:c.id}).ok,false);assert.equal(c.garrison,threshold-1);
     c.garrison=threshold;assert.equal(applyBattleAction(b,{kind:'upgrade',faction:'P',sequence:2,targetId:c.id}).ok,true);
     assert.equal(c.garrison,threshold-cost);assert.equal(c.tier,tier+1);assert.equal(campCapacity(c,factionOf(b,'P')),capacity);assert.equal(asNumber(productionRate(b,c,factionOf(b,'P'),0)),rate);

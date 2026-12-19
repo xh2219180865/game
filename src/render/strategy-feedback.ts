@@ -7,10 +7,10 @@ import { VFX_LIMITS } from './vfx-budget.ts';
 import { rampartHit } from './combat-feedback.ts';
 
 type Kind='ring'|'spark'|'smoke'|'supply'|'hit'|'refund';
-type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;life:number;slot:number;seed:number;refundMs:number};
+type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;life:number;slot:number;seed:number;refundMs:number;trails?:number};
 export const STRATEGY_PARTICLE_LIMIT=VFX_LIMITS.strategy;
 const REFUND_START=STRATEGY_PARTICLE_LIMIT-ALL_ACTIVE_IDS.length;
-const FLIGHT_MS=600,RECEIPT_MS=850;
+const FLIGHT_MS=350,RECEIPT_MS=850;
 
 /** Presentation-only, bounded storage. All lifetimes use the pausable battle clock. */
 export class StrategyFeedback {
@@ -50,6 +50,7 @@ export class StrategyFeedback {
       if(e.faction==='P'&&b.engagementVersion===1&&e.orderRefunds&&Number.isSafeInteger(e.cooldownRefundMs)&&e.cooldownRefundMs!>0){
         if(e.id<=this.lastRefund)return;
         this.ids=equippedOrders(b,b.factions.find(f=>f.id==='P')!);
+        const recipients=this.ids.filter(id=>!!e.orderRefunds![id]);
         for(const [slot,id] of this.ids.entries()){
           const refund=e.orderRefunds[id];
           if(!refund||!Number.isSafeInteger(refund)||refund<0||refund>e.cooldownRefundMs!)continue;
@@ -58,6 +59,7 @@ export class StrategyFeedback {
           this.lastRefund=e.id;
           const p=this.pool[REFUND_START+slot]!;
           const pending=p.active&&(p.at===e.atMs||p.seed===0&&e.atMs<p.at+FLIGHT_MS);
+          p.trails=recipients.length===1?2:recipients.indexOf(id)<3?1:0;
           p.refundMs=refund+(pending?p.refundMs:0);
           p.active=true;p.kind='refund';p.city=city.id;p.owner=e.faction;p.slot=slot;
           p.at=e.atMs;p.life=RECEIPT_MS+(reduced?0:FLIGHT_MS);p.seed=reduced?1:0;
@@ -119,11 +121,24 @@ export class StrategyFeedback {
       const x=center?.x??bx+city.x*k,y=center?.y??by+city.y*k,t=age/p.life;
       c.save();c.globalAlpha*=1-t;c.strokeStyle='#E8BF69';c.fillStyle='#FFE2A0';c.lineWidth=1.8;
       if(p.kind==='refund'){
-        if(!reduced&&p.seed===0&&age<FLIGHT_MS){const u=age/FLIGHT_MS,ex=8+(p.slot+.5)*(width-16)/6,ey=slotY,cx=x+(ex-x)*.25+(p.slot-2.5)*12,cy=Math.min(y,ey)-65;
-          c.globalAlpha=1;c.strokeStyle='#EBC66C';c.beginPath();
-          for(let j=0;j<=8;j++){const v=Math.max(0,u-j*.012),xx=(1-v)*(1-v)*x+2*(1-v)*v*cx+v*v*ex,yy=(1-v)*(1-v)*y+2*(1-v)*v*cy+v*v*ey;if(j===0)c.moveTo(xx,yy);else c.lineTo(xx,yy);}c.stroke();
-          const xx=(1-u)*(1-u)*x+2*(1-u)*u*cx+u*u*ex,yy=(1-u)*(1-u)*y+2*(1-u)*u*cy+u*u*ey;
-          c.globalAlpha=.22;c.beginPath();c.arc(xx,yy,7,0,Math.PI*2);c.fill();c.globalAlpha=1;c.beginPath();c.arc(xx,yy,2.5,0,Math.PI*2);c.fill();
+        if(!reduced&&p.seed===0&&age<FLIGHT_MS){
+          const u=age/FLIGHT_MS,step=(width-16)/Math.max(3,this.ids.length);
+          const ex=width/2+(p.slot+.5-this.ids.length/2)*step,ey=slotY;
+          for(let i=0;i<(p.trails??0);i++){
+            const bend=p.trails===2?(i?38:-38):(p.slot-2.5)*14;
+            const cx=x+(ex-x)*.35+bend,cy=Math.max(clipTop,Math.min(y,ey)-72);
+            c.shadowColor='#FFB334';c.shadowBlur=6;
+            for(let j=0;j<9;j++){
+              const v=Math.max(0,u-j*.017),tail=Math.max(0,v-.018);
+              c.globalAlpha=1-j/9;c.lineWidth=2.5-j*.23;c.strokeStyle='#FFE689';
+              c.beginPath();
+              c.moveTo((1-v)**2*x+2*(1-v)*v*cx+v*v*ex,(1-v)**2*y+2*(1-v)*v*cy+v*v*ey);
+              c.lineTo((1-tail)**2*x+2*(1-tail)*tail*cx+tail*tail*ex,(1-tail)**2*y+2*(1-tail)*tail*cy+tail*tail*ey);
+              c.stroke();
+            }
+            c.globalAlpha=1;c.fillStyle='#FFF5BF';c.beginPath();
+            c.arc((1-u)**2*x+2*(1-u)*u*cx+u*u*ex,(1-u)**2*y+2*(1-u)*u*cy+u*u*ey,2.8,0,Math.PI*2);c.fill();
+          }
         }
       }else if(p.kind==='supply'){
         const angle=p.seed*Math.PI/3+t*.65,r=(44-37*t)*k;
@@ -148,6 +163,13 @@ export class StrategyFeedback {
     }c.restore();
   }
 
+  digitScale(id:ActiveCardId,now:number,reduced:boolean):number{
+    const slot=this.ids.indexOf(id),p=this.pool[REFUND_START+slot];
+    if(reduced||slot<0||!p?.active||p.seed)return 1;
+    const progress=(now-p.at-FLIGHT_MS)/260;
+    return progress>0&&progress<1?1+.35*Math.sin(progress*Math.PI):1;
+  }
+
   /** The order rack has a bottom gutter even on the shortest usable board. */
   drawSlot(c:CanvasRenderingContext2D,id:ActiveCardId,now:number,x:number,y:number,w:number,h:number,reduced:boolean):void{
     const slot=this.ids.indexOf(id);
@@ -156,11 +178,12 @@ export class StrategyFeedback {
     if(!p.active)return;
     const age=now-p.at-(reduced||p.seed===1?0:FLIGHT_MS);
     if(age<0||age>=RECEIPT_MS)return;
-    const text=`-${p.refundMs/1000}s`,yy=y+h+7;
+    const text=`-${p.refundMs/1000}s`,yy=y+14;
     c.save();c.globalAlpha*=reduced?1:Math.min(1,(RECEIPT_MS-age)/200);
+    if(!reduced){c.shadowColor='#FFB330';c.shadowBlur=10*Math.max(0,1-age/350);}
     c.strokeStyle='#FFE1A0';c.lineWidth=reduced?1:2;c.strokeRect(x+3,y+2,w-6,h-4);
-    c.font='600 12px sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.strokeStyle='#30271F';c.lineWidth=3;c.strokeText(text,x+w/2,yy,w-2);
+    c.shadowBlur=0;c.fillStyle='#241207';c.fillRect(x+4,y+4,w-8,19);c.font='700 15px sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.strokeStyle='#241208';c.lineWidth=1.5;c.strokeText(text,x+w/2,yy,w-2);
     c.fillStyle='#FFE1A0';c.fillText(text,x+w/2,yy,w-2);c.restore();
   }
 }

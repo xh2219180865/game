@@ -14,9 +14,13 @@ function completedProfile():Profile{
 async function idle(s:GameSession){for(let i=0;i<60&&s.busy;i++)await new Promise(resolve=>setImmediate(resolve));assert.equal(s.busy,0);}
 async function harness(width:number,height:number,p=freshProfile(NOW,'lesson-scene-new')){
   let writes=0,frame=0;const data=new Map<string,string>([[SLOT_KEYS[1],JSON.stringify(envelopeFor(p,1,NOW))]]),labels:{text:string;y:number}[]=[],state:Record<string,unknown>={globalAlpha:1};
+  let offsetY=0;const stack:number[]=[];
   const ctx=new Proxy(state,{get(t,key){
+    if(key==='save')return ()=>stack.push(offsetY);
+    if(key==='restore')return ()=>{offsetY=stack.pop()??0;};
+    if(key==='translate')return (_x:number,y:number)=>{offsetY+=y;};
     if(key in t)return t[String(key)];if(key==='measureText')return (text:string)=>({width:[...text].length*8});
-    if(key==='fillText')return (text:string,_x:number,y:number)=>labels.push({text,y});
+    if(key==='fillText')return (text:string,_x:number,y:number)=>labels.push({text,y:y+offsetY});
     if(key==='createLinearGradient'||key==='createRadialGradient')return ()=>({addColorStop(){}});return ()=>{};
   },set(t,key,value){t[String(key)]=value;return true;}}) as unknown as CanvasRenderingContext2D;
   const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){writes++;data.set(k,v);},async remove(k){writes++;data.delete(k);}},now:()=>NOW,random:()=>.3,notify:()=>{},events:()=>{}});
@@ -167,7 +171,7 @@ for(const origin of ['formal','pending-choice'] as const)test(`temporary practic
   if(origin==='formal'){assert.ok(await s.startFormal());await s.pause('home');}else await s.acknowledge('home');
   const before=snapshot();h.openLessons();tap(h.seek('lesson-L02'));await idle(s);draw();
   await s.pause();draw();const practice=s.temporary;
-  assert.ok(practice);tap(find('pause-help'));draw();assert.ok(h.scan().includes('金箭头'));
+  assert.ok(practice);tap(find('pause-help'));draw();assert.ok(h.scan().includes('双击'));
   v.escape();draw();assert.equal(s.temporary,practice);assert.equal(practice.battle.status,'paused');
   tap(find('pause-help'));draw();assert.match(find('about-lessons').label,/退出练兵/);
   tap(find('about-lessons'));draw();assert.equal(s.temporary,null);assert.equal(s.page,'atlas');

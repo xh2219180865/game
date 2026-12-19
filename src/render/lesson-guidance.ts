@@ -13,7 +13,7 @@ export function drillCue(b:Battle,selected:boolean):string{
   }
 }
 
-export const UPGRADE_TIP='轻点军徽右上角的金箭头升级';
+export const UPGRADE_TIP='轻点发光己城选「升级」，或双击己城';
 
 interface LessonCue {
   id:string;message:string;source?:Camp;target?:Camp;upgrade?:Camp;order?:'mobilize'|'supply';
@@ -25,7 +25,7 @@ function upgradeCue(b:Battle,camp:Camp):LessonCue|null{
   if(camp.owner!=='P'||camp.tier===3)return null;
   const {threshold,cost}=upgradeRule(b,camp,factionOf(b,'P'));
   if(camp.garrison<threshold)return null;
-  return {id:`upgrade-${camp.id}-${camp.tier}`,upgrade:camp,message:`${UPGRADE_TIP}。\n花 ${cost} 兵，升级后产兵更快。`};
+  return {id:`upgrade-${camp.id}-${camp.tier}`,upgrade:camp,message:`${UPGRADE_TIP}，花 ${cost} 兵升至 ${camp.tier+1} 级。`};
 }
 
 /** Presentation-only cues: never grant cards, pause the clock or change lesson rewards. */
@@ -99,11 +99,11 @@ export function lessonCue(b:Battle):LessonCue|null{
       const sent=Math.floor(home.garrison/2);
       if(sent<=tower.garrison)return {id:'wait',message:`右侧塔营守军 ${tower.garrison}，现在只能派 ${sent}。等兵力超过守军再出发。`};
       const cost=upgrade?upgradeRule(b,home,factionOf(b,'P')).cost:0;
-      const tradeoff=upgrade?`\n若${UPGRADE_TIP}，\n会花 ${cost} 兵，升级后能派 ${Math.floor((home.garrison-cost)/2)}。`:'';
-      return {id:'tower',message:`先打右侧塔营，派 ${sent} 对 ${tower.garrison}。${tradeoff}`,source:home,target:tower};
+      const tradeoff=upgrade?`\n或双击发光红城花 ${cost} 兵升 ${home.tier+1} 级再战。`:'';
+      return {id:'tower',message:`先打右侧塔营（派 ${sent} 对 ${tower.garrison}）。${tradeoff}`,source:home,target:tower};
     }
     if(upgrade)return upgrade;
-    if(marchTo(b,tower))return {id:'march',message:'塔营能射击路过的敌军。后城继续产兵，金箭头亮起时再升级。'};
+    if(marchTo(b,tower))return {id:'march',message:'塔营能射击路过的敌军。后城继续产兵，城池发光时双击升级。'};
     if(tower.owner==='P'&&home.tier===1)return {id:'hold',message:`塔营已占领！后城攒到 ${upgradeRule(b,home).threshold} 兵再升级。`};
     return null;
   }

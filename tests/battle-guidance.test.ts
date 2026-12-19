@@ -29,7 +29,7 @@ async function harness(played=true){
     if(cue.source&&cue.target){
       const a=point(cue.source),z=point(cue.target);
       v.down(1,a.x,a.y);v.move(1,z.x,z.y);v.up(1,z.x,z.y);
-    }else if(cue.upgrade)tap(`upgrade-camp-${cue.upgrade.id}`);
+    }else if(cue.upgrade){tapCity(cue.upgrade);tap('upgrade');}
     await idle();return cue.id;
   };
   const tick=async(ms:number)=>{for(let t=0;t<ms&&s.match;t+=250){s.tick(Math.min(250,ms-t));await idle();}};
@@ -53,7 +53,7 @@ for(const [width,height] of [[390,844],[280,508]] as const){
     return {...h,mid,enemy,hold};
   }
 
-  test(`first reinforcement at ${width}px keeps the eight-pixel drop margin after a relay hold`,async()=>{
+  test(`first reinforcement at ${width}px allows a release inside the relay city after a relay hold`,async()=>{
     const {s,v,draw,mid,hold,idle,events}=await firstCapture();
     const probe=v as unknown as {campAt(x:number,y:number):Camp|null};
     let edge=mid.x;
@@ -62,8 +62,8 @@ for(const [width,height] of [[390,844],[280,508]] as const){
     hold(6000);v.move(1,edge+9,mid.y);
     assert.doesNotMatch(draw(6250),/仅援兵/);v.up(1,edge+9,mid.y);await idle();
     assert.equal(s.match!.battle.armies.length,0);
-    hold(6300);v.move(1,edge+8,mid.y);
-    assert.match(draw(6550),/仅援兵/);v.up(1,edge+8,mid.y);await idle();
+    hold(6300);v.move(1,edge-1,mid.y);
+    assert.match(draw(6550),/仅援兵/);v.up(1,edge-1,mid.y);await idle();
     const armies=s.match!.battle.armies;
     assert.equal(armies.length,1);assert.equal(armies[0]!.targetId,'L01-N1');
     assert.equal(armies[0]!.relayTargetId,undefined);
@@ -80,7 +80,7 @@ for(const [width,height] of [[390,844],[280,508]] as const){
     hold(7000);v.move(1,enemy.x,enemy.y);
     const warning=draw(7250);
     assert.doesNotMatch(warning,/松手设?续派/);assert.match(warning,/已有续派.*先取消/);
-    const mark=d.texts.find(t=>t.text==='已设续派 ›')!;
+    const mark=d.texts.find(t=>t.text==='续派 ×')!;
     for(const t of d.texts.filter(t=>/已有续派|先取消|^到达 |^我方 .*秒到/.test(t.text))){
       assert.ok(t.left>=mark.x+30||t.right<=mark.x-30||Math.abs(t.y-mark.y)>=9+t.size/2,t.text);
     }
@@ -123,7 +123,7 @@ test('a single camp under attack never asks a nonexistent ally to send troops an
 
 test('second lesson compares tower defence and upgrade cost before spending troops',async()=>{
   const {s,v,draw,follow,tick}=await harness();v.viewport={width:280,height:508,top:44,bottom:28};
-  assert.ok(await s.start('L02'));assert.match(draw(),/先打右侧塔营，派 15 对 12。.*会花 10 兵，升级后能派 10/);
+  assert.ok(await s.start('L02'));assert.match(draw(),/先打右侧塔营（派 15 对 12）.*双击发光红城花 10 兵升 2 级/);
   assert.equal(await follow(),'tower');await tick(10000);
   assert.equal(s.match!.battle.camps.find(c=>c.id==='L02-N2')!.owner,'P');
   assert.match(draw(),/攒到 30 兵再升级/);await tick(7500);assert.match(await follow(),/^upgrade/);
@@ -141,10 +141,10 @@ test('third lesson directs a real infantry reinforcement followed by faster cava
 
 test('fourth lesson keeps the weakened rampart and its live duration beside the fire effect',async()=>{
   const {s,draw,tap,tapCity,idle}=await harness();assert.ok(await s.start('L04'));
-  assert.match(draw(),/铁壁 \d+\.\ds/);tap('card-feint');tapCity(s.match!.battle.camps.find(c=>c.owner==='E')!);await idle();
+  assert.doesNotMatch(draw(),/铁壁 \d+\.\ds/);tap('card-feint');tapCity(s.match!.battle.camps.find(c=>c.owner==='E')!);await idle();
   const b=s.match!.battle,wall=b.camps.find(c=>c.owner==='E')!;
   assert.ok(wall.feintUntil>b.gameMs);assert.ok(wall.rampartUntil!>b.gameMs);
-  assert.match(draw(),/铁壁减弱 \d+\.\ds/);assert.ok(draw().includes('封'));
+  assert.doesNotMatch(draw(),/铁壁减弱 \d|封/);
 });
 
 for(const duration of [180000,240000] as const)test(`${duration}ms countdown rounds up through the final playable millisecond; pause reports the right phase`,async()=>{
@@ -184,18 +184,15 @@ test('expired pause has one explicit exit that opens confirmation and allows can
   assert.equal(JSON.stringify(s.profile),before);assert.equal(s.page,'pause');
 });
 
-test('three formations sharing a road retain distinct counts and visible player markers',async()=>{
+test('three close formations share one marker with a team count and total',async()=>{
   const {s,v,d,draw,tap}=await harness();assert.ok(await s.startFormal());const b=s.match!.battle;
   for(let sequence=1;sequence<=3;sequence++)assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId:'A01-P1',targetId:'A01-N4',faction:'P',sequence}).ok);
   for(const [width,height] of [[280,466],[320,568],[390,844]] as const){
     v.viewport={width,height,top:44,bottom:28};draw();
-    const labels=d.texts.filter(t=>t.text==='我'&&t.visible).sort((a,z)=>a.y-z.y);
-    assert.equal(labels.length,3);
-    for(const [i,label] of labels.entries()){
-      assert.ok(d.texts.some(t=>t.y===label.y&&/^\d+$/.test(t.text)&&t.left>label.right));
-      if(i)assert.ok(label.y-labels[i-1]!.y>=19);
-    }
-    assert.equal(d.texts.filter(t=>t.visible&&/^[我蓝绿黄] \d+ 城$/.test(t.text)&&t.size>=12).length,4);
+    const labels=d.texts.filter(t=>t.text==='×3'&&t.visible);
+    assert.equal(labels.length,1);
+    assert.ok(d.texts.some(t=>t.visible&&t.text==='17'&&Math.abs(t.y-labels[0]!.y)<1));
+    assert.equal(d.texts.filter(t=>t.visible&&/^[我蓝绿黄] \d+城·\d+$/.test(t.text)&&t.size>=11).length,4);
     assert.ok(!d.texts.some(t=>t.visible&&/^\d+ 兵$/.test(t.text)));
   }
   await s.pause();draw();tap('pause-details');
@@ -209,9 +206,9 @@ test('neutral, blue and friendly camp details retain player-relative incoming to
     assert.ok(applyBattleAction(b,{kind:'dispatch',sourceId,targetId:target.id,faction,sequence}).ok);
   }
   for(const owner of [null,'E1','P'] as const){
-    target.owner=owner;draw();tapCity(target);tap('open-camp-details');
-    const text=draw();assert.match(text,/我方 15 · \d+\.\d 秒/);assert.match(text,/蓝方 10 · \d+\.\d 秒/);
-    tap('close-camp');
+    target.owner=owner;draw();tapCity(target);
+    const text=draw();assert.match(text,/驻军.*产速/);assert.match(text,/15×2/);
+    assert.doesNotMatch(text,/我方 15 ·|蓝方 10 ·/);
   }
   s.page='pause';assert.match(draw(),/蓝方 10 兵 .*秒后到/);
 });
@@ -226,7 +223,7 @@ test('opening adjusts to legal targets and equipped cards without steering the f
   const a=point(home),z=point(other);v.down(1,a.x,a.y);v.move(1,z.x,z.y);v.up(1,z.x,z.y);await idle();
   b=s.match!.battle;const orders=b.factions.find(f=>f.id==='P')!.orders!;
   assert.equal(b.armies[0]!.targetId,other.id);
-  assert.match(draw(),/点「征兵」再点红城/);
+  assert.doesNotMatch(draw(),/点「征兵」再点红城/);
   const later=structuredClone(b);later.gameMs=16000;
   later.armies[0]!.arrivalAtMs+=later.gameMs;
   assert.equal(openingCue(later)?.order,'mobilize');later.armies=[];assert.equal(openingCue(later),null);

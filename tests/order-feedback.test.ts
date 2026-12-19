@@ -50,28 +50,28 @@ test('rampart keeps its own dome and deadline while suppression is active',()=>{
   const camp=createBattle('A01',{id:'window',ruleRevision:'1.8'}).camps[0]!;camp.rampartUntil=6000;camp.mobilizeUntil=12000;
   const d=drawing();drawTacticWindow(d.ctx,{x:100,y:200},camp,3000,true);d.balanced();
   const arcs=d.calls as [string,number[],Record<string,unknown>][];
-  const active=arcs.find(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#d4c798')!;assert.ok(active);assert.deepEqual(active[1].slice(2,4),[35,38]);
+  const active=arcs.find(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#69C9FC')!;assert.ok(active);assert.deepEqual(active[1].slice(2,4),[30,16]);
   assert.ok(!arcs.some(([,args])=>args.some(v=>typeof v==='number'&&!Number.isFinite(v))));
   camp.feintUntil=5000;const suppressed=drawing();drawTacticWindow(suppressed.ctx,{x:100,y:200},camp,3000,true);suppressed.balanced();
-  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='fillText'&&state.fillStyle==='#ead5ae'));
-  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#d4c798'));
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#FF6929'));
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#69C9FC'));
   camp.mobilizeUntil=0;camp.feintUntil=0;const expired=drawing();drawTacticWindow(expired.ctx,{x:100,y:200},camp,6000,false);assert.equal(expired.calls.length,0);
 });
 
-test('rampart edge fades on the battle clock, remains static in reduced motion and breaks under fire',()=>{
+test('rampart arc tracks game time in both motion modes and stacks with fire',()=>{
   const camp=createBattle('A01',{id:'edge'}).camps[0]!;
   camp.rampartUntil=6000;
   const edge=(clock:number,reduced=false)=>{
     const d=drawing();drawTacticWindow(d.ctx,camp,camp,clock,reduced);d.balanced();
     return d.calls as [string,unknown[],{globalAlpha:number}][];
   };
-  const alpha=(clock:number)=>edge(clock).find(([op])=>op==='ellipse')![2].globalAlpha;
-  assert.ok(alpha(5400)>alpha(5800)&&alpha(5800)>alpha(5999));
-  assert.deepEqual(edge(5400,true),edge(5999,true));
+  const arc=(clock:number,reduced=false)=>Number(edge(clock,reduced).find(([op])=>op==='ellipse')![1][6]);
+  assert.ok(arc(5400)>arc(5800)&&arc(5800)>arc(5999));
+  assert.equal(arc(5400,true),arc(5400));
   assert.deepEqual(edge(6000,true),[]);
   camp.feintUntil=5000;
-  assert.ok(edge(4999).some(([op,args])=>op==='setLineDash'&&Array.isArray(args[0])&&args[0].length));
-  assert.ok(alpha(4999)<alpha(5000));
+  assert.equal(edge(4999).filter(([op])=>op==='ellipse').length,2);
+  assert.equal(edge(5000).filter(([op])=>op==='ellipse').length,1);
 });
 
 test('the rampart cast flare stops on suppression, loss of the city, reduced motion or expiry',()=>{

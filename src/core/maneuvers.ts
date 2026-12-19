@@ -1,4 +1,5 @@
 import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
+import { FIRE_OIL } from './city-abilities.ts';
 import { armyPosition, distance } from './geometry.ts';
 import { roadId } from './topology.ts';
 import { battleMap } from './maps.ts';
@@ -22,9 +23,10 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
  const segments:MotionSegment[]=[],zones=(b.ambushes??[]).filter(z=>z.roadId===roadId(a.sourceId,a.targetId)&&z.faction!==a.faction&&z.untilMs>clock);
  const at=(v:number):Point=>({x:a.from.x+ux*v,y:a.from.y+uy*v});
  while(pos<finish-1e-9){
-   const active=zones.some(z=>z.untilMs>clock),slowed=active&&pos>=lo-1e-9&&pos<hi-1e-9,speed=a.speed*(slowed?(100-AMBUSH.slowPercent)/100:1);
+   const active=zones.some(z=>z.untilMs>clock),slowed=active&&pos>=lo-1e-9&&pos<hi-1e-9,oiled=(a.oilUntil??0)>clock,
+     speed=a.speed*(oiled?(100-FIRE_OIL.slowPercent)/100:1)*(slowed?(100-AMBUSH.slowPercent)/100:1);
    const edge=active&&pos<lo-1e-9?lo:active&&pos<hi-1e-9?hi:finish;
-   const expiry=zones.reduce((n,z)=>z.untilMs>clock?Math.min(n,z.untilMs):n,Infinity);
+   const expiry=zones.reduce((n,z)=>z.untilMs>clock?Math.min(n,z.untilMs):n,oiled?a.oilUntil!:Infinity);
    const travel=Math.max(1,Math.ceil((edge-pos)*1000/speed-1e-9)),end=Math.min(clock+travel,expiry);
    const next=end===clock+travel?edge:Math.min(edge,pos+(end-clock)*speed/1000);
    segments.push({atMs:clock,untilMs:end,from:at(pos),to:at(next)});clock=end;pos=next;
@@ -81,11 +83,13 @@ export function nextAmbush(b:Battle):number{
 }
 /** Save validation stays in core with the movement rules; old snapshots may not carry these fields. */
 export function validManeuverState(b:Battle):boolean{
- if(b.mapId.startsWith('L'))return b.maneuverVersion===undefined&&b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined);
+ if(b.mapId.startsWith('L'))return b.maneuverVersion===undefined&&b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined&&a.oilUntil===undefined);
  if(b.maneuverVersion!==1||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
  if(b.ambushes.length>battleMap(b).roads.length*b.factions.length)return false;
  const keys=new Set<string>();for(const z of b.ambushes){if(!z||z.triggered!==undefined&&(z.triggered!==true||b.tuningVersion!==1)||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
- for(const a of b.armies){const m=a.maneuver;if(!m)continue;
+ for(const a of b.armies){const m=a.maneuver;
+   if(a.oilUntil!==undefined&&(!m||!Number.isSafeInteger(a.oilUntil)||a.oilUntil<a.departedAtMs+FIRE_OIL.slowMs||a.oilUntil>b.gameMs+FIRE_OIL.slowMs))return false;
+   if(!m)continue;
    if(!m||typeof m.returning!=='boolean'||!b.camps.some(c=>c.id===m.homeId)||m.homeId!==(m.returning?a.targetId:a.sourceId)||!Array.isArray(m.segments)||!m.segments.length||m.segments.length>20)return false;
    const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;
    let last:MotionSegment|undefined;for(const s of m.segments){if(!s||!Number.isSafeInteger(s.atMs)||!Number.isSafeInteger(s.untilMs)||s.atMs<0||s.untilMs<=s.atMs||!s.from||!s.to||![s.from.x,s.from.y,s.to.x,s.to.y].every(Number.isFinite))return false;

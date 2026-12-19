@@ -1,2 +1,2 @@
-// Ground light stays separate from the high-contrast colours of orders and paths.
-export const CITY_DYES={P:'#994B3B',E:'#405E77',E1:'#405E77',E2:'#596F49',E3:'#A58041'} as const;
+// Vivid, sunlit faction ground dyes with crisp differentiation across plains, snow, and desert.
+export const CITY_DYES={P:'#C93B2C',E:'#2869CC',E1:'#2869CC',E2:'#2FA054',E3:'#E0A729'} as const;

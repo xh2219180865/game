@@ -38,7 +38,7 @@ test('captions use real loss rather than raw volley; no fabricated blocked quant
 });
 test('closing leadership prioritizes cities, then troops, and reports exact ties',()=>{
   const d=canvasRecorder(),draw=(camps:number,troops:number)=>{d.texts.length=0;drawFieldHeader(d.ctx,280,44,'00:30','','',false,[{faction:'P',camps:1,troops:100},{faction:'E1',camps,troops}],true);return d.texts.map(t=>t.text);};
-  assert.ok(draw(2,1).includes('当前领先：蓝方'));assert.ok(draw(1,99).includes('当前领先：我方'));assert.ok(draw(1,100).includes('当前并列领先'));assert.ok(draw(2,1).includes('城多者胜'));
+  assert.ok(draw(2,1).includes('蓝 2城·1'));assert.ok(draw(1,99).includes('蓝 1城·99'));assert.ok(draw(1,100).includes('蓝 1城·100'));assert.ok(draw(2,1).includes('城数优先'));
 });
 
 import { GameSession } from '../src/app/session.ts';
@@ -51,7 +51,7 @@ test('committed supply floats once, repeated rendering is pure, and restored fee
   const v=new GameView(d.ctx,s);v.viewport={width:375,height:812,top:44,bottom:24};v.draw(0);
   const target=b.camps.find(c=>c.owner==='P')!;
   const r=applyBattleAction(b,{kind:'card',cardId:'supply',targetId:target.id,faction:'P',sequence:1});assert.ok(r.ok);v.events(r.events);v.events(r.events);
-  const before=JSON.stringify(b);d.texts.length=0;v.draw(100);assert.ok(!d.texts.some(t=>t.text.includes('驰援 +')||t.text==='奇兵驰援'));assert.equal(d.texts.filter(t=>t.text==='+10').length,1);assert.equal(JSON.stringify(b),before);
+  const before=JSON.stringify(b);d.texts.length=0;v.draw(100);assert.ok(!d.texts.some(t=>t.text.includes('驰援 +')||t.text==='【奇兵驰援】'));assert.equal(d.texts.filter(t=>t.text==='+10').length,1);assert.equal(JSON.stringify(b),before);
   s.profile.settings.reducedMotion=true;v.draw(10000);assert.equal(JSON.stringify(b),before);
   s.restorationVersion++;d.texts.length=0;v.draw(10001);assert.ok(!d.texts.some(t=>t.text==='+10'));
 });

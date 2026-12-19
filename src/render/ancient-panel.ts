@@ -2,11 +2,16 @@ import { UI, type ButtonStyle } from './ui-theme.ts';
 import { drawArt, drawPanelFrame } from './assets.ts';
 import { PLAQUE, chamfer } from './plaque-material.ts';
 
-/** Opaque stone panel with fixed corners; no offscreen surfaces or per-frame arrays. */
+/** Shared dialog surface, also available before the optional frames load. */
 export function drawAncientPanel(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number):void{
   if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return;
   ctx.save();
   ctx.imageSmoothingEnabled=true;
+  if(drawPanelFrame(ctx,x,y,w,h,true)){
+    ctx.fillStyle='#160D08A8';ctx.fillRect(x+10,y+12,w-20,h-24);
+    ctx.strokeStyle='#B08750';ctx.lineWidth=1.5;ctx.strokeRect(x+6,y+7,w-12,h-14);
+    ctx.restore();return;
+  }
   if(!drawPanelFrame(ctx,x,y,w,h)){
     chamfer(ctx,x,y,w,h,Math.min(4,w/2,h/2));ctx.fillStyle=PLAQUE.wood;ctx.fill();ctx.strokeStyle=PLAQUE.iron;ctx.lineWidth=1;ctx.stroke();
   }
@@ -33,33 +38,33 @@ export function drawPanelTitle(c:CanvasRenderingContext2D,x:number,y:number,w:nu
 
 /** Press travel is contained inside the original hit box. Return the optical label centre. */
 export function drawControlFace(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,style:ButtonStyle,pressed:boolean,travel=pressed?2:0):number{
-  const pigment=UI[style],gold=style==='primary',depth=gold?4:2;
+  const pigment=UI[style],gold=style==='primary',depth=gold?4:2,cut=gold?8:4;
   c.save();c.shadowBlur=0;
-  chamfer(c,x+.5,y+depth+.5,w-1,h-depth-1,gold?7:3);
-  c.fillStyle=gold?UI.primary.base:'#110B08';c.fill();
+  // Grounded shadow beneath cast-bronze plate
+  chamfer(c,x+1,y+depth+2,w-2,h-depth-1,cut);c.fillStyle='#0904029E';c.fill();
+  chamfer(c,x+.5,y+depth+.5,w-1,h-depth-1,cut);
+  c.fillStyle=gold?UI.primary.base:'#100906';c.fill();
   y+=travel;h-=depth;
+  if(gold&&drawArt(c,'bronze-action',x,y,w,h,'stretch')){
+    c.fillStyle=pressed?'#6D380C55':'#6A390914';c.fillRect(x+4,y+4,w-8,h-8);
+    c.restore();return y+(h+depth)/2;
+  }
   const shine=c.createLinearGradient(x,y,x,y+h);
   shine.addColorStop(0,pigment.top);
-  if(gold){shine.addColorStop(.35,'#F8D580');shine.addColorStop(.55,UI.primary.mid);}
+  if(gold)shine.addColorStop(.5,'#C7A364');
   shine.addColorStop(1,pigment.bottom);
-  chamfer(c,x+.5,y+.5,w-1,h-1,gold?7:3);
-  c.fillStyle=shine;c.fill();c.strokeStyle=pigment.rim;c.lineWidth=1;c.stroke();
+  chamfer(c,x+.5,y+.5,w-1,h-1,cut);
+  c.fillStyle=shine;c.fill();c.strokeStyle=pigment.rim;c.lineWidth=gold?1.5:1.1;c.stroke();
   c.clip();
   if(gold){
-    c.save();c.globalAlpha*=.18;drawArt(c,'silk-texture',x,y,w,h,'cover');c.restore();
-    const grain=c.createLinearGradient(x,y,x+w,y-h*.5);
-    grain.addColorStop(0,'#7E380A4A');grain.addColorStop(.21,'#FFFBE148');
-    grain.addColorStop(.43,'#F7BF6100');grain.addColorStop(.68,'#87420D16');
-    grain.addColorStop(.79,'#FFF6D538');grain.addColorStop(1,'#82430D4D');
-    c.fillStyle=grain;c.fillRect(x,y,w,h);
-    chamfer(c,x+4.5,y+4.5,w-9,h-9,5);c.strokeStyle='#8D58189E';c.stroke();
-    c.fillStyle=UI.primary.glint;c.fillRect(x+7,y+1,w-14,1);
-    c.fillStyle='#82451E';c.fillRect(x+6,y+h-2,w-12,1);
+    c.save();c.globalAlpha*=.2;drawArt(c,'silk-texture',x,y,w,h,'cover');c.restore();
+    chamfer(c,x+4.5,y+4.5,w-9,h-9,5);c.strokeStyle='#7A4712B8';c.lineWidth=1.1;c.stroke();
   }else{
-    c.fillStyle='#FFF2D214';c.fillRect(x+3,y+1,w-6,1);
-    if(style==='selected'){c.fillStyle=pigment.rim;c.fillRect(x+5,y+h-3,w-10,2);}
+    c.fillStyle='#FFF2D222';c.fillRect(x+4,y+1,w-8,1);
+    chamfer(c,x+3,y+3,w-6,h-6,Math.max(2,cut-2));c.strokeStyle='#0C07046E';c.lineWidth=1;c.stroke();
+    if(style==='selected'){c.fillStyle=pigment.rim;c.fillRect(x+6,y+h-3,w-12,2);}
   }
-  if(pressed){c.fillStyle=gold?'#864C161F':'#0B05054D';c.fillRect(x,y,w,h);}
+  if(pressed){c.fillStyle=gold?'#864C1628':'#0B050554';c.fillRect(x,y,w,h);}
   c.restore();return y+(h+depth)/2;
 }
 

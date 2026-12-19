@@ -31,7 +31,7 @@ test('v1.8 mobilize: suppression prevents casting and pauses bonus until the ori
   advanceBattle(b,1000);assert.ok(cast(b,'mobilize').ok);assert.ok(cast(b,'feint',c,'E1').ok);advanceBattle(b,8000);assert.equal(c.garrison,2);advanceBattle(b,14000);assert.equal(c.garrison,27);
 });
 test('v1.8 armour: multiplicative cap, guard, suppression, exact split hits and expiry',()=>{
-  for(const [type,ability,expected] of [['barracks','wood',45],['fort','grain',49],['fort','wood',45]] as const){
+  for(const [type,ability,expected] of [['barracks','wood',45],['fort','grain',45],['fort','wood',45]] as const){
     const b=fresh(),c=b.camps[0]!;c.type=type;c.ability=ability;c.rampartUntil=RAMPART.durationMs;
     assert.equal(defendedDamage(b,c,100),expected);c.defenseCredit=0;assert.equal(Array.from({length:100},()=>defendedDamage(b,c,1)).reduce((a,n)=>a+n,0),expected);
   }
@@ -40,7 +40,7 @@ test('v1.8 armour: multiplicative cap, guard, suppression, exact split hits and 
   c.feintUntil=2000;advanceBattle(b,2000);assert.equal(defendedDamage(b,c,100),55);advanceBattle(b,RAMPART.durationMs-1);assert.equal(defendedDamage(b,c,100),55);
   advanceBattle(b,RAMPART.durationMs);assert.equal(defendedDamage(b,c,100),100);
   c.feintUntil=8000;factionOf(b,'P')!.orders!.readyAt.rampart=0;const before=structuredClone(b);assert.equal(cast(b,'rampart').ok,false);assert.deepEqual(b,before);
-  c.rampartUntil=b.gameMs+RAMPART.durationMs;c.type='fort';c.defenseCredit=0;assert.equal(defendedDamage(b,c,200),126);
+  c.rampartUntil=b.gameMs+RAMPART.durationMs;c.type='fort';c.defenseCredit=0;assert.equal(defendedDamage(b,c,200),112);
 });
 test('v1.8 barrage: nearest, strongest, ID tie-break; range inclusive; piercing and clipped losses',()=>{
   const b=fresh(),c=b.camps.find(c=>c.id==='A01-N4')!;c.owner='E1';c.type='fort';c.ability='wood';c.rampartUntil=6000;c.garrison=4;c.defenseCredit=1234;

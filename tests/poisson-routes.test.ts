@@ -71,6 +71,7 @@ test('all four homes can capture either exit and bypass a single ambushed road',
 for(const [home,via,goal] of [['P1','N2','N3'],['E2','N7','N4']] as const){
   test(via+' relay re-arms as inspired cavalry and survives a save on either leg',()=>{
     const b=setup(),source=site(b,home),relay=site(b,via),target=site(b,goal);
+    for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // isolate relay physics
     assert.deepEqual([relay.type,relay.ability,target.ability],['relay','drum','stone']);
     if(home==='E2'){source.owner='P';site(b,'P1').owner='E2';}
     const action={kind:'dispatch',sourceId:source.id,targetId:relay.id,relayTargetId:target.id,faction:'P',sequence:1} as const;
@@ -149,10 +150,15 @@ for(const difficulty of ['beginner','normal'] as const)for(const cavalry of [fal
     const captures=events.filter(e=>e.type==='capture'&&e.faction==='P');
     assert.deepEqual(captures.slice(0,2).map(e=>e.targetId),[id(first),id(other)]);
     assert.equal(captures.find(e=>e.targetId===id(goal))?.atMs,
-      cavalry?(difficulty==='normal'?23265:18041):(difficulty==='normal'?24705:18941));
+      cavalry?(difficulty==='normal'?37265:18041):18941);
     assert.ok(events.some(e=>e.faction==='P'&&e.type==='dispatch'&&e.atMs===16000&&
       e.sourceId===id(first)&&e.targetId===id(goal)&&e.ability===(cavalry?'drum':undefined)));
-    if(!cavalry)assert.ok(events.some(e=>e.faction==='P'&&e.type==='volley'&&e.targetId===id(goal)&&e.atMs<19000));
+    if(!cavalry){
+      // The earlier normal opening leaves the catapult undefended by the first volley.
+      const early=events.some(e=>e.faction==='P'&&e.type==='volley'&&e.targetId===id(goal)&&e.atMs<19000);
+      assert.equal(early,difficulty==='beginner');
+      if(difficulty==='normal')assert.ok(events.some(e=>e.faction==='P'&&e.type==='volley'&&e.targetId===id('N5')&&e.atMs===33297));
+    }
     assert.equal(b.result?.independentWinner,'P');
     const result=parseCampaign(encodeCampaign(campaignFromBattle(b)!))!;
     assert.deepEqual(result.topology,topology);assert.equal(result.score?.rank,1);

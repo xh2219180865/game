@@ -98,19 +98,34 @@ export function drawRackGround(c:CanvasRenderingContext2D,x:number,y:number,w:nu
   const family=CARD_STYLE[id].accent;
   if(family==='passive')return drawCardGround(c,x,y,w,h,id);
   c.save();c.setLineDash([]);c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;
-  rounded(c,x+1.5,y+1.5,w-3,h-3,3);
-  c.fillStyle='#1B1612';c.fill();
-  c.save();c.clip();c.globalAlpha*=.13;
-  drawArt(c,'silk-texture',x+1,y+1,w-2,h-2,'cover');c.restore();
-  c.strokeStyle=layout==='library'?accents[family].thread:'#725C40';c.lineWidth=1;c.stroke();
+  // Grounded shadow beneath each cast-bronze war order token
+  rounded(c,x+2,y+3,w-3,h-3,4);c.fillStyle='#080402A6';c.fill();
+  rounded(c,x+1.5,y+1.5,w-3,h-3,4);
+  const topTone=family==='offensive'?'#3B1913':family==='tactical'?'#153028':'#182836';
+  const lowTone=family==='offensive'?'#1B0C09':family==='tactical'?'#0D1B17':'#0F1720';
+  const body=c.createLinearGradient(0,y,0,y+h);
+  body.addColorStop(0,topTone);body.addColorStop(.55,'#1C140F');body.addColorStop(1,lowTone);
+  c.fillStyle=body;c.fill();
+  c.save();c.clip();
+  c.globalAlpha*=.15;drawArt(c,'silk-texture',x+1,y+1,w-2,h-2,'cover');
+  // Subtle spotlight behind painted strategy prop
+  c.globalAlpha=1;
+  const spot=c.createRadialGradient(x+w/2,y+h*.62,2,x+w/2,y+h*.62,w*.56);
+  spot.addColorStop(0,accents[family].glow.slice(0,7)+'38');spot.addColorStop(1,accents[family].glow.slice(0,7)+'00');
+  c.fillStyle=spot;c.fillRect(x,y+16,w,h-16);
   if(layout==='compact'){
-    c.fillStyle=family==='offensive'?'#914F3D':family==='tactical'?'#577A77':'#96794C';
-    c.fillRect(x+4,y+1,w-8,2);
+    c.fillStyle='#10090696';c.fillRect(x+2,y+2,w-4,19);
+    c.fillStyle=family==='offensive'?'#C85538':family==='tactical'?'#4B8575':'#C49C57';
+    c.fillRect(x+3,y+2,w-6,2.5);
+    c.fillStyle='#FFE8B24A';c.fillRect(x+4,y+2,w-8,.8);
+    c.fillStyle='#9C7A4955';c.fillRect(x+4,y+21,w-8,1);
   }
+  c.restore();
+  c.strokeStyle=layout==='library'?accents[family].thread:'#A4824E';c.lineWidth=1.2;c.stroke();
   c.restore();
 }
 
-function drawRackDial(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,left:number,total:number):void{
+function drawRackDial(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,left:number,total:number,bounce:number):void{
   const cx=x+w/2,cy=cooldownCenter(y,h),r=Math.min(w/2-5,(h-26)/2);
   const start=-Math.PI/2,end=start+2*Math.PI,angle=start+(end-start)*(1-Math.min(1,left/total));
   c.save();c.setLineDash([]);c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;
@@ -126,7 +141,7 @@ function drawRackDial(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:nu
   if(angle>start){
     c.beginPath();c.arc(cx,cy,r,start,angle);c.lineCap='round';c.strokeStyle='#BF9B5E';c.stroke();
   }
-  const digits=String(Math.ceil(left/1000)),size=Math.floor(r*.86),unit=Math.round(size*.62);
+  const digits=String(Math.ceil(left/1000)),size=Math.floor(r*.86*bounce),unit=Math.round(size*.62);
   c.textAlign='center';c.textBaseline='middle';
   c.shadowColor='#000000CC';c.shadowBlur=2;c.shadowOffsetY=1;
   c.font='600 '+unit+'px Arial, sans-serif';
@@ -140,11 +155,11 @@ function drawRackDial(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:nu
 }
 
 /** Simulation time drives the dial and the one-shot ready highlight, including during pause. */
-export function drawOrderCooldown(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,left:number,total:number,readyAt:number,now:number,reduced:boolean,layout:'compact'|'wide'='compact'):void{
+export function drawOrderCooldown(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,left:number,total:number,readyAt:number,now:number,reduced:boolean,layout:'compact'|'wide'='compact',bounce=1):void{
   if(!Number.isFinite(x+y+w+h+left+total+now+readyAt)||w<40||h<40||left<0||total<=0)return;
   if(layout==='compact'){
     const age=now-readyAt;
-    if(left>0)drawRackDial(c,x,y,w,h,left,total);
+    if(left>0)drawRackDial(c,x,y,w,h,left,total,bounce);
     else if(!reduced&&readyAt>0&&age>=0&&age<300){
       c.save();c.setLineDash([]);c.globalAlpha*=.8*(1-age/300)**2;
       c.shadowColor='#E5B459';c.shadowBlur=4;c.shadowOffsetX=0;c.shadowOffsetY=0;
