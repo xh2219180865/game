@@ -16,3 +16,6 @@ docs/ui-catalog-2026-12-07.zip
 
 # 文档导出与验收实拍证据（体积大，不入库）
 docs_export/
+
+# 图像生成原始产物（母版已入库 assets/art，原始输出不入库）
+generated_images/

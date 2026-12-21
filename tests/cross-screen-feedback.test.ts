@@ -31,7 +31,7 @@ test('painted arrow ranks clear the ground, pin their real target and fade in pl
    d.ctx.lineTo=(x,y)=>{ends.push({x,y});};
    b.gameMs=time;fx.drawProjectiles(d.ctx,b,0,0,1,390,0,760,false);
    assert.equal(d.depth(),0);
-   assert.equal(d.images.filter(src=>src===ART_SOURCES.orders).length,ends.length/2);
+   assert.deepEqual(d.images,Array(ends.length/2).fill(ART_SOURCES.cards),'one isolated arrow per projectile');
    return ends;
  };
  const flight=frame(BARRAGE_FLIGHT_MS/2);

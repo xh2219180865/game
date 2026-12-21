@@ -7,12 +7,10 @@ import { isDecisive } from '../core/pace.ts';
 
 export const CROSS_SCREEN_LIMIT=VFX_LIMITS.projectiles;
 type Shot={kind:'arrow'|'jar';targetId?:string;at:number;life:number;x:number;y:number;tx:number;ty:number;seed:number;primary?:boolean;bottom:boolean;quiet:boolean};
-// Isolate the upper shaft of the painted barrage card, with its tip at the origin.
+// The single arrow points right with its tip at (137, 16) in the effects cell.
 function drawArrow(c:CanvasRenderingContext2D,x:number,y:number,angle:number,scale:number):void{
   c.save();c.translate(x,y);c.rotate(angle);c.scale(scale,scale);
-  c.beginPath();c.rect(-144,-11,146,22);c.clip();
-  c.rotate(-Math.atan2(91,-100));
-  drawArt(c,'card-barrage',-2,-93,136,147,'stretch');
+  drawArt(c,'fx-arrow',-137,-16,140,30,'stretch');
   c.restore();
 }
 

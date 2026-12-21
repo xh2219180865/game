@@ -22,7 +22,7 @@ test('art: current source manifest adds the polished atlas without reviving reti
   const art=await fresh(),images:ArtImage[]=[];await art.loadArt(imageFactory(images,'success'));
   assert.deepEqual(images.map(image=>image.src),[
     'assets/art/warfront-home.jpg','assets/art/cities-snow.png','assets/art/cities.png','assets/art/fleet.png',
-    'assets/art/court.png','assets/art/chibi-river.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/field-marsh.jpg','assets/art/field-autumn.jpg','assets/art/field-night.jpg','assets/art/strategy-props.png','assets/art/strategy-orders.png','assets/art/strategy-orders-extra.jpg','assets/art/strategy-daily.png','assets/art/strategy-daily-extra.jpg','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
+    'assets/art/court.png','assets/art/chibi-river.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/field-marsh.jpg','assets/art/field-autumn.jpg','assets/art/field-night.jpg','assets/art/strategy-props.png','assets/art/strategy-orders.png','assets/art/strategy-orders-extra.png','assets/art/strategy-daily.png','assets/art/strategy-daily-extra.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
     'assets/art/upgrade-arrow.png','assets/art/warfront-bridges.png','assets/art/home-nav.png','assets/art/capture-flags.png',
     'assets/art/rank-banners.png',
   ]);
@@ -86,7 +86,7 @@ test('art: the gold upgrade arrow has a solid centre and transparent corners',as
   assert.ok(data[4*(Math.floor(height/2)*width+Math.floor(width/2))+3]!>240);
 });
 
-test('art: arrival and flame use separate painted regions outside the seven card cells',async()=>{
+test('art: arrival, flame and single arrow use separate painted regions outside the seven card cells',async()=>{
   const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES.cards,import.meta.url)));
   const art=await fresh(),factory=imageFactory([],'success');
   await art.loadArt(()=>Object.assign(factory(),{width,height}));
@@ -100,8 +100,8 @@ test('art: arrival and flame use separate painted regions outside the seven card
     for(let v=y;v<y+h;v++)for(let u=x;u<x+w;u++)if(data[4*(v*width+u)+3]!>64)visible++;
     assert.ok(visible>w*h*.1&&visible<w*h*.9);
   }} as unknown as CanvasRenderingContext2D;
-  for(const id of ['fx-arrival','fx-flame'] as const)assert.ok(art.drawArt(ctx,id,0,0,20,20));
-  assert.equal(boxes.length,2);
+  for(const id of ['fx-arrival','fx-flame','fx-arrow'] as const)assert.ok(art.drawArt(ctx,id,0,0,20,20));
+  assert.equal(boxes.length,3);
 });
 
 test('art: the four new orders retain all visible pixels and transparent gutters inside their own cells',async()=>{
@@ -129,6 +129,38 @@ test('art: the four new orders retain all visible pixels and transparent gutters
       checked=true;
     }} as unknown as CanvasRenderingContext2D;
     assert.ok(art.drawArt(ctx,id,0,0,32,32));assert.ok(checked);
+  }
+});
+
+test('art: replacement strategy PNGs use the intended cells with transparent margins',async()=>{
+  const sheets=[
+    ['cards',4,2,[[0,'card-mobilize'],[1,'card-march'],[2,'card-supply'],[5,'card-logistics']]],
+    ['orders',2,2,[[0,'card-barrage']]],
+    ['orders-extra',3,1,[[0,'card-defection'],[1,'card-surrender'],[2,'card-breach']]],
+    ['daily-buffs',2,1,[[0,'buff-strike']]],
+    ['daily-buffs-extra',2,2,[[0,'buff-spoils'],[1,'buff-thrift'],[2,'buff-granary'],[3,'buff-ordnance']]],
+  ] as const;
+  for(const [key,cols,rows,cells] of sheets){
+    const path=ART_SOURCES[key];
+    const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+path,import.meta.url)));
+    const side=width/cols;
+    assert.equal(height,side*rows);
+    const art=await fresh(),factory=imageFactory([],'success');
+    await art.loadArt(()=>Object.assign(factory(),{width,height}));
+    for(const [index,id] of cells){
+      const left=index%cols*side,top=Math.floor(index/cols)*side;
+      const draws:unknown[][]=[];
+      const ctx={drawImage(image:ArtImage,...args:number[]){draws.push([image.src,...args.slice(0,4)]);}} as unknown as CanvasRenderingContext2D;
+      assert.ok(art.drawArt(ctx,id,0,0,44,44));
+      assert.deepEqual(draws,[[path,left,top,side,side]],id);
+      let visible=0;
+      for(let y=0;y<side;y++)for(let x=0;x<side;x++){
+        const alpha=data[4*((top+y)*width+left+x)+3]!;
+        if(!x||!y||x===side-1||y===side-1)assert.equal(alpha,0,id);
+        if(alpha>128)visible++;
+      }
+      assert.ok(visible>side*side*.15&&visible<side*side*.85,id);
+    }
   }
 });
 

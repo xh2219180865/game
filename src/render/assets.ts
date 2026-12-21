@@ -24,9 +24,9 @@ export const ART_SOURCES = {
   'terrain-night':'assets/art/field-night.jpg',
   cards:'assets/art/strategy-props.png',
   orders:'assets/art/strategy-orders.png',
-  'orders-extra':'assets/art/strategy-orders-extra.jpg',
+  'orders-extra':'assets/art/strategy-orders-extra.png',
   'daily-buffs':'assets/art/strategy-daily.png',
-  'daily-buffs-extra':'assets/art/strategy-daily-extra.jpg',
+  'daily-buffs-extra':'assets/art/strategy-daily-extra.png',
   battlefield:'assets/art/siege-camps.png',
   sample:'assets/art/warfront-infantry.png',
   motion:'assets/art/warfront-foot.png',
@@ -130,7 +130,7 @@ export const CITIES={
   relay:[[621,85,420,201],[599,396,453,246],[585,749,471,279]],
   fort:[[1076,53,352,246],[1058,349,388,310],[1059,714,387,331]]
 } as const;
-type Painting=keyof typeof FLEET|`${'citadel'|'snow'}-${CampType}-${1|2|3}`|'fx-arrival'|'fx-flame'|'flag-victory'|'flag-promotion'|'flag-defeat';
+type Painting=keyof typeof FLEET|`${'citadel'|'snow'}-${CampType}-${1|2|3}`|'fx-arrival'|'fx-flame'|'fx-arrow'|'flag-victory'|'flag-promotion'|'flag-defeat';
 const paintings=new Map<string,{source:SourceId;column:number;row:number;columns:number;rows:number}>();
 function register(id:string,source:SourceId,width:number,height:number,[x,y,w,h]:readonly [number,number,number,number]){
   paintings.set(id,{source,column:x/w,row:y/h,columns:width/w,rows:height/h});
@@ -143,6 +143,7 @@ for(const [type,boxes] of Object.entries(CITIES))boxes.forEach((box,i)=>{
 // Keep combat cues independent of the strategy illustrations in the first row.
 register('fx-arrival','cards',576,288,[441,180,72,72]);
 register('fx-flame','cards',576,288,[522,198,48,36]);
+register('fx-arrow','cards',576,288,[434,255,140,30]);
 register('flag-victory','rank-banners',768,512,[309,260,148,248]);
 register('flag-promotion','rank-banners',768,512,[574,260,134,248]);
 register('flag-defeat','rank-banners',768,512,[56,4,148,248]);
@@ -154,7 +155,7 @@ const states=new Map<SourceId,SourceState>(Object.keys(sources).map(id=>[id as S
 const cardKinds:CardKind[]=['mobilize','march','supply','feint','farming','logistics','fortification'];
 // Optical bounds in the 320px release sheet, including transparent gutters for interpolation.
 const ORDER_CROPS={
-  'card-barrage':[21/320,10/320,136/320,147/320],
+  'card-barrage':[0,0,0.5,0.5],
   'card-rampart':[162/320,21/320,155/320,130/320],
   'card-recall':[5/320,167/320,147/320,146/320],
   'card-ambush':[161/320,166/320,156/320,144/320],

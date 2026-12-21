@@ -28,7 +28,7 @@ async function loaded(){
 }
 const baseIds=['mobilize','march','supply','feint'] as const;
 const extraIds=['recall','ambush','barrage','rampart'] as const;
-const ids=[...baseIds,...extraIds];
+const ids=Object.keys(CARDS) as ActiveCardId[];
 const crops=(d:ReturnType<typeof canvas>)=>d.calls.filter(c=>c.op==='drawImage').map(c=>[(c.args[0] as ArtImage).src,...c.args.slice(1,5)]);
 
 test('battle and reward orders retain separate painted frames and the same silk backing',async()=>{
@@ -62,13 +62,15 @@ test('only the day order sheen moves with the supplied clock and reduced motion 
   assert.equal(d.calls.length,0);d.balanced();
 });
 
-test('ready strategy artwork uses one distinct painted object crop for each of the eight cards',async()=>{
+test('ready strategy artwork uses one distinct painted object crop for every active card',async()=>{
   await loaded();const windows=new Set<string>();
   for(const id of ids){const d=canvas();drawStrategyIllustration(d.ctx,0,0,70,34,id);d.balanced();const images=crops(d);
-    assert.equal(images.length,1);assert.equal(images[0]![0],baseIds.some(card=>card===id)?ART_SOURCES.cards:ART_SOURCES.orders);windows.add(JSON.stringify(images[0]));
+    const source=baseIds.some(card=>card===id)?ART_SOURCES.cards:
+      extraIds.some(card=>card===id)?ART_SOURCES.orders:ART_SOURCES['orders-extra'];
+    assert.equal(images.length,1);assert.equal(images[0]![0],source);windows.add(JSON.stringify(images[0]));
     assert.ok(!d.calls.some(c=>c.op==='fillText'),'names and exact stock remain caller-owned');
   }
-  assert.equal(windows.size,8,'no strategy borrows another strategy illustration');
+  assert.equal(windows.size,ids.length,'no strategy borrows another strategy illustration');
 });
 
 test('small and album illustrations are clipped, static and restore caller Canvas state',async()=>{
@@ -83,7 +85,7 @@ test('small and album illustrations are clipped, static and restore caller Canva
   }
 });
 
-test('lost strategy sheets keep eight distinct full names without substitute art',async()=>{
+test('lost strategy sheets keep distinct full names without substitute art',async()=>{
   const shapes=new Set<string>();
   for(const id of ids){
     await loaded();const fail=canvas(true);drawStrategyIllustration(fail.ctx,0,0,70,34,id);fail.balanced();
@@ -94,7 +96,7 @@ test('lost strategy sheets keep eight distinct full names without substitute art
     assert.ok(!fallback.calls.some(c=>['moveTo','lineTo','arc','fill','stroke'].includes(c.op)));
     shapes.add(JSON.stringify(fallback.calls));
   }
-  assert.equal(shapes.size,8);
+  assert.equal(shapes.size,ids.length);
 });
 
 test('square emblems center their subject while field orders leave room for inventory',async()=>{
