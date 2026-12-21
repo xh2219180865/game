@@ -3,7 +3,8 @@ import {applyBattleAction,createBattle,factionOf} from '../core/battle.ts';
 import {careerStage,nextField} from '../core/conquest.ts';
 import {AIM_SPEED_PERCENT} from '../core/pace.ts';
 import {activeDailyBuffs,isDailyBuffId,localDayKey,type DailyBuffId} from '../core/daily-buffs.ts';
-import {accessKind,availableStrategies,canGrantTemporaryCard,CARDS,claimChoice,drawSharedStrategy,freshProfile,grantAssistCard,grantTemporaryCard,INTERSTITIAL_GAMES,purchaseStrategy,rerollChoice,settleMatch,strategyLoadoutOf,temporaryChoices,type Profile,type RewardId,type Settlement} from '../core/progress.ts';
+import {accessKind,availableStrategies,canGrantTemporaryCard,CARDS,claimChoice,drawSharedStrategy,freshProfile,grantAssistCard,grantTemporaryCard,INTERSTITIAL_GAMES,purchaseStrategy,rankPointsOf,rerollChoice,settleMatch,strategyLoadoutOf,temporaryChoices,type Profile,type RewardId,type Settlement} from '../core/progress.ts';
+import {applyRankOutcome} from '../core/ranks.ts';
 import {isBattlefield,TEMPLATE_MAPS,type Battlefield} from '../core/topology.ts';
 import type {ActiveCardId,BattleAction,BattleEvent} from '../core/types.ts';
 import {AD_CONFIG,adUnitId,createAdService,type AdService} from '../platform/ads.ts';
@@ -258,6 +259,7 @@ export class GameSession {
     const ok=await this.transaction(p=>{
       if(reward&&!claimChoice(p,p.choice?.id??'',reward,p.maxObservedTime))throw new ActionRejected('请选择本局奖励');
       if(p.activeMatch?.battle.id!==restartId||p.choice)throw new ActionRejected('当前无法开战');
+      if(restartId)p.rankPoints=applyRankOutcome(rankPointsOf(p),false);
       if(assistId){
         const assist=grantAssistCard(p,assistId,p.maxObservedTime,this.options.random);
         if(!assist)throw new ActionRejected('当前无法领取助力卡');
@@ -442,7 +444,7 @@ export class GameSession {
   }
   async forfeit(){
     if(this.busy||!this.match||this.match.battle.result)return;
-    if(await this.transaction(p=>{p.activeMatch=null;})){this.field=this.rollField();this.page='home';}
+    if(await this.transaction(p=>{p.rankPoints=applyRankOutcome(rankPointsOf(p),false);p.activeMatch=null;})){this.field=this.rollField();this.page='home';}
   }
   async setting(key:keyof Profile['settings']){
     await this.transaction(p=>{p.settings[key]=!p.settings[key];});

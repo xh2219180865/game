@@ -28,8 +28,9 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`touch
   const h=await harness(width,height);h.tap();h.draw(80);assert.equal(h.v.selected,null);
   assert.ok(!h.d.texts.some(t=>/保存中|双击|拖动己城派兵/.test(t.text)));await idle(h.s);assert.equal(h.city().tier,2);assert.equal(h.city().garrison,32);assert.equal(h.s.match!.battle.armies.length,0);
   h.v.up(1,h.point().x,h.point().y);await idle(h.s);assert.equal(h.city().garrison,32);
-  h.draw(240);const cards=h.v.regions.filter(r=>r.id.startsWith('card-'));assert.equal(cards.length,6);
+  h.draw(240);const cards=h.v.regions.filter(r=>r.id.startsWith('card-'));assert.ok(cards.length>=4&&cards.length<=5);
   for(const r of cards)assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=height!-34-8);
+  const seen=new Set(cards.map(r=>r.id));h.v.wheel(240);h.draw(250);for(const r of h.v.regions)if(r.id.startsWith('card-'))seen.add(r.id);assert.equal(seen.size,6);
 });
 test('an ability badge allows a tap but cancels upgrade after a short swipe',async()=>{
   for(const offset of [0,6,9,11]){
@@ -89,7 +90,7 @@ test('a second finger cannot complete the first finger tap',async()=>{
   assert.equal(h.city().tier,1);h.v.cancel(1);h.v.up(1,p.x,p.y);await idle(h.s);assert.equal(h.city().tier,1);
 });
 for(const drag of [true,false])test(`casting on an eligible city takes precedence over upgrades (drag=${drag})`,async()=>{
-  const h=await harness(),r=h.region('card-rampart'),p=h.point();
+  const h=await harness();h.v.wheel(200);h.draw(0);const r=h.region('card-rampart'),p=h.point();
   h.v.down(1,r.x,r.y);
   if(!drag){h.v.up(1,r.x,r.y);h.draw(100);h.v.down(1,p.x,p.y);h.draw(500);assert.equal(h.v.selected,null);}
   h.v.up(1,p.x,p.y);await idle(h.s);
@@ -102,7 +103,7 @@ test('accessible strategy buttons close inspection and restore single taps when 
   assert.equal(h.v.card,null);h.tap(A,500);await idle(h.s);assert.equal(h.city().tier,2);
 });
 test('a card cooling at touch start cannot become armed halfway through a drag',async()=>{
-  const h=await harness(),actor=factionOf(h.s.match!.battle,'P')!;actor.orders!.readyAt.rampart=1000;h.draw(0);
+  const h=await harness(),actor=factionOf(h.s.match!.battle,'P')!;actor.orders!.readyAt.rampart=1000;h.v.wheel(200);h.draw(0);
   const r=h.region('card-rampart'),p=h.point();h.v.down(1,r.x,r.y);h.s.match!.battle.gameMs=1000;
   const before=structuredClone(h.s.match!.battle);h.v.up(1,p.x,p.y);await idle(h.s);assert.deepEqual(h.s.match!.battle,before);assert.equal(h.v.card,null);
 });

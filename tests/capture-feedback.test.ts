@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
 import {BASE_ACTIVE_IDS,ENGAGEMENT_V1,NEUTRAL_REFUND_MS} from '../src/core/config.ts';
+import {neighbors} from '../src/core/maps.ts';
 import {freshProfile} from '../src/core/progress.ts';
 import {tacticCooldown} from '../src/core/tactics.ts';
 import {GameView} from '../src/render/game.ts';
@@ -41,7 +42,7 @@ for(const quiet of [false,true])for(const enemy of [false,true]){
       arc(...args);
     };
     v.viewport=enemy?{width:390,height:844,top:46,bottom:32}:{width:280,height:508,top:44,bottom:28};
-    const from=b.camps.find(c=>c.id==='A02-P1')!,to=b.camps.find(c=>c.id==='A02-N4')!;
+    const from=b.camps.find(c=>c.id==='A02-P1')!,to=b.camps.find(c=>c.id===neighbors(b,from.id)[0])!;
     from.garrison=44;to.garrison=7;if(enemy)to.owner='E1';
     v.draw(0);
     const action=applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:from.id,targetId:to.id});

@@ -12,9 +12,11 @@ import {validateBattle} from '../src/app/validation.ts';
 
 const target='A01-N5',road=roadId('A01-N3',target);
 const camp=(b:Battle,id=target)=>b.camps.find(c=>c.id===id)!;
-function field(defending=false,garrison=25,extra?:'ambush'|'recall'){
+function field(defending=false,garrison=25,extra?:ActiveCardId|ActiveCardId[]){
+  const extras=Array.isArray(extra)?extra:extra?[extra]:[];
+  const loadout=[...new Set<ActiveCardId>([...extras,'march','supply','feint','barrage','rampart','mobilize'])];
   const b=createBattle('A01',{id:'combos',topology:{version:4,template:'radial',seed:101},
-    strategyLoadout:extra?[extra,'march','supply','feint','barrage','rampart']:BASE_ACTIVE_IDS});
+    strategyLoadout:extras.length?loadout:BASE_ACTIVE_IDS});
   for(const [n,owner,count] of [[5,defending?'P':'E1',garrison],[4,'P',40],[3,'E1',36]] as const){
     const c=camp(b,'A01-N'+n),weapon=weaponOf(b,c);
     Object.assign(c,{owner,garrison:count,nextShotAtMs:weapon?weaponInterval(weapon,c.tier):null});
@@ -40,14 +42,14 @@ test('recall remembers a forced march through a road replan and a save without r
     advanceBattle(b,900);
     assert.deepEqual(hits(cast(b,'recall',a.id)),march?['return']:[]);
     assert.equal(a.charging,undefined);
-    assert.equal(factionOf(b,'P')!.orders!.readyAt.recall-b.gameMs,march?20000:24000);
+    assert.equal(factionOf(b,'P')!.orders!.readyAt.recall-b.gameMs,march?16000:20000);
     advanceBattle(b,1000);
     placeAmbush(b,roadId(a.sourceId,a.targetId),'E1');
     assert.equal(a.maneuver!.segments[0]!.atMs,1000);
     b.status='paused';
     const restored:Battle=JSON.parse(JSON.stringify(b));validateBattle(restored);
     restored.status='running';
-    const until=a.arrivalAtMs+(march?5000:3000);
+    const until=a.arrivalAtMs+(march?6000:4000);
     advanceBattle(restored,a.arrivalAtMs);validateBattle(restored);
     assert.equal(camp(restored).recallUntil,until);
     advanceBattle(restored,until-1);assert.equal(camp(restored).recallUntil,until);
@@ -80,10 +82,44 @@ function scenario(id:ComboId,miss=false){
   if(id==='return'){
     const b=field(true,50,'recall'),at=send(b,3).arrivalAtMs;
     const a=send(b,5,false,'A01-N4');
-    advanceBattle(b,miss?923:924);cast(b,'recall',a.id);
+    advanceBattle(b,miss?357:358);cast(b,'recall',a.id);
     advanceBattle(b,a.arrivalAtMs);
-    assert.equal(camp(b).recallUntil,at+(miss?0:2));
+    assert.equal(camp(b).recallUntil,at+(miss?-1:1));
     return {b,at};
+  }
+  if(id==='mutiny'){
+    const b=field(false,25,['ambush','defection']);
+    const a=send(b,3);
+    if(!miss)cast(b,'ambush',road);
+    return {b,at:1000,castNow:()=>cast(b,'defection',a.id)};
+  }
+  if(id==='sweeping'){
+    const b=field(false,5,['surrender','march']);
+    if(!miss)cast(b,'surrender');
+    return {b,at:send(b,4,true).arrivalAtMs};
+  }
+  if(id==='ruin'){
+    const b=field(false,25,['breach','barrage']);
+    camp(b).tier=2;
+    if(!miss)cast(b,'breach');
+    return {b,at:1000,castNow:()=>cast(b,'barrage')};
+  }
+  if(id==='bulwark'){
+    const b=field(true,30,['rampart','recall']);
+    const a=send(b,5,false,'A01-N4');
+    advanceBattle(b,900);cast(b,'recall',a.id);
+    if(!miss)cast(b,'rampart');
+    return {b,at:a.arrivalAtMs};
+  }
+  if(id==='flank'){
+    const b=field(false,5,['ambush','march']);
+    if(!miss)cast(b,'ambush',roadId('A01-N4',target));
+    return {b,at:send(b,4,true).arrivalAtMs};
+  }
+  if(id==='pierce'){
+    const b=field(false,5,['barrage','march']);
+    if(!miss)cast(b,'barrage');
+    return {b,at:send(b,4,true).arrivalAtMs};
   }
   const b=field(true);
   if(id==='fortress'){
@@ -117,7 +153,7 @@ for(const id of Object.keys(COMBOS) as ComboId[])test(id+' uses actual outcomes 
     restored.status='running';events.push(...advanceBattle(restored,at));validateBattle(restored);
     assert.deepEqual(events,expected);assert.deepEqual(restored,ref);
     assert.deepEqual(hits(events),miss?[]:[id]);
-    if(id!=='firestorm')assert.equal(camp(restored).owner,'P');
+    if(id!=='firestorm'&&id!=='ruin'&&id!=='mutiny')assert.equal(camp(restored).owner,'P');
   }
 });
 

@@ -113,8 +113,10 @@ export function weaponOf(b:Pick<Battle,'ruleRevision'>, c:Camp):'tower'|'stone'|
   const ability=abilityOf(b,c);
   return ability==='tower'||ability==='stone'||ability==='fire'?ability:undefined;
 }
-export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier):number {
-  return kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?STONE.interval:FIRE_OIL.interval;
+export function weaponInterval(kind:'tower'|'stone'|'fire', tier:Tier, b?:Pick<Battle,'playerBuffs'>, owner?:string|null):number {
+  const base=kind==='tower'?SHOT_INTERVAL[tier]:kind==='stone'?STONE.interval:FIRE_OIL.interval;
+  const buff=owner==='P'&&b?dailyBuffBonus(b.playerBuffs,'ordnance'):0;
+  return buff?Math.max(400,Math.round(base*(100-buff)/100)):base;
 }
 export function weaponRange(kind:'tower'|'stone'|'fire'):number { return kind==='tower'?TOWER_RANGE:kind==='stone'?STONE.range:FIRE_OIL.radius; }
 /** Innate guard armour is separate from (and not silenced with) city abilities. */
@@ -130,10 +132,10 @@ export function garrisonProtection(b:Pick<Battle,'ruleRevision'|'gameMs'|'engage
 }
 type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'|'strategyVersion'|'factions'|'playerBuffs'>;
 /** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
-export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true,pierceGuard=false):number {
+export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true,pierceGuard=false,pierceWood=false):number {
   if(!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
   const rule=RAMPART;
-  const wood=includeInnate&&c.ability==='wood'&&c.feintUntil<=b.gameMs?WOOD_PERCENT:0;
+  const wood=includeInnate&&!pierceWood&&c.ability==='wood'&&c.feintUntil<=b.gameMs?WOOD_PERCENT:0;
   const guard=includeInnate&&!pierceGuard?guardReduction(b,c):0;
   const dailyGuard=includeInnate&&c.owner==='P'?dailyBuffBonus(b.playerBuffs,'guard'):0;
   const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;
@@ -141,9 +143,9 @@ export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c
   return Math.max((100-rule.maximum)*100,Math.round((100-wood)*(100-guard)/100*(100-dailyGuard)/100*(100-Math.max(rampart,recall))));
 }
 /** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
-export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison,pierceGuard=false):number {
+export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison,pierceGuard=false,pierceWood=false):number {
   if(raw<=0)return 0;
-  const multiplier=defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders,true,true,pierceGuard);
+  const multiplier=defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders,true,true,pierceGuard,pierceWood);
   if(multiplier===10000)return raw;
   const scaled=raw*multiplier+(c.defenseCredit??0);
   c.defenseCredit=scaled%10000;

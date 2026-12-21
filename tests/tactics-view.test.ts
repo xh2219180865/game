@@ -80,7 +80,7 @@ test('arrow rain feedback displays actual capped casualties instead of its nomin
 async function battleHarness(){
   const h=await harness(375,812);await h.s.startFormal();h.draw();
   const point=(id:string)=>(h.v as unknown as {point(c:unknown):{x:number;y:number}}).point(h.s.match!.battle.camps.find(c=>c.id===id)!);
-  const drag=(card:string,target:{x:number;y:number},move=true)=>{h.draw();const r=h.v.regions.find(r=>r.id===`card-${card}`)!;h.v.down(7,r.x+r.w/2,r.y+r.h/2);if(move)h.v.move(7,target.x,target.y);h.v.up(7,target.x,target.y);};
+  const drag=(card:string,target:{x:number;y:number},move=true)=>{h.draw();let r=h.v.regions.find(r=>r.id===`card-${card}`);if(!r){h.v.wheel(200);h.draw();r=h.v.regions.find(r=>r.id===`card-${card}`);}assert.ok(r,`missing card-${card}`);h.v.down(7,r.x+r.w/2,r.y+r.h/2);if(move)h.v.move(7,target.x,target.y);h.v.up(7,target.x,target.y);};
   return {...h,point,drag};
 }
 test('supply through the card gesture fills a mobilized full camp and saves at the raised limit',async()=>{
@@ -151,9 +151,13 @@ test('safe areas, fast card taps and the six-second combo window share the same 
   const card=(id:string)=>v.regions.find(r=>r.id==='card-'+id)!;
   const base=card('march').y;
   for(let i=0;i<20;i++){
-    const id=ALL_ACTIVE_IDS[i%6]!,r=card(id);assert.ok(r.y+r.h<=844-34-8);
+    const id=ALL_ACTIVE_IDS[i%6]!;
+    let r=card(id);
+    if(!r){v.wheel(id==='rampart'?200:-200);draw();r=card(id);}
+    assert.ok(r&&r.y+r.h<=844-34-8);
     tap(r.id);assert.equal(v.card,id);v.escape();draw();
   }
+  v.wheel(-200);draw();
   assert.ok(await s.action({kind:'card',cardId:'feint',targetId:'A01-E1'}));draw();
   const b=s.match!.battle;
   b.gameMs=150;draw();assert.ok(labels.includes('火矢焚天')&&labels.includes('烈焰奇袭'));
@@ -163,8 +167,9 @@ test('safe areas, fast card taps and the six-second combo window share the same 
   const r=card('barrage');v.down(1,r.x+r.w/2,r.y+4);v.up(1,r.x+r.w/2,r.y+4);
   assert.equal(v.card,'barrage');v.escape();
   b.gameMs=5999;draw();assert.ok(labels.includes('火矢焚天'));
-  b.gameMs=6000;draw();assert.ok(!labels.some(t=>t.startsWith('可连携·')));
-  b.gameMs=6150;draw();assert.equal(card('march').y,base);assert.equal(card('barrage').y,base);
+  b.gameMs=6000;draw();assert.ok(!labels.includes('火矢焚天')&&labels.includes('烈焰奇袭'));
+  b.gameMs=7000;draw();assert.ok(!labels.some(t=>t.startsWith('可连携·')));
+  b.gameMs=7150;draw();assert.equal(card('march').y,base);assert.equal(card('barrage').y,base);
 });
 
 for(const width of [320,390])test('capture receipt and card refund expire even with reduced motion at '+width,async()=>{

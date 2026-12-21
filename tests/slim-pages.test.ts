@@ -109,7 +109,7 @@ test('WeChat menu clears home, victory, reward banner and defeat with assist',as
       assert.ok(title.y-title.size/2>=82,`${width}×${height} ${label}`);
       for(const r of v.regions)find(r.id);
     };
-    draw();clear('夺城令');
+    draw();clear('点兵破城');
     pending(s);
     const p=s.profile!;p.settings.reducedMotion=true;p.coins=p.latestResult!.coinsEarned=11;
     draw();clear('战斗胜利');
@@ -138,7 +138,7 @@ test('WeChat menu leaves both guide tabs and shop balance readable and tappable'
       await tap(id);assert.ok(find(id).pressed);assert.ok(clear());
     }
     await tap('back');await tap('shop');
-    const coins=canvas.texts.find(t=>t.text.includes('123456'))!;
+    const coins=canvas.texts.find(t=>t.text.includes('123,456'))!;
     const status=canvas.texts.find(t=>t.text.includes('每局刷新'))!;
     assert.ok(clear()&&coins.right<=width&&coins.left>status.right);
     v.notify('购买成功');draw();assert.ok(clear());
@@ -174,7 +174,7 @@ for(const [width,height] of [[390,844],[320,568]] as const){
     assert.ok(catalogue.includes('主动策略')&&catalogue.includes('日卡加成'));
     assert.doesNotMatch(catalogue.join(''),/查看详情/);
     assert.doesNotMatch(catalogue.join(''),/已上阵|策略仓库|未解锁|次卡|暂无库存|未激活|剩\s*\d+\s*局|获胜可三选一/);
-    assert.equal(v.regions.filter(r=>r.id.startsWith('select-')).length,8);
+    assert.equal(v.regions.filter(r=>r.id.startsWith('select-')).length,SELECTABLE_ACTIVE_IDS.length);
     assert.ok(!v.regions.some(r=>r.id.startsWith('slot-')));
     const labelsBefore=v.regions.map(r=>[r.id,r.label,r.pressed]);
     const info=await tap('select-recall');
@@ -199,20 +199,29 @@ for(const [width,height] of [[390,844],[320,568]] as const){
     assert.ok(upgradeCue(b,s.hasPlayerUpgrade)?.message.includes('升级'));
     own.tier=2;assert.equal(upgradeCue(b,true),null);
   });
-  test(`${width} uses only the actual order cards, centred with non-overlapping touch regions`,async()=>{
+  test(`${width} uses only the actual order cards, centred up to 5 and scrollable at 6+`,async()=>{
     const {s,v,draw,tap}=await setup(width,height);
     s.profile!.strategies.feint.charges=0;
     for(let n=1;n<=6;n++){
       for(const id of SELECTABLE_ACTIVE_IDS.slice(0,n))s.profile!.strategies[id].charges=1;
       draw();await tap('primary');
       const cards=v.regions.filter(r=>r.id.startsWith('card-'));
-      assert.equal(cards.length,n);
-      const first=cards[0]!,last=cards.at(-1)!;
-      assert.ok(Math.abs(first.x+last.x+last.w-width)<.01);
+      if(n<=5){
+        assert.equal(cards.length,n);
+        const first=cards[0]!,last=cards.at(-1)!;
+        assert.ok(Math.abs(first.x+last.x+last.w-width)<.01);
+      }else{
+        assert.ok(cards.length>=4&&cards.length<=5);
+      }
       cards.forEach((r,i)=>{
         assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=height-12);
         if(i)assert.ok(cards[i-1]!.x+cards[i-1]!.w<=r.x+.01);
       });
+      if(n>=6){
+        const seen=new Set(cards.map(r=>r.id));
+        v.wheel(240);draw();for(const r of v.regions)if(r.id.startsWith('card-'))seen.add(r.id);
+        assert.equal(seen.size,n);
+      }
       await s.forfeit();
     }
   });
@@ -274,7 +283,10 @@ for(const [width,height,top,bottom] of [[280,394,0,0],[280,508,44,28],[320,568,1
     await press('back');await press('settings');
     assert.ok(!v.regions.some(r=>r.id==='formation'));
     await press('back');await tap('primary');
-    assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),SELECTABLE_ACTIVE_IDS.map(id=>'card-'+id));
+    const seen=new Set(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id));
+    assert.ok(seen.size>=4&&seen.size<=5);
+    for(let step=0;step<8;step++){v.wheel(140);draw();for(const r of v.regions)if(r.id.startsWith('card-'))seen.add(r.id);}
+    assert.deepEqual([...seen],SELECTABLE_ACTIVE_IDS.map(id=>'card-'+id));
   });
 }
 test('paused catalogue hides the formation and stock even after the last charge',async()=>{
@@ -333,15 +345,17 @@ test('battle report shop preserves the free choice and checks stale daily purcha
   assert.deepEqual(s.profile!.strategyLoadout,['feint','barrage']);
   assert.equal(s.profile!.coins,0);
 });
-test('all eight strategies and five day cards fit above the bottom safe area on the standard phone',async()=>{
+test('all strategies and five day cards stay reachable in shop on the standard phone',async()=>{
   const {s,v,draw,tap,find}=await setup(390,844,89,34);
   for(const id of SELECTABLE_ACTIVE_IDS)s.profile!.strategies[id].charges=12;
   s.profile!.dailyBuffs={dayKey:localDayKey(s.now),stacks:{prod:1,speed:2,strike:3,guard:4,cooldown:5}};
   stockShop(s);draw();await tap('shop');
-  assert.equal(v.regions.filter(r=>r.id.startsWith('owned-')).length,13);
+  const before=new Set(v.regions.filter(r=>r.id.startsWith('owned-')).map(r=>r.id));
+  v.wheel(400);draw();
+  for(const r of v.regions)if(r.id.startsWith('owned-'))before.add(r.id);
+  assert.equal(before.size,SELECTABLE_ACTIVE_IDS.length+5);
   const last=find('owned-cooldown');
   assert.ok(last.y+last.h<=810);
-  v.wheel(200);draw();assert.equal(find('owned-cooldown').y,last.y);
 });
 test('shop has no purchase target without coins, and its scrolling list stays inside the safe area',async()=>{
   for(const [width,height,top,bottom] of [[280,394,0,0],[320,568,44,28],[390,844,89,34]] as const){
@@ -375,8 +389,22 @@ test('a paid victory shows the promotion before the choice and returning home ne
     await tap('claim-prod');const home=await tap('result-home');
     assert.equal(s.profile!.coins,120);assert.equal(s.dailyBuffs.prod,1);
     assert.ok(home.includes('百夫长'));assert.ok(home.includes('金币  120'));
+    assert.equal(home.some(t=>/距.*胜|最高军衔/.test(t)),false);
+    assert.equal(texts.some(t=>/距.*胜|最高军衔/.test(t)),false);
     assert.deepEqual(v.regions.map(r=>r.id),['troops','library','settings','shop','primary']);
   }
+});
+test('forfeit and restart deduct current rank progress down to the rank floor without demoting',async()=>{
+  const {s,draw,tap}=await setup();
+  s.profile!.careerWins=12;s.profile!.rankPoints=12;s.profile!.wonBefore=true;
+  draw();await tap('primary');
+  await s.pause();assert.ok(await s.restart());
+  assert.equal(s.profile!.rankPoints,11);
+  await s.pause();await s.forfeit();
+  assert.equal(s.profile!.rankPoints,10);
+  draw();await tap('primary');
+  await s.pause();await s.forfeit();
+  assert.equal(s.profile!.rankPoints,10);
 });
 test('a paid defeat shows salary only and allows returning directly home',async()=>{
   const {s,v,draw,tap}=await setup(),p=s.profile!;
@@ -433,4 +461,45 @@ test('pause explains troop types without leaving the match, restart begins a fre
   await tap('troops');await tap('challenge');assert.equal(s.page,'pause');
   await tap('forfeit');await tap('modal-cancel');assert.equal(s.page,'pause');
   await tap('restart');assert.equal(s.page,'battle');assert.notEqual(s.match!.battle.id,id);
+});
+test('opening daily-buff pill appears only with active buffs, stays non-blocking, auto-fades and dismisses on touch',async()=>{
+  const {s,v,draw,tap}=await setup(390,844,16,12);
+  draw();await tap('primary');
+  assert.equal(draw().some(t=>t.startsWith('今日日卡：')),false);
+  await s.pause();await s.forfeit();
+
+  s.profile!.dailyBuffs={dayKey:localDayKey(s.now),stacks:{prod:2,speed:1}};
+  draw();const first=await tap('primary');
+  assert.ok(first.some(t=>t==='今日日卡：产兵+10% · 移速+4%'));
+  assert.equal(v.regions.some(r=>r.label.includes('今日日卡')),false);
+  s.match!.battle.gameMs=2600;
+  assert.equal(draw().some(t=>t.startsWith('今日日卡：')),false);
+
+  s.match!.battle.gameMs=100;
+  assert.ok(draw().some(t=>t.startsWith('今日日卡：')));
+  v.down(1,10,200);v.up(1,10,200);
+  assert.equal(draw().some(t=>t.startsWith('今日日卡：')),false);
+
+  const narrow=await setup(280,508,44,28);
+  narrow.s.profile!.dailyBuffs={dayKey:localDayKey(narrow.s.now),stacks:{prod:1,speed:1,strike:1,guard:1,cooldown:1}};
+  narrow.draw();const narrowTexts=await narrow.tap('primary');
+  assert.ok(narrowTexts.some(t=>t.startsWith('今日日卡：')&&t.includes('等5项')));
+});
+test('pause menu displays accumulated daily buff summary clear of the resume button',async()=>{
+  for(const [width,height,top,bottom] of [[280,394,0,0],[280,508,44,28],[390,844,16,12]] as const){
+    const {s,draw,tap,find,canvas}=await setup(width,height,top,bottom);
+    draw();await tap('primary');
+    const emptyTexts=await tap('pause');
+    assert.ok(emptyTexts.includes('今日日卡：暂无'));
+    const emptyLine=canvas.texts.find(t=>t.text==='今日日卡：暂无')!;
+    assert.ok(emptyLine.y+emptyLine.size/2<find('resume').y);
+    await s.forfeit();
+
+    s.profile!.dailyBuffs={dayKey:localDayKey(s.now),stacks:{prod:2,strike:1}};
+    draw();await tap('primary');
+    const activeTexts=await tap('pause');
+    assert.ok(activeTexts.some(t=>t.startsWith('今日日卡：产兵+10%')));
+    const activeLine=canvas.texts.find(t=>t.text.startsWith('今日日卡：'))!;
+    assert.ok(activeLine.y+activeLine.size/2<find('resume').y);
+  }
 });

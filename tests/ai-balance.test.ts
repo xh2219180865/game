@@ -18,7 +18,7 @@ test('standard first minute limits expansion and upgrades without altering share
   assert.ok(own.filter(e=>e.type==='dispatch'&&e.reason==='march').every(e=>e.atMs>=20000));
   assert.ok(own.filter(e=>e.type==='card'&&e.reason==='mobilize').every(e=>e.atMs>=18000));
  }
- assert.equal(aiInterval(b),3500);
+ assert.equal(aiInterval(b),4200);
  const p=battle();p.camps[0]!.garrison=70;p.camps[0]!.tier=2;
  assert.ok(applyBattleAction(p,{kind:'upgrade',faction:'P',sequence:1,targetId:p.camps[0]!.id}).ok,'human upgrades have no AI timing restriction');
 });
@@ -82,7 +82,7 @@ test('an AI eliminated before its turn keeps the same clock across a mid-step re
  assert.deepEqual(b,restored);
 });
 test('standard battle has no saved difficulty and rejects injected AI settings',()=>{
- const old=createBattle('A01',{id:'old',ruleRevision:'1.8'});assert.equal(old.ai,undefined);assert.equal(factionOf(old,'E1')!.nextAiAtMs,8000);validateBattle(old);
+ const old=createBattle('A01',{id:'old',ruleRevision:'1.8'});assert.equal(old.ai,undefined);assert.equal(factionOf(old,'E1')!.nextAiAtMs,9000);validateBattle(old);
  for(const bad of [{version:3,difficulty:'beginner'},{version:1,difficulty:'unknown'},null]){const b=battle();(b as any).ai=bad;assert.throws(()=>validateBattle(b));}
  const b=battle();b.factions[1]!.aiLastUpgradeAt=1;assert.throws(()=>validateBattle(b));
  assert.throws(()=>createBattle('A01',{id:'bad',ai:{version:3,difficulty:'beginner'}}));
@@ -107,7 +107,7 @@ for(const template of ['pass','poisson'] as const)test(`${template}: policy runs
  assert.ok(b.gameMs>0);
 });
 test('standard AI opens on the precise stagger without waiting for a second decision',()=>{
- const first=[8000,8700,9400],interval=3500;
+ const first=[9000,9800,10600],interval=4500;
  const b=createBattle('A01',{id:'wake'});
  const sides=b.factions.filter(f=>f.id!=='P');
  assert.deepEqual(sides.map(f=>f.nextAiAtMs),first);

@@ -15,6 +15,11 @@ export function recallReason(b:Battle,id:string,faction:FactionId):string|null{
  if(b.camps.find(c=>c.id===a.sourceId)?.owner!==faction)return '出发城已失守，无法收兵';
  return null;
 }
+export function defectionReason(b:Battle,id:string,faction:FactionId):string|null{
+ const a=b.armies.find(a=>a.id===id);
+ if(!a||a.faction===faction||a.remainingCount<=0||a.arrivalAtMs<=b.gameMs)return '请选择正在行军的敌方部队';
+ return null;
+}
 /** Plan immutable, integer-time legs at road entry/exit and expiry boundaries. Replanned only on orders. */
 export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
  const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;
@@ -31,7 +36,7 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
    const next=end===clock+travel?edge:Math.min(edge,pos+(end-clock)*speed/1000);
    segments.push({atMs:clock,untilMs:end,from:at(pos),to:at(next)});clock=end;pos=next;
  }
- if(!segments.length){segments.push({atMs:clock,untilMs:clock+1,from:{...start},to:at(finish)});clock++;}
+ if(!segments.length){segments.push({atMs:clock,untilMs:clock+1,from:at(pos),to:at(finish)});clock++;}
  a.maneuver={homeId:a.maneuver?.homeId??a.sourceId,returning,segments};a.arrivalAtMs=clock;
  if(returning){delete a.charging;a.volleyState=null;a.volleyCheckAtMs=null;a.volleySkipReason=null;delete a.relayTargetId;}
  else if(a.volleyState==='pending'){

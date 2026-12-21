@@ -5,6 +5,9 @@ const COURTS={
   A01:{edge:'#433C3014',earth:'#8C785F26',center:'#756C5640',yard:'#BFA57930',stone:'#8B847555',joint:'#655E4F80',seam:'#645F4166'},
   A02:{edge:'#778D8A20',earth:'#8D9B8826',center:'#7B837340',yard:'#87937B30',stone:'#AAB6B066',joint:'#82989060',seam:'#E4EBE470'},
   A03:{edge:'#8F826E20',earth:'#98866A26',center:'#84745440',yard:'#9D876330',stone:'#A0927266',joint:'#94897360',seam:'#9C927B55'},
+  marsh:{edge:'#3A4F4B18',earth:'#6F7E6E28',center:'#5F726740',yard:'#97A69130',stone:'#7E8D8655',joint:'#54655E80',seam:'#5B726466'},
+  autumn:{edge:'#543B2418',earth:'#94744F28',center:'#7E5F3E40',yard:'#C29C6830',stone:'#94826955',joint:'#6E594280',seam:'#7D5B3966'},
+  night:{edge:'#1C273324',earth:'#42505A2C',center:'#36455046',yard:'#5C6B7230',stone:'#60707A55',joint:'#3B4A5480',seam:'#8FA4AD50'},
 } as const;
 
 /** Settled earth and flush stone courts. These marks do not add terrain or rules. */

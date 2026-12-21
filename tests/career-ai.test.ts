@@ -42,7 +42,7 @@ test('three-way rivalry eases after the second win and stops on elimination',()=
   const first=gap();
   b.aiStage=2;
   assert.ok(first>gap()&&gap()>0);
-  b.aiStage=3;assert.equal(gap(),0);
+  b.aiStage=3;assert.equal(gap(),10);
   b.aiStage=1;player.garrison=50;
   assert.equal(strategicTargetBonus(b,'E1',player),0,'an early lead does not trigger a pile-on');
   rival.owner=null;factionOf(b,'E2')!.eliminated=true;
@@ -51,7 +51,7 @@ test('three-way rivalry eases after the second win and stops on elimination',()=
 
 test('a clear lead adds limited pressure and a tie or a neutral target adds none',()=>{
   const b=board(2,3),player=b.camps.find(c=>c.owner==='P')!,neutral=b.camps.find(c=>!c.owner)!;
-  for(const [troops,delta] of [[40,12],[20,0],[10,-12]] as const){
+  for(const [troops,delta] of [[40,8],[20,0],[10,-12]] as const){
     player.garrison=troops;
     const before=cloneBattle(b);
     const standard=strategicTargetBonus({...b,aiStage:undefined},'E1',player);
@@ -72,7 +72,7 @@ test('a stronger opponent switches to a rival instead of pressing a trailing pla
     if(c.id==='A03-N3'){c.owner='E2';c.garrison=1;}
   }
   const before=cloneBattle(b),standard=chooseAiAction({...b,aiStage:undefined},'E1'),adaptive=chooseAiAction(b,'E1');
-  assert.ok(standard?.kind==='dispatch'&&standard.targetId==='A03-N2');
+  assert.ok(standard?.kind==='dispatch'&&standard.targetId==='A03-N3');
   assert.ok(adaptive?.kind==='dispatch'&&adaptive.targetId==='A03-N3');
   assert.deepEqual(b,before);
 });

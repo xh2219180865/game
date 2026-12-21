@@ -44,7 +44,7 @@ test('details retain an upgrade action only while eligible, failed writes leave 
 test('v1.8 card tracks active recruitment to its extended cap, exhausted budget and suppression',async()=>{
   const h=await setup(390,844),{s,d,open,draw}=h,c=s.match!.battle.camps.find(c=>c.owner==='P')!;
   assert.ok(applyBattleAction(s.match!.battle,{kind:'card',cardId:'mobilize',targetId:c.id,faction:'P',sequence:1}).ok);
-  assert.deepEqual(c.bonusBudget,{numerator:'18',denominator:'1'});open(c.id);
+  assert.deepEqual(c.bonusBudget,{numerator:'15',denominator:'1'});open(c.id);
   for(const [garrison,expected] of [[20,'4.17'],[50,'3.00'],[60,'0.00']] as const){
     c.garrison=garrison;draw();assert.ok(d.texts.some(t=>t.text===`${expected} 兵/秒`));assert.ok(d.texts.some(t=>t.text===`${garrison} / 50`));
   }

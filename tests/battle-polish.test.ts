@@ -117,7 +117,7 @@ test('upgrade rim pulses only when eligible; capacity remains a static full circ
   const draw=(clock:number,reduced=false,ready=true,tier=1,owner:'P'|'E2'='P')=>{const d=canvas();campPennant(d.ctx,80,120,140,owner,false,tier,true,clock,reduced,ready,140);d.balanced();return d.calls;};
   assert.deepEqual(draw(0,false,false),draw(300,false,false));assert.deepEqual(draw(0),draw(0));assert.notDeepEqual(draw(0),draw(300));assert.deepEqual(draw(0,true),draw(300,true));
   for(const ops of [draw(0,false,false),draw(0,false,true,3),draw(0,false,true,1,'E2')])assert.ok(!ops.some(c=>c.state.strokeStyle===PLAQUE.upgrade||c.state.fillStyle===PLAQUE.upgrade));
-  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.ok(ops.some(c=>c.op==='arc'&&c.args[3]===-Math.PI/2&&c.args[4]===1.5*Math.PI));assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText'&&c.args[0]==='140')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['★','140']);}
+  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.ok(ops.some(c=>c.op==='arc'&&c.args[3]===-Math.PI/2&&c.args[4]===1.5*Math.PI));assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.ok(ops.some(c=>c.op==='strokeText'&&c.args[0]==='140'));assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['★','140']);}
 });
 
 test('threat rings animate only on a fresh alert, reduce to a static ring and preserve Canvas state',async()=>{

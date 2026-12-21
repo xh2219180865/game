@@ -82,7 +82,7 @@ for(const version of [3,4] as const)for(const template of ['radial','pass','pois
     advanceSimulation(b,12000);validateBattle(b);const restored=JSON.parse(JSON.stringify(b));validateBattle(restored);assert.deepEqual(battleMap(restored),generateTopology(spec));
     const bad=structuredClone(b);bad.camps[0]!.ability='fire';assert.throws(()=>validateBattle(bad));
     const wrong=structuredClone(b);wrong.topology!.version=1;assert.throws(()=>validateBattle(wrong));
-    advanceSimulation(b,240000);validateBattle(b);assert.equal(b.status,'finished');assert.ok(b.result);
+    advanceSimulation(b,480000);validateBattle(b);assert.equal(b.status,'finished');assert.ok(b.result);
   }
 });
 

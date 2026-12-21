@@ -8,6 +8,7 @@ import {validateProfile} from '../src/app/validation.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
 import {weaponInterval,weaponOf} from '../src/core/city-abilities.ts';
 import {movementSpeed,productionRate} from '../src/core/config.ts';
+import {DECISIVE_SPEED,DECISIVE_START_MS} from '../src/core/pace.ts';
 import {asNumber} from '../src/core/fraction.ts';
 import {availableStrategies,claimChoice,DAY_MS,freshProfile,generateRewards,rewardIdOf,settleMatch,strategyLoadoutOf,type Reward} from '../src/core/progress.ts';
 import {SELECTABLE_ACTIVE_IDS as cards,validStrategyLoadout} from '../src/core/tactics.ts';
@@ -140,15 +141,15 @@ test('AI cards match actual deployment, forged formal snapshots reject',async()=
     await s.forfeit();
   }
 });
-test('unlimited battle runs past four minutes, crossing 120s changes production and new dispatches only',()=>{
+test('unlimited battle runs past four minutes, crossing decisive start changes production and new dispatches only',()=>{
   const b=createBattle('A01',{id:'long'}),p=factionOf(b,'P')!,c=b.camps[0]!;
   const rate=(at:number)=>asNumber(productionRate(b,c,p,at));
-  assert.ok(Math.abs(rate(120000)/rate(119999)-1.25)<1e-10);
-  advanceBattle(b,119999);const speed=movementSpeed(b,c,p);
+  assert.ok(Math.abs(rate(DECISIVE_START_MS)/rate(DECISIVE_START_MS-1)-1.25)<1e-10);
+  advanceBattle(b,DECISIVE_START_MS-1);const speed=movementSpeed(b,c,p);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:c.id,targetId:'A01-N2'}).ok);
-  advanceBattle(b,120000);assert.equal(b.armies[0]!.speed,speed);
+  advanceBattle(b,DECISIVE_START_MS);assert.equal(b.armies[0]!.speed,speed);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:2,sourceId:c.id,targetId:'A01-N4'}).ok);
-  assert.equal(b.armies[1]!.speed,speed*1.35);advanceBattle(b,300000);
+  assert.equal(b.armies[1]!.speed,speed*DECISIVE_SPEED);advanceBattle(b,300000);
   assert.equal(b.status,'running');assert.equal(b.result,null);
 });
 test('2x and short 0.35x aim are available in a formal match and paused time is frozen',async()=>{
@@ -255,7 +256,7 @@ test('one paid use covers repeated casts after cooldown, and a combo needs the s
   assert.ok(combo.ok&&combo.events.some(e=>e.combo==='fortress'));
   assert.equal(await s.action(supply),false);
   assert.ok(await s.action({kind:'dispatch',sourceId:home,targetId:neighbors(b,home)[0]!}));
-  for(let i=0;i<96;i++){s.tick(250);await idle(s);}
+  for(let i=0;i<112;i++){s.tick(250);await idle(s);}
   assert.ok(await s.action(supply));assert.equal(s.profile!.strategies.supply.charges,0);
   assert.equal(s.match!.battle.maneuverUses?.supply,2);
   assert.equal(await s.action({kind:'card',cardId:'mobilize',targetId:home}),false);

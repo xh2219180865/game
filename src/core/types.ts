@@ -9,7 +9,7 @@ export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
 export type MapId = 'A01' | 'A02' | 'A03' | 'A04' | 'A05' | 'A06';
-export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint' | 'barrage' | 'rampart' | 'recall' | 'ambush';
+export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint' | 'barrage' | 'rampart' | 'recall' | 'ambush' | 'defection' | 'surrender' | 'breach';
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson' | 'guandu' | 'chibi' | 'hulao';
@@ -40,6 +40,11 @@ export interface Camp extends CampSeed {
   rampartUntil?: number;
   recallUntil?: number;
   spreadUntil?:number;
+  /** Marked by player surrender card: capturing before expiry recruits a share of defenders. */
+  surrenderUntil?: number;
+  surrenderFaction?: FactionId;
+  /** Recent player barrage window for pierce combo with march. */
+  barrageUntil?: number;
   /** Recent player tactical cast on this camp for auto-combo detection. */
   comboTag?: { card: ActiveCardId; atMs: number };
   /** Start times of player-owned segments of chained fire, in cast order. */
@@ -56,6 +61,8 @@ export interface Camp extends CampSeed {
   nextShotAtMs: number | null;
 }
 
+export type RoadKind = 'plain' | 'post' | 'mountain' | 'ford';
+
 export interface MapDefinition {
   id: MapId;
   name: string;
@@ -65,6 +72,7 @@ export interface MapDefinition {
   river?: readonly Point[];
   camps: readonly CampSeed[];
   roads: readonly (readonly [string, string])[];
+  roadKinds?: Readonly<Record<string, RoadKind>>;
   aiFirstAt: number;
   aiInterval: number;
   aiMinimum: number;
@@ -96,6 +104,8 @@ export interface Army {
   /** Snapshot of the source drum at departure; never free extra soldiers. */
   inspired?: boolean;
   charging?:true;
+  /** Spawned by defection card from an enemy marching army. */
+  defected?:true;
   id: string;
   faction: FactionId;
   sourceId: string;

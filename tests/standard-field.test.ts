@@ -8,10 +8,10 @@ import {distance,travelTime} from '../src/core/geometry.ts';
 import {DECISIVE_START_MS} from '../src/core/pace.ts';
 import {neighbors} from '../src/core/maps.ts';
 import {claimChoice,DRY_LIMIT,freshProfile,rewardIdOf,settleMatch,type Profile} from '../src/core/progress.ts';
-import {battlefield,generateTopology,sideCount,validTopology,type SideCount} from '../src/core/topology.ts';
+import {battlefield,generateTopology,roadKind,sideCount,validTopology,type SideCount} from '../src/core/topology.ts';
 import {checksum,decodeEnvelope} from '../src/app/storage.ts';
 import {validateBattle,validateProfile} from '../src/app/validation.ts';
-import {rankProgress} from '../src/core/ranks.ts';
+import {applyRankOutcome,rankProgress} from '../src/core/ranks.ts';
 
 const sizes=[2,3,4] as const;
 function board(n:SideCount,seed:number,id='field'){
@@ -71,12 +71,12 @@ test('rerolls advance the seed even at zero entropy, and invalid layouts cannot 
 });
 test('a duel leaves time to expand even after the computer has a second city',()=>{
   const duel=board(2,123);
-  assert.ok(duel.factions[1]!.nextAiAtMs>board(3,123).factions[1]!.nextAiAtMs);
+  assert.equal(duel.factions[1]!.nextAiAtMs,7500);
   const enemy=duel.camps.find(c=>c.owner==='E1')!;
   for(const c of duel.camps)if(!c.owner){c.owner='P';c.garrison=1;}
   duel.camps.find(c=>c.id===neighbors(duel,enemy.id)[0])!.owner='E1';
   enemy.garrison=48;
-  duel.gameMs=23499;
+  duel.gameMs=14999;
   assert.notEqual(chooseAiAction(duel,'E1')?.kind,'dispatch');
   duel.gameMs++;
   assert.equal(chooseAiAction(duel,'E1')?.kind,'dispatch');
@@ -122,6 +122,25 @@ test('each promotion pays the opening rate once and the next loss uses the highe
   }
   assert.equal(rankProgress(5).progress,2/7);
   assert.equal(rankProgress(201).next,undefined);assert.equal(rankProgress(201).progress,1);
+});
+test('defeat deducts progress within the current rank without demoting, and max rank stays full',()=>{
+  assert.equal(applyRankOutcome(0,false),0);
+  assert.equal(applyRankOutcome(2,false),1);
+  assert.equal(applyRankOutcome(3,false),3);
+  assert.equal(applyRankOutcome(14,false),13);
+  assert.equal(applyRankOutcome(10,false),10);
+  assert.equal(applyRankOutcome(200,false),200);
+  assert.equal(applyRankOutcome(205,false),205);
+  const p=freshProfile(0,'floor');
+  p.careerWins=14;p.rankPoints=14;p.wonBefore=true;
+  assert.equal(finish(p,2,false).coinsEarned,3);
+  assert.equal(p.careerWins,14);assert.equal(p.rankPoints,13);
+  assert.equal(rankProgress(p.rankPoints).current.name,'百夫长');
+  p.rankPoints=10;
+  assert.equal(finish(p,2,false).coinsEarned,3);
+  assert.equal(p.rankPoints,10);assert.equal(rankProgress(p.rankPoints).current.name,'百夫长');
+  assert.throws(()=>validateProfile({...p,rankPoints:15}),/军衔进度/);
+  assert.throws(()=>validateProfile({...p,rankPoints:-1}),/军衔进度/);
 });
 test('invalid balances, mismatched payouts and overflow are rejected without granting a reward',()=>{
   const p=freshProfile(0,'pay');
@@ -210,4 +229,54 @@ test('on a four-way grid the decisive phase gives a supplied push priority over 
   assert.ok(applyBattleAction(structuredClone(b),push).ok);
   home.garrison=1;
   assert.notEqual(chooseAiAction(b,'E1')?.kind,'dispatch');
+});
+
+test('all 7 new v12 layouts surface across seeds with per-edge road kinds and pool gating',()=>{
+  const signature=(n:SideCount,seed:number,pool?:'relaxed'|'standard'|'challenge')=>{
+    const spec=battlefield(n,seed,pool),map=generateTopology(spec);
+    const kinds=new Set(map.roads.map(([a,z])=>roadKind(spec,a,z)));
+    return {spec,map,camps:map.camps.length,roads:map.roads.length,kinds};
+  };
+  // 2-faction: hourglass-7 (mountain), twin-bridges-8 (post+plain, 10 roads), staggered-bastions-9 (post+plain, 12 roads)
+  const duelSeen=new Set<string>();
+  for(let seed=0;seed<120;seed++){
+    const s=signature(2,seed);
+    if(s.camps===7&&s.kinds.has('mountain'))duelSeen.add('hourglass-7');
+    if(s.camps===8&&s.roads===10&&s.kinds.has('plain')&&s.kinds.has('post'))duelSeen.add('twin-bridges-8');
+    if(s.camps===9&&s.roads===12&&s.kinds.has('plain')&&s.kinds.has('post'))duelSeen.add('staggered-bastions-9');
+    assert.ok(signature(2,seed,'relaxed').camps<=8);
+  }
+  assert.deepEqual([...duelSeen].sort(),['hourglass-7','staggered-bastions-9','twin-bridges-8']);
+
+  // 3-faction: trident-rush-10 (10 camps, post+plain), tri-citadel-9 (9 camps, mountain+post+plain)
+  const triSeen=new Set<string>();
+  for(let seed=0;seed<120;seed++){
+    const s=signature(3,seed);
+    if(s.camps===10&&s.kinds.has('post')&&s.kinds.has('plain'))triSeen.add('trident-rush-10');
+    if(s.camps===9&&s.kinds.has('mountain')&&s.kinds.has('post')&&s.kinds.has('plain'))triSeen.add('tri-citadel-9');
+    assert.equal(signature(3,seed,'relaxed').camps,9);
+  }
+  assert.deepEqual([...triSeen].sort(),['tri-citadel-9','trident-rush-10']);
+
+  // 4-faction: concentric-12 (12 camps, post+plain, 16 roads), quadrant-fords-10 (10 camps, ford+post+plain, 15 roads)
+  const quadSeen=new Set<string>();
+  let fordCheck=false;
+  for(let seed=0;seed<120;seed++){
+    const s=signature(4,seed);
+    if(s.camps===12&&s.roads===16&&s.kinds.has('post')&&s.kinds.has('plain'))quadSeen.add('concentric-12');
+    if(s.camps===10&&s.roads===15&&s.kinds.has('ford')&&s.kinds.has('post')&&s.kinds.has('plain')){
+      quadSeen.add('quadrant-fords-10');
+      if(!fordCheck){
+        const b=createBattle(s.map.id,{id:'ford-speed',topology:s.spec});
+        const fordEdge=s.map.roads.find(([a,z])=>roadKind(s.spec,a,z)==='ford')!;
+        const postEdge=s.map.roads.find(([a,z])=>roadKind(s.spec,a,z)==='post')!;
+        const fromF=b.camps.find(c=>c.id===fordEdge[0])!,fromP=b.camps.find(c=>c.id===postEdge[0])!;
+        assert.ok(movementSpeed(b,fromF,'P',false,fordEdge[1])<movementSpeed(b,fromP,'P',false,postEdge[1]));
+        fordCheck=true;
+      }
+    }
+    assert.ok(signature(4,seed,'relaxed').camps<=10);
+  }
+  assert.deepEqual([...quadSeen].sort(),['concentric-12','quadrant-fords-10']);
+  assert.ok(fordCheck);
 });

@@ -24,6 +24,7 @@ function tone(key:string,priority:number,frequency:number,end:number,duration:nu
 }
 const comboPitch:Record<NonNullable<BattleEvent['combo']>,number>={
   raid:440,firestorm:587.33,fortress:392,muster:523.25,cutoff:493.88,return:659.25,relief:349.23,
+  mutiny:554.37,sweeping:622.25,ruin:369.99,bulwark:415.3,flank:466.16,pierce:698.46,
 };
 export function eventSound(event:BattleEvent):Sound|null {
   if(event.combo){
@@ -46,6 +47,9 @@ export function eventSound(event:BattleEvent):Sound|null {
         case 'rampart': return tone('command',6,740,560,.15);
         case 'recall': return tone('command',6,990,910,.28);
         case 'ambush': return tone('command',6,205,95,.1);
+        case 'defection': return {...tone('command',6,310,620,.22),pulses:2};
+        case 'surrender': return tone('command',6,523,784,.2,'sine');
+        case 'breach': return tone('command',6,160,55,.26);
         default: return tone('command',6,330,440,.16);
       }
     case 'dispatch': return event.reason==='march'?{...tone('command',6,155,435,.2),pulses:2}:tone('dispatch',4,220,290,.09,'sine');

@@ -27,7 +27,8 @@ export function drawFieldCity(c:CanvasRenderingContext2D,x:number,y:number,size:
     c.beginPath();c.ellipse(x,y+19*scale,w*.45+wave,w*.14+wave*.3,0,0,Math.PI*2);c.stroke();
     c.strokeStyle='#E6F7FA22';c.lineWidth=.8*scale;
     c.beginPath();c.ellipse(x,y+20*scale,w*.54-wave*.5,w*.18-wave*.18,0,0,Math.PI*2);c.stroke();
-    c.shadowColor='#041A22DB';c.shadowOffsetY=4*scale;c.shadowBlur=6*scale;
+    c.fillStyle='#041A2268';
+    c.beginPath();c.ellipse(x,y+18*scale,w*.4,w*.12,0,0,Math.PI*2);c.fill();
     const painted=drawArt(c,`ship-${tier}`,x-w/2,y+22*scale-w*.78,w,w*.78,'bottom');
     c.restore();
     if(!painted){

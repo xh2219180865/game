@@ -2,7 +2,7 @@ import type { FieldProjection } from './field-projection.ts';
 import {factionColor} from './faction-palette.ts';
 import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
-import { DECISIVE_PRODUCTION, DECISIVE_SPEED, DECISIVE_START_MS, isDecisive } from '../core/pace.ts';
+import { DECISIVE_PRODUCTION, DECISIVE_SPEED, DECISIVE_START_MS, decisiveSiegePercent, isDecisive } from '../core/pace.ts';
 
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
 
@@ -139,7 +139,7 @@ export class DecisiveAtmosphere {
     const fade=reduced?1:Math.min(1,(1200-age)/220),{y:offset,height}=BANNER;
     const y=top+offset;
     c.save();c.globalAlpha*=fade;c.fillStyle='#582019DB';c.fillRect(24,y,w-48,height);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战总攻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战总攻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED} 破防+${decisiveSiegePercent(b)}%`,w/2,y+height/2);c.restore();
   }
 }
 

@@ -195,7 +195,7 @@ test('all tiers anchor their PNGs independently, only defenses dim and detail fr
       assert.ok(x+size/2<CAMP_ART_BOX[tier].width/2&&10-size>=22-CAMP_ART_BOX[tier].height);
       assert.deepEqual([...props,...marks].map(l=>l.src),[CITY_ART_SLOTS[type],CITY_ART_SLOTS[ability],CITY_BADGE_SLOTS[`badge-${ability}`]].map(src=>src+'?v=a'));
       assert.deepEqual([...props,...marks].map(l=>l.alpha),[.96,clock<300?.32*.96:.96,clock<300?.4:1]);
-      assert.ok([...props,...marks].every(l=>l.blur===2));
+      assert.ok([...props,...marks].every(l=>typeof l.blur!=='number'||l.blur===0));
     }
   }
   await refreshCityArt({});
@@ -241,7 +241,7 @@ test('390×844: each site grows at both upgrades and leaves its gate above the c
 
 test('standard fields keep tier III, its fittings and three-digit counts clear of neighbouring roads',()=>{
   const home=new Map<number,{width:number;ring:number}>();
-  for(const [sides,seed,count] of [[2,4,7],[2,0,8],[2,1,9],[3,0,10],[4,0,9],[4,1,12]] as const){
+  for(const [sides,seed,count] of [[2,1,7],[2,0,8],[2,5,9],[2,12,7],[2,6,8],[2,3,9],[3,1,10],[3,3,9],[3,12,10],[4,1,9],[4,0,12],[4,3,10],[4,12,12]] as const){
     const topology=battlefield(sides,seed),b=createBattle(TEMPLATE_MAPS[topology.template],{id:'dense',topology});
     assert.equal(b.camps.length,count);
     for(const camp of b.camps){camp.tier=3;camp.garrison=140;}

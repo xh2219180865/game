@@ -25,8 +25,8 @@ test('frame partitioning preserves simultaneous AI choices', () => {
 });
 test('fixed battle fixtures progress to a real terminal state against an idle player', () => {
   for(const id of ['A01','A02','A03'] as const){
-    const b=createBattle(id,{id:`smoke-${id}`});advanceSimulation(b,240000);
-    assert.equal(b.status,'finished');assert.ok(b.result);assert.ok(b.gameMs<=240000);
+    const b=createBattle(id,{id:`smoke-${id}`});advanceSimulation(b,480000);
+    assert.equal(b.status,'finished');assert.ok(b.result);assert.ok(b.gameMs<=480000);
     for(const c of b.camps)assert.ok(Number.isInteger(c.garrison)&&c.garrison>=0);
     for(const a of b.armies)assert.ok(a.remainingCount>0&&a.arrivalAtMs>b.gameMs);
   }
@@ -82,7 +82,7 @@ test('A07: neutral bonuses and last-camp protection apply equally to player and 
   }
   const b=createBattle('A01',{id:'equal-enemies',ruleRevision:'1.8'});b.gameMs=30000;factionOf(b,'E1')!.orders!.equipped=[];for(const [i,c]of b.camps.entries()){c.x=3000+i*300;c.y=3000;c.feintUntil=1000000;c.tier=3;c.garrison=140;}
   const source=b.camps.find(c=>c.id==='A01-E1')!,p=b.camps.find(c=>c.id==='A01-N4')!,e=b.camps.find(c=>c.id==='A01-N3')!;Object.assign(source,{x:0,y:0,tier:1,garrison:40});Object.assign(p,{owner:'P',x:100,y:0,tier:1,garrison:5});Object.assign(e,{owner:'E2',x:0,y:100,tier:1,garrison:5});delete p.ability;delete e.ability;p.type=e.type='barracks';
-  assert.equal(chooseAiAction(b,'E1')!.targetId,e.id);p.owner='E2';e.owner='P';assert.equal(chooseAiAction(b,'E1')!.targetId,e.id,'equal scores use the target ID even when its faction changes');
+  assert.equal(chooseAiAction(b,'E1')!.targetId,e.id);p.owner='E2';e.owner='P';assert.equal(chooseAiAction(b,'E1')!.targetId,p.id,'free-for-all rivalry prefers clashing with rival AI over dogpiling P');
 });
 test('A04: simultaneous computer actions come from the same public snapshot in either faction order',()=>{
   const b=createBattle('A01',{id:'shared'});for(const c of b.camps)c.feintUntil=1000000;for(const f of b.factions)if(f.id!=='P')f.nextAiAtMs=8000;advanceBattle(b,7999);

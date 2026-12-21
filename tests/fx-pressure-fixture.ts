@@ -33,14 +33,15 @@ export function fxSnapshot(view:GameView,at:number){
   const fx=view as unknown as {
     particles:{active(at:number):number;pool:{life:number}[]};
     crossScreen:{shots:{at:number;life:number}[]};
-    strategyFeedback:{pool:{active:boolean;at:number;life:number}[]};
+    strategyFeedback:{pool:{active:boolean;at:number;life:number}[];refundPool:{active:boolean;at:number;life:number}[]};
     effects:unknown[];seenEffects:Set<string>;
   };
   const live=(p:{at:number;life:number})=>p.at<=at&&at<p.at+p.life;
-  const impacts=fx.particles.active(at),shots=fx.crossScreen.shots,strategy=fx.strategyFeedback.pool;
+  const impacts=fx.particles.active(at),shots=fx.crossScreen.shots,strategy=fx.strategyFeedback.pool,refundPool=fx.strategyFeedback.refundPool;
   const projectiles=shots.filter(live).length,orders=strategy.filter(p=>p.active&&live(p)).length;
+  const refunds=refundPool.filter(p=>p.active&&live(p)).length;
   const fixed=impacts+projectiles+orders;
-  return {impacts,projectiles,orders,fixed,upperBound:fixed+VFX_LIMITS.field,
-    occupied:fx.particles.pool.some(p=>p.life>0)||shots.some(p=>p.life>0)||strategy.some(p=>p.active),
+  return {impacts,projectiles,orders,refunds,fixed,upperBound:fixed+VFX_LIMITS.field,
+    occupied:fx.particles.pool.some(p=>p.life>0)||shots.some(p=>p.life>0)||strategy.some(p=>p.active)||refundPool.some(p=>p.active),
     effects:fx.effects.length,seen:fx.seenEffects.size};
 }

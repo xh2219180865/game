@@ -12,10 +12,13 @@ export const clipPath=(id:Clip)=>'assets/audio/'+(id==='camp'||id==='battle'?'bg
 const orders:Record<string,Clip>={
   mobilize:'tactic_mobilize',feint:'tactic_fire',barrage:'tactic_arrows',rampart:'tactic_shield',
   ambush:'tactic_ambush',recall:'tactic_recall',supply:'dispatch_normal',march:'dispatch_rush',
+  defection:'tactic_ambush',surrender:'tactic_mobilize',breach:'tactic_fire',
 };
 const finishers:Record<NonNullable<BattleEvent['combo']>,Clip>={
   raid:'dispatch_rush',firestorm:'tactic_arrows',fortress:'tactic_shield',muster:'tactic_mobilize',
   cutoff:'tactic_ambush',return:'tactic_recall',relief:'dispatch_rush',
+  mutiny:'tactic_ambush',sweeping:'dispatch_rush',ruin:'tactic_arrows',
+  bulwark:'tactic_shield',flank:'dispatch_rush',pierce:'tactic_arrows',
 };
 export function eventClip(e:BattleEvent):Clip{
   if(e.combo)return finishers[e.combo];

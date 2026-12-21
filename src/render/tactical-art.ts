@@ -10,6 +10,9 @@ import { drawFlightArrow } from './cross-screen-feedback.ts';
 import { CITY_FLIGHT_MS } from './vfx-budget.ts';
 import { arrow, factionColor, marchingSoldier } from './art.ts';
 
+const smokePuffGrads=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+const upgradeLightGrads=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+
 export function tacticalDuration(type:BattleEvent['type']):number {
   return type==='capture'?800:type==='dispatch'?450:type==='tower-shot'||type==='volley'?300:type==='arrival'?550:600;
 }
@@ -51,11 +54,15 @@ export class ChainFire{
       fuse.smoke??=now;
       const t=(now-fuse.smoke)/360;
       if(t>=1||t<0){this.active.delete(id);continue;}
-      const {x,y}=fuse.point;
-      c.save();c.translate(x+5*t,y-18*t);c.globalAlpha*=1-t;
-      const puff=c.createRadialGradient(0,0,1,0,0,6+8*t);
-      puff.addColorStop(0,'#DAE7E5DB');puff.addColorStop(1,'#8DA6AA00');
-      c.fillStyle=puff;c.fillRect(-14,-14,28,28);c.restore();
+      const {x,y}=fuse.point,r=6+8*t;
+      let puff=smokePuffGrads.get(c);
+      if(!puff){
+        puff=c.createRadialGradient(0,0,.14,0,0,1);
+        puff.addColorStop(0,'#DAE7E5DB');puff.addColorStop(1,'#8DA6AA00');
+        smokePuffGrads.set(c,puff);
+      }
+      c.save();c.translate(x+5*t,y-18*t);c.scale(r,r);c.globalAlpha*=1-t;
+      c.fillStyle=puff;c.fillRect(-1,-1,2,2);c.restore();
     }
     for(const w of warnings){
       const source=b.camps.find(a=>a.id===w.sourceId),target=b.camps.find(a=>a.id===w.targetId);
@@ -66,12 +73,13 @@ export class ChainFire{
       const active=this.active.get(w.targetId);
       if(active&&active.due===w.atMs)active.point=p;
       else this.active.set(w.targetId,{point:p,due:w.atMs});
-      c.save();c.lineCap='round';c.shadowColor='#FF4209';c.shadowBlur=7;
+      c.save();c.lineCap='round';
       for(let i=1;i<=5&&!reduced;i++){
         const q=roadPoint(from,to,.14+.67*Math.max(0,t-i*.035),true);
         c.fillStyle=i%2?'#F96817':'#FFDC77';
         c.beginPath();c.arc(q.x+Math.sin(i*2+now/70)*i,q.y,3-i*.44,0,Math.PI*2);c.fill();
       }
+      c.fillStyle='#FF420944';c.beginPath();c.arc(p.x,p.y-2,8,0,Math.PI*2);c.fill();
       drawArt(c,'fx-flame',p.x-12,p.y-20,24,28);
       c.fillStyle='#FFF3A1';c.beginPath();c.arc(p.x,p.y,4,0,Math.PI*2);c.fill();c.restore();
     }
@@ -201,14 +209,18 @@ export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,s
   ctx.beginPath();ctx.ellipse(p.x,p.y,radius,radius*.43,0,0,Math.PI*2);
   const alpha=ctx.globalAlpha;
   if(!reduced){
-    const top=p.y-78*scale*progress;
-    const light=ctx.createLinearGradient(p.x,top,p.x,p.y);
-    light.addColorStop(0,'#DEC28900');light.addColorStop(.75,'#FFCB62B0');light.addColorStop(1,'#B1864E00');
-    ctx.save();ctx.globalAlpha*=1-t;ctx.fillStyle=light;ctx.fillRect(p.x-21*scale,top,42*scale,p.y-top);ctx.restore();
+    const top=p.y-78*scale*progress,span=Math.max(1,p.y-top);
+    let light=upgradeLightGrads.get(ctx);
+    if(!light){
+      light=ctx.createLinearGradient(0,0,0,1);
+      light.addColorStop(0,'#DEC28900');light.addColorStop(.75,'#FFCB62B0');light.addColorStop(1,'#B1864E00');
+      upgradeLightGrads.set(ctx,light);
+    }
+    ctx.save();ctx.globalAlpha*=1-t;ctx.translate(p.x-21*scale,top);ctx.scale(42*scale,span);ctx.fillStyle=light;ctx.fillRect(0,0,1,1);ctx.restore();
   }
   ctx.globalAlpha=alpha*(reduced?.10:.16*(1-t));ctx.fillStyle='#C5A36B';ctx.fill();
   ctx.globalAlpha=alpha*(reduced?.8:1-t*t);
-  if(!reduced){ctx.shadowColor='#FFAE26';ctx.shadowBlur=8*scale;}
+  if(!reduced){ctx.strokeStyle='#FFAE2655';ctx.lineWidth=(7.5-2.5*t)*scale;ctx.stroke();}
   ctx.strokeStyle='#B96A0B';ctx.lineWidth=reduced?2:5-2*t;ctx.stroke();
   ctx.strokeStyle=tier===3?'#FFFBD2':'#FFE77B';ctx.lineWidth=reduced?1:2.5-1.5*t;ctx.stroke();
   ctx.restore();

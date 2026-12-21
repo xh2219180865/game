@@ -61,15 +61,17 @@ test('troops unfold from the gate, follow local tangents, narrow at bridges and 
 });
 
 test('four-way thumbnail and field bridges sit on their own curved tracks, off city bases',()=>{
-  const sizes=new Set<number>();
-  for(const seed of [0,1,3,5,8,10,15,23,44])for(const [width,k]of [[320,.61],[390,1.08],[300,.35]] as const){
+  const sizes=new Set<number>(),riverSizes=new Set<number>();
+  for(const seed of [0,1,3,5,8,10,11,15,23,44])for(const [width,k]of [[320,.61],[390,1.08],[300,.35]] as const){
     const map=generateTopology(battlefield(4,seed));
     const camps=map.camps.map(c=>({x:width/2+(c.x-180)*width/360,y:(c.y+42)*k}));
     sizes.add(camps.length);
     const at=(id:string)=>camps[map.camps.findIndex(c=>c.id===id)]!;
     const routes=map.roads.map(([a,z])=>({from:at(a),to:at(z)}));
-    const channel=gridChannel(width,camps,k)!;
+    const channel=gridChannel(width,camps,k);
     const plan=planBattlefieldLandforms(width,650*k,camps,routes,map.id,channel);
+    if(!channel){assert.equal(plan.river,null);continue;}
+    riverSizes.add(camps.length);
     assert.ok(plan.river);assert.equal(plan.bridges.length,3);
     for(const deck of plan.bridges){
       const {from,to}=routes[deck.routeIndex]!;
@@ -78,6 +80,7 @@ test('four-way thumbnail and field bridges sit on their own curved tracks, off c
       assert.ok(camps.every(p=>distance(p,deck)>deck.length/2+20*channel.scale));
     }
   }
-  assert.deepEqual([...sizes].sort((a,b)=>a-b),[9,12]);
+  assert.deepEqual([...riverSizes].sort((a,b)=>a-b),[9,12]);
+  assert.deepEqual([...sizes].sort((a,b)=>a-b),[9,10,12]);
   assert.equal(gridChannel(320,[],1),undefined);
 });

@@ -1,18 +1,18 @@
 import { roadAngle, roadDistance, roadPoint, traceRoad } from './road-curve.ts';
 import {drawHomeAtmosphere} from './home-atmosphere.ts';
 import {CrossScreenFeedback} from './cross-screen-feedback.ts';
-import {LOAN_SWAP_THRESHOLD,SHOP_SIZE,CARDS,DAY_MS,DURATION_MS,accessKind,canGrantTemporaryCard,recentForm,replaceableCards,rewardIdOf,shopOffer,type AccessKind,type Reward,type RewardId} from '../core/progress.ts';
+import {LOAN_SWAP_THRESHOLD,SHOP_SIZE,CARDS,DAY_MS,DURATION_MS,accessKind,canGrantTemporaryCard,rankPointsOf,recentForm,replaceableCards,rewardIdOf,shopOffer,type AccessKind,type Reward,type RewardId} from '../core/progress.ts';
 import {DAILY_BUFF_IDS,DAILY_BUFFS,MAX_DAILY_BUFF_STACKS,formatDailyBuffBonus,isDailyBuffId,localDayKey,type DailyBuffId} from '../core/daily-buffs.ts';
 import {drawStrategyIllustration} from './strategy-illustration.ts';
 import { fieldGrid, type FieldProjection } from './field-projection.ts';
 import {linkedShips,SPREAD} from '../core/chibi.ts';
 import { GAME_TITLE } from '../game-title.ts';
-import { ambushRadius, roadId, recallReason } from '../core/maneuvers.ts';
-import { ambushHint, recallHint } from './strategy-outcomes.ts';
+import { ambushRadius, roadId, recallReason, defectionReason } from '../core/maneuvers.ts';
+import { ambushHint, recallHint, defectionHint } from './strategy-outcomes.ts';
 import { CAMP_RADIUS, CENTER_PRODUCTION, ROAD_SPEED, BASE_PRODUCTION, MOVEMENT, BARRAGE, RECALL } from '../core/config.ts';
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, CITY_HIT_MS, HIT_MS, VFX_LIMITS } from './vfx-budget.ts';
-import { StrategyFeedback,orderColumns,orderCenterX,orderWidth } from './strategy-feedback.ts';
-import {MARCH, AMBUSH, ENGAGEMENT_V1, FEINT, RAMPART, MOBILIZE, SUPPLY_CAP} from '../core/config.ts';
+import { StrategyFeedback,orderCenterX,orderTrackMetrics } from './strategy-feedback.ts';
+import {MARCH, AMBUSH, ENGAGEMENT_V1, FEINT, RAMPART, MOBILIZE, SUPPLY_CAP, DEFECTION, SURRENDER} from '../core/config.ts';
 import { BattleParticles, DecisiveAtmosphere, drawRiverFlow } from './battle-atmosphere.ts';
 import { AIM_SPEED_PERCENT, isDecisive } from '../core/pace.ts';
 import {COMBOS,COMBO_RECIPES,COMBO_WINDOW_MS,activeComboHints} from '../core/strategy-combos.ts';
@@ -69,7 +69,7 @@ function regionContains(r:Region,x:number,y:number):boolean{
 }
 export interface Viewport {width:number;height:number;top:number;bottom:number;rightInset?:number}
 const TROOP_MARK={infantry:'步',archer:'弓',cavalry:'骑',guard:'卫'} as const;
-type Gesture={id:number;x:number;y:number;lastY:number;point:Point;region:Region|null;tapCamp?:string;upgradeTier?:number;inspectingCity?:boolean;source:string|null;chainSources?:string[];drag:boolean;page:Page;context:string;started:number;axis:'pending'|'horizontal'|'vertical';snapId?:string;snapAt?:number;relayVia?:string;relayCandidate?:string;relaySince?:number;order?:ActiveCardId|null;inspect?:ActiveCardId};
+type Gesture={id:number;x:number;y:number;lastX:number;lastY:number;rackTrack?:boolean;point:Point;region:Region|null;tapCamp?:string;upgradeTier?:number;inspectingCity?:boolean;source:string|null;chainSources?:string[];drag:boolean;page:Page;context:string;started:number;axis:'pending'|'horizontal'|'vertical';snapId?:string;snapAt?:number;relayVia?:string;relayCandidate?:string;relaySince?:number;order?:ActiveCardId|null;inspect?:ActiveCardId};
 type LoanModal={loan:ActiveCardId;replace?:ActiveCardId};
 type Modal=LoanModal|{share:'confirm'|'reward'}|{purchase:RewardId}|{reference:RewardId}|{title:string;body:string;label:string;danger?:boolean;single?:boolean;run:()=>void};
 const RELAY_DWELL_MS=220,CITY_HOLD_MS=350,CITY_HINT_MS=4000;
@@ -83,21 +83,28 @@ const REWARD_EFFECT:Record<ActiveCardId,string>={
   march:`最快 ${MARCH.multiplier} 倍速突袭敌城`,
   supply:`立即为己城增援最多 ${SUPPLY_CAP} 兵`,
   feint:`敌城停产 ${FEINT.durationMs/1000} 秒，守军持续折损`,
+  defection:`策反行军敌军 ${DEFECTION.percent}% 返攻敌城`,
+  surrender:`标记敌城 ${SURRENDER.durationMs/1000} 秒，破城收编 ${SURRENDER.percent}%`,
+  breach:'将2或3级敌城降1级，超容溃散',
 };
 const steepRoad=(a:Point,b:Point)=>Math.abs(a.x-b.x)<Math.abs(a.y-b.y)*.65;
+const fmtNum=(n:number)=>n.toLocaleString('en-US');
 export class GameView {
   regions:Region[]=[];
   private underAttackUntil=0;
   private microShake:{until:number;amp:number}|null=null;
   private homeShade?:{h:number;g:CanvasGradient};
   private homeGold?:{cy:number;size:number;g:CanvasGradient};
+  private aimVignetteGrad?:CanvasGradient;
+  private attackEdgeGrads?:{w:number;h:number;grads:CanvasGradient[]};
+  private rackFadeGrads?:{left:CanvasGradient;right:CanvasGradient};
   resources?:{failed:()=>boolean;reload:()=>Promise<void>};
   soundPreview:(()=>void)|null=null;
   haptic?:(event:'tap'|'snap'|'dispatch'|'capture'|'tactic'|'upgrade'|'combo')=>void;
   pixelRatio=1;
   private currentViewport:Viewport={width:375,height:812,top:16,bottom:16};
   get viewport():Viewport{return this.currentViewport;}
-  set viewport(value:Viewport){const wasUsable=this.viewportUsable;this.currentViewport=value;this.clearInput();this.regions=[];if(!this.viewportUsable&&(wasUsable||this.session.page==='battle'))void this.session.suspend();}
+  set viewport(value:Viewport){const wasUsable=this.viewportUsable;this.currentViewport=value;this.clearInput();this.regions=[];this.orderScrollX=0;this.orderScrollTarget=0;this.maxOrderScrollX=0;if(!this.viewportUsable&&(wasUsable||this.session.page==='battle'))void this.session.suspend();}
   private get boardHeaderHeight():number{const {height,top,bottom}=this.viewport;return 52+Math.max(0,Math.min(16,height-top-bottom-394));}
   private get orderCount(){
     const b=this.session.match?.battle;
@@ -105,11 +112,7 @@ export class GameView {
   }
   private get footerHeight(){
     const count=this.orderCount;
-    if(orderColumns(count)<count){
-      const {height,top,bottom}=this.viewport;
-      return height-top-bottom>=540?140:128;
-    }
-    return !count?32:count<5&&this.viewport.height>=540?94:72;
+    return !count?32:count>5?(this.viewport.height>=540?84:74):count<5&&this.viewport.height>=540?94:72;
   }
   private get boardScale():number{const {width,height,top,bottom}=this.viewport;return Math.min((width-16)/360,(height-top-bottom-this.boardHeaderHeight-72)/540);}
   get viewportUsable():boolean{return this.viewport.width>=280&&this.boardScale>=.5;}
@@ -130,11 +133,16 @@ export class GameView {
     this.activeCard=id;
   }
   modal:Modal|null=null;
+  private modalPanelBounds:Rect|null=null;
+  private modalDismissible=false;
   private ctx:CanvasRenderingContext2D;
   private session:GameSession;
   private gesture:Gesture|null=null;
   private scroll=0;
   private maxScroll=0;
+  private orderScrollX=0;
+  private orderScrollTarget=0;
+  private maxOrderScrollX=0;
   private previousPage:Page='loading';
   private pageStarted=0;
   private cardWasCooling=new Set<ActiveCardId>();
@@ -142,6 +150,7 @@ export class GameView {
   private captureStreak=0;
   private lastCaptureAt=-99999;
   private streakBanner:{text:string;at:number}|null=null;
+  private dailyBuffIntroDismissed=false;
   private popScale(ageMs:number,reduced:boolean):number{
     if(reduced||ageMs>=180)return 1;
     const t=Math.max(0,ageMs)/180;
@@ -185,7 +194,7 @@ export class GameView {
   notify(message:string):void{
     this.toastPage=this.session.page;this.toastText=message;this.toastUntil=Date.now()+1800;
     // Keep resume and result actions tappable after a reward or cancellation.
-    this.toastAtTop=this.toastPage==='shop'||(this.toastPage==='result'||this.toastPage==='pause')&&this.session.adPending;
+    this.toastAtTop=this.toastPage==='shop'||this.toastPage==='home'||(this.toastPage==='result'||this.toastPage==='pause')&&this.session.adPending;
   }
   events(events:BattleEvent[]):void{
     this.syncMatch();
@@ -266,7 +275,7 @@ export class GameView {
       this.matchId=this.session.match?.battle.id??null;this.restorationVersion=this.session.restorationVersion;
       if(this.terrainLayer){this.terrainLayer.image.width=0;this.terrainLayer.image.height=0;}
       this.crossScreen.reset();this.strategyFeedback.reset();this.particles.reset();this.decisiveAtmosphere.reset();this.chainFire.reset();this.comboCinematic.reset();this.comboLifts.clear();this.launches.clear();this.terrainLayer=undefined;this.ground=undefined;this.effects=[];this.cityHintUntil=0;this.seenEffects.clear();this.troopGains.reset();this.retreats.reset();this.armyLabels.reset();this.armyBadges=undefined;
-      this.underAttackUntil=0;this.microShake=null;this.cardWasCooling.clear();this.cardReadyFlash.clear();this.captureStreak=0;this.lastCaptureAt=-99999;this.streakBanner=null;
+      this.underAttackUntil=0;this.microShake=null;this.cardWasCooling.clear();this.cardReadyFlash.clear();this.captureStreak=0;this.lastCaptureAt=-99999;this.streakBanner=null;this.dailyBuffIntroDismissed=false;this.orderScrollX=0;this.orderScrollTarget=0;this.maxOrderScrollX=0;
       if(restored){this.threats=new LastCampAlerts();}
     }
   }
@@ -358,12 +367,47 @@ export class GameView {
       }
     }
     const symbol=id==='pause'?'Ⅱ':id==='back'?'‹':id==='close-camp'?'×':null;
+    const iconKind=(id==='ad-battle'||id==='ad-reroll'||id==='ad-assist'||id==='loan-watch')&&!label.startsWith('视频准备中')?'video'
+      :id==='share-draw'&&!label.startsWith('转发中')?'share':null;
     let size=id==='primary'?Math.min(30,h*.48):id==='choose-strategy'?Math.min(25,h*.43):id.startsWith('modal-')?18:symbol?25:style==='primary'&&w>=140?20:w<90?14:16;
     const weight=style==='primary'?700:600;
     c.save();c.font=`${weight} ${size}px ${displayFont()}`;
-    if(!symbol)size=Math.min(size,size*(w-20)/Math.max(1,c.measureText(label).width));
-    c.font=`${weight} ${size}px ${symbol?'sans-serif':displayFont()}`;c.textAlign='center';c.textBaseline='middle';
-    c.fillStyle=UI[style].text;c.fillText(symbol??label,x+w/2,center);
+    if(!symbol){
+      const iconReserve=iconKind?Math.round(size*1.25)+6:0;
+      size=Math.min(size,size*(w-20-iconReserve)/Math.max(1,c.measureText(label).width));
+    }
+    c.font=`${weight} ${size}px ${symbol?'sans-serif':displayFont()}`;c.textBaseline='middle';
+    c.fillStyle=UI[style].text;
+    if(iconKind){
+      const textW=c.measureText(label).width;
+      const iw=Math.round(size*1.15),ih=Math.round(size*.86),gap=5;
+      const startX=x+(w-(iw+gap+textW))/2;
+      c.save();
+      c.strokeStyle=UI[style].text;c.fillStyle=UI[style].text;c.lineWidth=Math.max(1.3,size*.09);
+      if(iconKind==='video'){
+        rounded(c,startX,center-ih/2,iw,ih,3);c.stroke();
+        c.beginPath();
+        c.moveTo(startX+iw*.38,center-ih*.26);
+        c.lineTo(startX+iw*.72,center);
+        c.lineTo(startX+iw*.38,center+ih*.26);
+        c.closePath();c.fill();
+      }else{
+        const sx=startX+iw*.12,sy=center-ih*.42,sw=iw*.76,sh=ih*.84;
+        c.beginPath();
+        c.moveTo(sx+sw*.45,sy+sh*.28);c.lineTo(sx,sy+sh*.28);c.lineTo(sx,sy+sh);c.lineTo(sx+sw*.82,sy+sh);c.lineTo(sx+sw*.82,sy+sh*.6);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(sx+sw*.35,sy+sh*.64);c.quadraticCurveTo(sx+sw*.45,sy+sh*.18,sx+sw,sy+sh*.22);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(sx+sw*.72,sy);c.lineTo(sx+sw,sy+sh*.22);c.lineTo(sx+sw*.72,sy+sh*.44);
+        c.closePath();c.fill();
+      }
+      c.restore();
+      c.textAlign='left';c.fillText(label,startX+iw+gap,center);
+    }else{
+      c.textAlign='center';c.fillText(symbol??label,x+w/2,center);
+    }
     c.restore();
     c.restore();
     if(y+h>this.viewport.top&&y<this.viewport.height-this.viewport.bottom)this.regions.push({id,label:accessibleLabel,x,y,w,h,run});
@@ -384,7 +428,14 @@ export class GameView {
     if(!this.card||this.card===id)return;
     this.ctx.save();this.box(x+1,y+1,w-2,h-2,'#100D0C38',4);this.ctx.restore();
   }
-  private wide(id:string,label:string,y:number,run:()=>void,primary=false):void{this.button(id,label,20,y,this.viewport.width-40,50,run,primary?'primary':'secondary');}
+  private contentBox(pad=20,maxW=460):{x:number;width:number}{
+    const width=Math.min(this.viewport.width-pad*2,maxW);
+    return {x:(this.viewport.width-width)/2,width};
+  }
+  private wide(id:string,label:string,y:number,run:()=>void,primary=false):void{
+    const box=this.contentBox(20,460);
+    this.button(id,label,box.x,y,box.width,50,run,primary?'primary':'secondary');
+  }
   private startScroll(top:number,bottom:number):number{const first=this.regions.length;this.ctx.save();this.ctx.beginPath();this.ctx.rect(0,top,this.viewport.width,bottom-top);this.ctx.clip();return first;}
   private endScroll(first:number,top:number,bottom:number,end:number,right=this.viewport.width):void{
     const feather=true;
@@ -399,7 +450,19 @@ export class GameView {
       }
       c.restore();
     }
-    if(this.maxScroll>0){const track=bottom-top-8,thumb=Math.max(26,track*track/(track+this.maxScroll));this.ctx.fillStyle=this.nightPanel?'#D2B078B8':'#8B643D99';this.ctx.fillRect(right-8,top+4+(track-thumb)*this.scroll/this.maxScroll,3,thumb);}
+    if(this.maxScroll>0){
+      const c=this.ctx,track=bottom-top-8,thumb=Math.max(28,track*track/(track+this.maxScroll));
+      const tx=right-8,ty=top+4,thumbY=ty+(track-thumb)*this.scroll/this.maxScroll;
+      c.save();
+      rounded(c,tx,ty,4,track,2);c.fillStyle='#FFFFFF24';c.fill();
+      rounded(c,tx,thumbY,4,thumb,2);c.fillStyle='#E5BC74D8';c.fill();
+      c.restore();
+      if(this.scroll<this.maxScroll-4&&bottom-top>=140){
+        const pillW=108,pillH=20,px=(this.viewport.width-pillW)/2,py=bottom-pillH-4;
+        this.box(px,py,pillW,pillH,'#21140DE8',10,'#C99F5A88');
+        this.text('▾ 下滑查看更多',this.viewport.width/2,py+pillH/2,11,'#F0D39C',600,'center');
+      }
+    }
     this.regions=this.regions.flatMap((r,i)=>{
       if(i<first)return [r];
       // Subtracting fractional map coordinates can turn an intact 44 px target into a sub-44 px target.
@@ -620,14 +683,18 @@ export class GameView {
       this.text(art.failed?'部分画面暂用简图':`载入画面 ${art.ready}/${art.total}`,w/2,y+32,13,'#FFE0A3',500,'center');
       const tips=[`破城减冷却 ${ENGAGEMENT_V1.captureCooldownMs/1000} 秒`,'拖到远城，可借道己城直达','拖到己城稍停可续派','点亮城升级，长按看详情'];
       this.text('提示：'+tips[Math.floor((now-this.pageStarted)/3200)%tips.length],w/2,y+62,w<340?11:13,'#FCE5BE',500,'center');
+      const noticeSize=Math.min(11,Math.max(9,(w-24)/26)),noticeBottom=h-this.viewport.bottom-14;
+      this.text('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。',w/2,noticeBottom-noticeSize-4,noticeSize,'#D9C3A3C8',400,'center');
+      this.text('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。',w/2,noticeBottom,noticeSize,'#D9C3A3C8',400,'center');
     }
     else if(s.page==='battle')this.battle(!s.match?.battle.result);
     else if(s.page==='recovery')this.recovery();
     else this.pages();
     if(s.page!=='battle'&&this.toastText&&Date.now()<this.toastUntil&&!this.modal){
-      const y=this.toastAtTop?this.viewport.top:h-this.viewport.bottom-105;
-      const x=s.page==='shop'?86:16;
-      const span=w-x-Math.max(16,this.toastAtTop?this.viewport.rightInset??0:0);
+      const homeTop=s.page==='home'&&this.toastAtTop;
+      const y=homeTop?this.fullWidthTop+Math.round((h-this.fullWidthTop-this.viewport.bottom)*.22):this.toastAtTop?this.viewport.top:h-this.viewport.bottom-105;
+      const span=homeTop?Math.min(w-32,420):w-(s.page==='shop'?86:16)-Math.max(16,this.toastAtTop?this.viewport.rightInset??0:0);
+      const x=homeTop?(w-span)/2:s.page==='shop'?86:16;
       this.box(x,y,span,44,'#21160DF5',5,'#D0AA6C');
       this.text(this.toastText,x+span/2,y+22,Math.min(14,(span-12)/this.toastText.length),'#FFE3AC',500,'center');
       this.noticeBounds={x,y,w:span,h:44};
@@ -693,7 +760,7 @@ export class GameView {
     c.fillStyle=this.homeShade.g;c.fillRect(0,0,w,h);
 
     // The title sits in the sky. Leave the troops and the torchlit gate unobscured.
-    const size=Math.min(w*.248,span*.136,112),cy=top+span*.106;
+    const size=Math.min(w*.82/Math.max(3,GAME_TITLE.length),span*.136,112),cy=top+span*.106;
     c.save();c.font=`900 ${size}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
     c.shadowColor='#060201';c.shadowOffsetY=4;c.shadowBlur=9;
     c.strokeStyle='#351606';c.lineWidth=size*.068;c.strokeText(GAME_TITLE,cx,cy+2);
@@ -707,7 +774,7 @@ export class GameView {
     c.fillStyle=this.homeGold.g;c.fillText(GAME_TITLE,cx,cy);c.restore();
 
     const btnH=Math.min(82,span*.112,w*.213),btnW=Math.min(w*.83,376),action=h-bottom-btnH-span*.038;
-    const stripH=compact?38:46,stripY=action-(compact?8:14)-stripH;
+    const stripH=compact?42:48,stripY=action-(compact?8:14)-stripH;
     const navH=compact?44:48,navGap=compact?6:8,navW=(btnW-2*navGap)/3;
     const navY=stripY-navH-(compact?6:10);
     for(const [i,id,title,art] of [[0,'troops','兵种图鉴','nav-mansion'],[1,'library','策略库','nav-library'],[2,'settings','设置','switch-thumb']] as const){
@@ -728,23 +795,22 @@ export class GameView {
       this.text(title,gx+icon+4,y+dy+navH/2,font,'#FFE7B3',650,'left',true);
       this.regions.push({id,label:title,x,y,w:navW,h:navH,run:()=>id==='settings'?this.open('settings'):this.enterGuide(id==='troops'?'troops':'strategies')});
     }
-    const rank=rankProgress(p.careerWins),left=cx-btnW/2,pad=w<350?10:16;
+    const rank=rankProgress(rankPointsOf(p)),left=cx-btnW/2,pad=w<350?10:16;
     const mid=stripY+stripH/2,small=btnW<310,rankW=btnW*(small?.565:.53);
     this.box(left,stripY,btnW,stripH,'#190E07E3',4,'#896339');
     this.text(rank.current.name,left+pad,mid,small?15:19,'#FFE4A4',700,'left',true);
     const progressX=left+pad+(small?49:64);
-    this.text(rank.next?`距${rank.next.name} ${rank.remaining} 胜`:'最高军衔',progressX,mid-5,small?11:13,'#F1D2A1',550);
-    this.rankBar(progressX,mid+6,left+rankW-progressX,5,rank.progress);
-    const balance='金币  '+p.coins,shopW=Math.max(44,btnW*.17),shopX=left+btnW-shopW-5;
+    this.rankBar(progressX,mid-4,left+rankW-progressX,8,rank.progress);
+    const coinsText=fmtNum(p.coins),balance='金币  '+coinsText,shopW=Math.max(44,btnW*.17),shopX=left+btnW-shopW-5;
     const balanceW=shopX-left-rankW;
-    const balanceSize=Math.min(small?13:16,(balanceW-6)/(2.6+String(p.coins).length*.61));
+    const balanceSize=Math.min(small?13:16,(balanceW-6)/(2.6+coinsText.length*.61));
     if(balanceSize>=10)this.text(balance,shopX-balanceW/2,mid,balanceSize,'#FFD17A',650,'center');
     else{
       this.text('金币',shopX-balanceW/2,mid-7,11,'#EBCB91',500,'center');
-      this.text(String(p.coins),shopX-balanceW/2,mid+7,Math.min(14,(balanceW-3)/(String(p.coins).length*.61)),'#FFD17A',650,'center');
+      this.text(coinsText,shopX-balanceW/2,mid+7,Math.min(14,(balanceW-3)/(coinsText.length*.61)),'#FFD17A',650,'center');
     }
     const pressed=this.gesture?.region?.id==='shop'&&!this.gesture.drag;
-    const shopY=drawControlFace(c,shopX,stripY+5,shopW,stripH-10,'primary',pressed,this.pressTravel(pressed));
+    const shopY=drawControlFace(c,shopX,stripY+3,shopW,stripH-6,'primary',pressed,this.pressTravel(pressed));
     this.text('商店',shopX+shopW/2,shopY,small?14:16,UI.primary.text,700,'center',true);
     this.regions.push({id:'shop',label:'策略商店，'+balance,x:left+rankW,y:mid-22,w:btnW-rankW,h:44,run:()=>{
       this.open('shop');
@@ -769,13 +835,14 @@ export class GameView {
     const start=top+56,limit=end-btn-12;
     if(tab==='troops')this.troops(start,limit);
     else this.library(start,limit);
-    this.button('challenge',paused?'返回暂停':'开始征战',18,end-btn,w-36,btn,()=>paused?this.escape():void s.startFormal(),'primary');
+    const cta=this.contentBox(18,460);
+    this.button('challenge',paused?'返回暂停':'开始征战',cta.x,end-btn,cta.width,btn,()=>paused?this.escape():void s.startFormal(),'primary');
   }
   private drawDailyBuffArt(id:DailyBuffId,x:number,y:number,size:number):void{
     const c=this.ctx;
-    const artId=({prod:'card-farming',speed:'card-logistics',guard:'card-fortification',strike:'buff-strike',cooldown:'buff-cooldown'} as const)[id];
+    const artId=({prod:'card-farming',speed:'card-logistics',guard:'card-fortification',strike:'buff-strike',cooldown:'buff-cooldown',spoils:'buff-spoils',thrift:'buff-thrift',granary:'buff-granary',ordnance:'buff-ordnance'} as Partial<Record<DailyBuffId,'card-farming'|'card-logistics'|'card-fortification'|'buff-strike'|'buff-cooldown'|'buff-spoils'|'buff-thrift'|'buff-granary'|'buff-ordnance'>>)[id];
     c.save();c.shadowColor='#100700A8';c.shadowOffsetY=2;c.shadowBlur=4;
-    const drawn=drawArt(c,artId,x,y,size,size,'contain');
+    const drawn=artId?drawArt(c,artId,x,y,size,size,'contain'):false;
     c.restore();
     if(!drawn)this.drawDailyBuffEmblem(id,x+size/2,y+size/2,size*.45);
   }
@@ -832,7 +899,7 @@ export class GameView {
     const w=this.viewport.width,c=this.ctx,available=end-start,height=Math.max(304,available);
     this.scroll=Math.min(this.scroll,height-available);
     const first=height>available?this.startScroll(start,end):null,top=start-this.scroll;
-    const edge=Math.min(16,(w-264)/2),width=w-edge*2,gap=Math.min(12,height*.018);
+    const edge0=Math.min(16,(w-264)/2),width=Math.min(w-edge0*2,460),edge=(w-width)/2,gap=Math.min(12,height*.018);
     const diagram=height*.21,footer=height*.18,col=(width-gap)/2,row=(height-diagram-footer-3*gap)/2;
     const small=row<110,font=Math.min(small?11:14,col*.086);
     // Only cavalry attacking a defended camp has a type-specific impact modifier.
@@ -893,7 +960,7 @@ export class GameView {
   }
   private library(start:number,end:number):void{
     const available=end-start,tight=available<560,compact=available<660;
-    const c=this.ctx,w=this.viewport.width,margin=16,inner=w-2*margin,gap=tight?5:compact?6:9;
+    const c=this.ctx,w=this.viewport.width,inner=Math.min(w-32,460),margin=(w-inner)/2,gap=tight?5:compact?6:9;
     const col=(inner-3*gap)/4,rows=Math.ceil(SELECTABLE_ACTIVE_IDS.length/4);
     const row=Math.min(tight?92:compact?104:120,col+(tight?20:28)),headingH=tight?28:compact?34:40,buffH=tight?45:compact?50:54;
     const gridH=rows*(row+gap)-gap,buffsH=DAILY_BUFF_IDS.length*(buffH+gap)-gap;
@@ -921,7 +988,7 @@ export class GameView {
       this.text(effect,margin+20+buffArt,y+buffH/2+(tight?9:10),w<340?11:12,'#E5D1B2',500);
       this.regions.push({id:'daily-buff-'+id,label:meta.name+'，'+effect,x:margin,y,w:inner,h:buffH,run:()=>{this.modal={reference:id};}});
     }
-    if(first!==null)this.endScroll(first,start,end,top+total);
+    if(first!==null)this.endScroll(first,start,end,top+total,Math.min(w,margin+inner+12));
     else this.maxScroll=0;
   }
   private shopArt(id:RewardId,x:number,y:number,size:number):void{
@@ -930,18 +997,19 @@ export class GameView {
   }
   private shop():void{
     const s=this.session,p=s.profile!,c=this.ctx,{width:w,height:h,top,bottom}=this.viewport;
-    const narrow=w<340,edge=narrow?12:16,width=w-2*edge,short=h-top-bottom<650;
+    const narrow=w<340,pad=narrow?12:16,width=Math.min(w-2*pad,460),edge=(w-width)/2,short=h-top-bottom<650;
     const start=this.header('策略商店',()=>this.escape())-10,end=h-bottom-10,now=s.now;
     const menu=!!this.viewport.rightInset;
-    const balanceWidth=menu?width/2:w/2-66-edge;
-    this.text('金币  '+p.coins,w-edge,menu?start+22:top+27,Math.min(16,balanceWidth/(2.6+String(p.coins).length*.61)),'#FFD681',650,'right');
+    const balanceWidth=menu?width/2:Math.min(width/2,w/2-66-pad);
+    const coinsText=fmtNum(p.coins);
+    this.text('金币  '+coinsText,edge+width,menu?start+22:top+27,Math.min(16,balanceWidth/(2.6+coinsText.length*.61)),'#FFD681',650,'right');
     const offers=p.shop?.offers??[],purchased=p.shop?.purchased,gap=short?6:10;
     const listY=start+48;
     const status=!offers.length?`每局刷新 ${SHOP_SIZE} 张`:purchased?'下局刷新':'本局限购 1 张';
     this.text(status,menu?edge:w/2,start+22,narrow?14:16,'#F3D297',600,menu?'left':'center',true);
     const stock=s.dailyBuffs,charges=SELECTABLE_ACTIVE_IDS.filter(id=>p.strategies[id].charges>0);
     const buffs=DAILY_BUFF_IDS.filter(id=>stock[id]);
-    const labelW=narrow?40:46,stockCols=narrow?3:4,buffCols=width-labelW>=300?5:stockCols;
+    const labelW=narrow?40:46,stockCols=narrow?3:4,buffCols=width-labelW>=285?5:stockCols;
     const stockRow=Math.max(62,Math.min(74,Math.floor((end-listY)/9)));
     const stockH=(count:number,columns:number)=>Math.max(1,Math.ceil(count/columns))*stockRow;
     // Reserve space for a full collection so buying a card never shifts the offers.
@@ -949,7 +1017,8 @@ export class GameView {
     const row=Math.max(80,Math.min(112,Math.floor((end-listY-reserve-(SHOP_SIZE-1)*gap)/SHOP_SIZE)));
     const emptyH=84;
     const gridH=offers.length?offers.length*(row+gap)-gap:emptyH;
-    const total=gridH+56+stockH(charges.length,stockCols)+stockH(buffs.length,buffCols)+12;
+    const buffsColsActual=buffs.length>stockCols?buffCols:stockCols;
+    const total=gridH+56+stockH(charges.length,stockCols)+12+stockH(buffs.length,buffsColsActual)+12;
     const overflow=total>end-listY;
     this.scroll=Math.min(this.scroll,overflow?total-(end-listY)+24:0);
     const first=overflow?this.startScroll(listY,end):null;
@@ -964,20 +1033,24 @@ export class GameView {
       const name=daily?DAILY_BUFFS[id].name:CARDS[id].name,type=daily?'日卡':'次卡';
       const key='offer-'+id,pressed=this.gesture?.region?.id===key&&!this.gesture.drag;
       const cy=y+row/2+this.pressTravel(pressed),side=Math.min(row-16,width*.235);
-      const priceW=narrow?68:86,priceX=w-edge-priceW-10;
+      const priceW=narrow?68:86,priceX=edge+width-priceW-10;
       const tx=edge+side+14,tw=priceX-tx-6;
       const bought=purchased===id,locked=!!purchased&&!bought;
-      const price=bought?'已购买':offer.full?'已满':offer.price+' 金币';
+      const price=bought?'已购买':offer.full?'已满':fmtNum(offer.price)+' 金币';
       const effect=daily?formatDailyBuffBonus(id,1):REWARD_EFFECT[id];
       c.save();
       if(locked)c.globalAlpha*=.58;
       drawWarmCard(c,edge,cy-row/2,width,row);
       this.shopArt(id,edge+8,cy-side/2,side);
-      const font=Math.min(21,(tw-4)/6);
-      this.text(name,tx,cy-12,font,'#FFEDC6',700,'left',true);
-      this.text(type,tx+font*4+5,cy-11,Math.min(14,font*.85),daily?'#FFD37F':'#DBBF99',600);
-      const lines=this.lines(effect,tw,narrow?12:13);
-      lines.forEach((line,j)=>this.text(line,tx,cy+15+(j-(lines.length-1)/2)*15,narrow?12:13,'#E2CCA6',500));
+      const font=Math.min(21,(tw-4)/6),baseDesc=narrow?12:13;
+      c.font=`500 ${baseDesc}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const effectW=c.measureText(effect).width;
+      const descSize=effectW>tw&&effectW<=tw*1.16?Math.max(10.5,Math.floor(baseDesc*tw/effectW*10)/10):baseDesc;
+      const lines=effectW<=tw*1.16?[effect]:this.lines(effect,tw,descSize);
+      const multi=lines.length>1;
+      this.text(name,tx,cy-(multi?17:12),font,'#FFEDC6',700,'left',true);
+      this.text(type,tx+font*4+5,cy-(multi?16:11),Math.min(14,font*.85),daily?'#FFD37F':'#DBBF99',600);
+      lines.forEach((line,j)=>this.text(line,tx,cy+(multi?14:15)+(j-(lines.length-1)/2)*14,descSize,'#E2CCA6',500));
       const canBuy=offer.affordable&&!offer.full&&!purchased;
       const center=purchased?cy:drawControlFace(c,priceX,cy-18,priceW,36,canBuy?'primary':'quiet',pressed);
       this.text(price,priceX+priceW/2,center,narrow?14:16,canBuy?UI.primary.text:bought?'#FFDA82':'#D9C19B',650,'center');
@@ -1008,7 +1081,7 @@ export class GameView {
     const divider=stockY+stockH(charges.length,stockCols)+6;
     this.box(edge+4,divider,width-8,1,'#896742',0);
     group('日卡',buffs,buffs.length>stockCols?buffCols:stockCols,divider+6);
-    if(first!==null)this.endScroll(first,listY,end,gridY+total);
+    if(first!==null)this.endScroll(first,listY,end,gridY+total,Math.min(w,edge+width+12));
     else this.maxScroll=0;
   }
   private purchaseDialog(id:RewardId):void{
@@ -1019,6 +1092,7 @@ export class GameView {
     const name=daily?DAILY_BUFFS[id].name:CARDS[id].name,compact=w<340||h-top-bottom<480;
     const width=Math.min(354,w-24),height=compact?292:338,x=(w-width)/2,y=top+(h-top-bottom-height)/2;
     const left=x+22,area=width-44,side=compact?62:84,tx=left+side+10,cy=y+22+side/2;
+    this.modalPanelBounds={x,y,w:width,h:height};
     drawAncientPanel(this.ctx,x,y,width,height);
     this.shopArt(id,left,y+22,side);
     this.text(name,tx,cy-13,compact?21:26,'#FFE09C',700,'left',true);
@@ -1031,17 +1105,17 @@ export class GameView {
     this.box(left,lineY,area,1,'#937245',0);
     this.text('已拥有',left,lineY+24,15,'#D8C3A6',550);
     this.text(quantity,left+area,lineY+24,Math.min(15,(area-42)/(quantity.length*.65)),'#F6DFBC',600,'right');
-    const amount=canBuy?p.coins+'  →  '+(p.coins-price):String(p.coins);
+    const amount=canBuy?fmtNum(p.coins)+'  →  '+fmtNum(p.coins-price):fmtNum(p.coins);
     this.text('金币',left,lineY+58,15,'#D8C3A6',550);
     this.text(amount,left+area,lineY+58,Math.min(17,(area-42)/(amount.length*.65)),'#FFDA80',650,'right');
     const action=y+height-68,bw=(area-10)/2;
     if(!canBuy){
-      this.text(full?(daily?'今日达到上限':'库存已满'):'还差 '+(price-p.coins)+' 金币',left+bw/2,action+23,14,'#FFBC9A',600,'center');
+      this.text(full?(daily?'今日达到上限':'库存已满'):'还差 '+fmtNum(price-p.coins)+' 金币',left+bw/2,action+23,14,'#FFBC9A',600,'center');
       this.button('modal-cancel','返回',left+bw+10,action,bw,46,()=>{this.modal=null;});
       return;
     }
     this.button('modal-cancel','取消',left,action,bw,46,()=>{this.modal=null;});
-    this.button('modal-ok',price+' 金币购买',left+bw+10,action,bw,46,()=>{
+    this.button('modal-ok',fmtNum(price)+' 金币购买',left+bw+10,action,bw,46,()=>{
       this.modal=null;
       void s.buyStrategy(id);
     },'primary');
@@ -1054,6 +1128,7 @@ export class GameView {
     const font=compact?13:15,lineH=font+5,side=compact?48:64;
     const lines=this.lines(meta.description+(daily?'':this.comboSummary(id)),area,font);
     const height=side+116+lines.length*lineH,y=top+(h-top-bottom-height)/2;
+    this.modalPanelBounds={x,y,w:width,h:height};
     drawAncientPanel(this.ctx,x,y,width,height);
     if(daily)this.drawDailyBuffArt(id,left,y+18,side);
     else drawStrategyIllustration(this.ctx,left,y+18,side,side,id,false,false);
@@ -1070,38 +1145,72 @@ export class GameView {
     const rows=Object.keys(labels).length,room=end-y;
     const space=Math.min(20,Math.max(0,(room-rows*44-96)/4));
     const gap=Math.min(82,(room-96-space*4)/rows);
-    this.box(20,y,w-40,gap*3,'#1F130CDB',4,'#866340');
-    this.box(20,y+gap*3+space,w-40,gap*2,'#1F130CDB',4,'#866340');
+    const box=this.contentBox(20,460);
+    this.box(box.x,y,box.width,gap*3,'#1F130CDB',4,'#866340');
+    this.box(box.x,y+gap*3+space,box.width,gap*2,'#1F130CDB',4,'#866340');
     for(const [i,key] of (Object.keys(labels) as (keyof typeof labels)[]).entries()){
-      const on=p.settings[key],cy=y+gap*(i+.5)+(i>=3?space:0),x=w-76;
-      if(i&&i!==3)this.box(34,cy-gap/2,w-68,1,'#F4C07B29',0);
-      this.text(labels[key],38,cy,17,'#FCE4BF',600);
+      const on=p.settings[key],cy=y+gap*(i+.5)+(i>=3?space:0),x=box.x+box.width-56;
+      if(i&&i!==3)this.box(box.x+14,cy-gap/2,box.width-28,1,'#F4C07B29',0);
+      this.text(labels[key],box.x+18,cy,17,'#FCE4BF',600);
       this.box(x-9,cy-12,48,24,on?'#BA8236':'#362D25',4,on?'#FBC56C':'#836F58');
       this.box(x+(on?15:-6),cy-9,21,18,on?'#FFF2CE':'#AB9985',4);
-      this.regions.push({id:'setting-'+key,label:labels[key]+(on?' 已开启':' 已关闭'),x:20,y:cy-gap/2,w:w-40,h:gap,toggle:{x,name:labels[key],enabled:on},run:()=>{
+      this.regions.push({id:'setting-'+key,label:labels[key]+(on?' 已开启':' 已关闭'),x:box.x,y:cy-gap/2,w:box.width,h:gap,toggle:{x,name:labels[key],enabled:on},run:()=>{
         if(key==='sound'&&!p.settings.sound)this.soundPreview?.();
         void s.setting(key);
       }});
     }
     const retry=this.resources?.failed()||getArtStatus().failed;
-    const actionW=w-44,action=y+gap*rows+space*2+2;
-    if(retry)this.button('retry-art','重新加载资源',w-22-actionW,action,actionW,44,()=>void (this.resources?.reload()??retryArt()));
+    const actionW=box.width-4,action=y+gap*rows+space*2+2;
+    if(retry)this.button('retry-art','重新加载资源',box.x+2,action,actionW,44,()=>void (this.resources?.reload()??retryArt()));
     this.button('reset','清除本地存档',w/2-88,end-46,176,44,()=>this.confirmReset(),'danger');
+  }
+  private dailyBuffLine(prefix:string,maxWidth:number,size:number,empty=''):string{
+    const buffs=this.session.match?.battle.playerBuffs??this.session.dailyBuffs;
+    const items:string[]=[];
+    for(const id of DAILY_BUFF_IDS){
+      const stacks=buffs[id]??0;
+      if(stacks>0)items.push(formatDailyBuffBonus(id,stacks).replace(/\s+/g,''));
+    }
+    if(!items.length)return empty;
+    const c=this.ctx;
+    c.font=`600 ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const full=prefix+items.join(' · ');
+    if(c.measureText(full).width<=maxWidth)return full;
+    for(let count=items.length-1;count>=1;count--){
+      const candidate=`${prefix}${items.slice(0,count).join(' · ')} 等${items.length}项`;
+      if(c.measureText(candidate).width<=maxWidth)return candidate;
+    }
+    return `${prefix}共${items.length}项生效`;
   }
   private pauseMenu():void{
     const s=this.session;
     if(!s.match)return; // A background event can interrupt the first save before a battle exists.
-    const b=s.match.battle,{width:w,height:h,top,bottom}=this.viewport;
-    const offer=s.battleOffers[0],span=h-bottom-top;
+    const b=s.match.battle,{width:w,height:h,bottom}=this.viewport,top=this.fullWidthTop;
+    const offer=s.battleOffers[0],span=h-bottom-top,box=this.contentBox(20,460);
     const gap=offer?Math.min(73,(span-102)/6):Math.min(77,span*.119);
     const start=offer?Math.min(span*.29,span-gap*6-6):span*.32;
     const buttonH=Math.min(50,gap-(offer?4:2));
     let y=top+start;
     const row=(id:string,label:string,run:()=>void,style:ButtonStyle='secondary')=>{
-      this.button(id,label,20,y,w-40,buttonH,run,style);y+=gap;
+      this.button(id,label,box.x,y,box.width,buttonH,run,style);y+=gap;
     };
-    this.text('战斗暂停',w/2,top+(offer?start*.38:span*.14),35,'#FFE2A6',700,'center',true);
-    this.text(battleMap(b).name+'   ·   '+time(b.gameMs),w/2,top+(offer?start*.74:span*.235),16,'#EBC592',600,'center');
+    this.text('战斗暂停',w/2,top+(offer?start*.27:span*.115),35,'#FFE2A6',700,'center',true);
+    this.text(battleMap(b).name+'   ·   '+time(b.gameMs),w/2,top+(offer?start*.55:span*.195),16,'#EBC592',600,'center');
+    const buffSize=w<340?11:12,buffs=b.playerBuffs??s.dailyBuffs;
+    const activeBuffs=DAILY_BUFF_IDS.filter(id=>(buffs[id]??0)>0);
+    const buffText=this.dailyBuffLine('今日日卡：',Math.min(w-32,440)-(activeBuffs.length?18:0),buffSize,'今日日卡：暂无');
+    const buffY=Math.min(top+start-13,top+(offer?start*.80:span*.26));
+    this.text(activeBuffs.length?buffText+' ⓘ':buffText,w/2,buffY,buffSize,activeBuffs.length?'#FFD98A':'#B59D7C',600,'center');
+    if(activeBuffs.length&&buffY-22>=top&&buffY+22<=top+start){
+      const bw=Math.min(w-32,440);
+      this.regions.push({id:'pause-buffs',label:'查看今日日卡详情',x:(w-bw)/2,y:buffY-22,w:bw,h:44,run:()=>{
+        const details=activeBuffs.map(id=>{
+          const stacks=buffs[id]??0;
+          return `${DAILY_BUFFS[id].name}（${stacks}/${MAX_DAILY_BUFF_STACKS} 层）：${formatDailyBuffBonus(id,stacks)}`;
+        }).join('；');
+        this.modal={title:'今日日卡加成',body:details+'。次日零点重置。',label:'知道了',single:true,run:()=>{}};
+      }});
+    }
     row('resume','继续战斗',()=>void s.resume(),'primary');
     if(offer)row('ad-battle',s.adPending?'视频准备中…':'看视频领临时策略卡',()=>{this.modal={loan:offer};});
     row('restart','重开本局',()=>void s.restart());
@@ -1109,13 +1218,13 @@ export class GameView {
     row('settings','设置',()=>this.open('settings'));
     y+=Math.min(10,Math.max(0,h-bottom-y-buttonH-4));
     row('forfeit','放弃本局',()=>{
-      this.modal={title:'放弃本局？',body:'放弃将直接结束当前战斗并返回首页。次卡未用不扣，已用不退。',label:'放弃本局',danger:true,run:()=>void s.forfeit()};
+      this.modal={title:'放弃本局？',body:'放弃将按战败扣减当前军衔进度（不降军衔），并返回首页。次卡未用不扣，已用不退。',label:'放弃本局',danger:true,run:()=>void s.forfeit()};
     },'danger');
   }
   private battleLoan(m:LoanModal):void{
     const s=this.session,match=s.match!,offers=s.battleOffers;
     const {width:w,height:h,top,bottom}=this.viewport,span=h-top-bottom;
-    const full=s.profile!.strategyLoadout.length>=LOAN_SWAP_THRESHOLD;
+    const full=equippedOrders(match.battle,factionOf(match.battle,'P')!).length>=LOAN_SWAP_THRESHOLD;
     const width=Math.min(w-20,370),x=(w-width)/2,left=x+20,inner=width-40;
     const space=Math.min(76,Math.max(0,(span-400)*.32)),height=(full?364:244)+space;
     const y=top+(span-height)/2,cy=y+73,cardH=56+space*.65,action=y+height-66;
@@ -1203,7 +1312,7 @@ export class GameView {
   }
   private settlement(formation:string):void{
     const s=this.session,p=s.profile!,r=p.latestResult!,c=this.ctx;
-    const rank=rankProgress(p.careerWins),pay=battlePay(p.careerWins-Number(r.won),r.won);
+    const points=rankPointsOf(p),rank=rankProgress(points),pay=battlePay(points-Number(r.won),r.won);
     const promoted=pay.rank!==rank.current.name,assist=!r.won&&s.canAssistReplay;
     const {width:w,height:h,bottom}=this.viewport,top=this.fullWidthTop,span=h-top-bottom,cx=w/2;
     const width=Math.min(w-36,370),x=cx-width/2,buttonH=r.won?Math.min(64,span*.115):50;
@@ -1221,28 +1330,27 @@ export class GameView {
     const rankX=left+width*.27,rankW=right-rankX;
     drawArt(c,promoted?'flag-promotion':r.won?'flag-victory':'flag-defeat',left-4,heroY-flagH/2,width*.24,flagH);
     const title=(promoted?'晋升 · ':'')+rank.current.name;
-    this.text(title,rankX,heroY-flagH*.24,Math.min(31,rankW/(promoted?6:3),flagH*.32),'#FFDE93',700,'left',true);
-    this.rankBar(rankX,heroY+1,rankW,tight?6:9,rank.progress);
-    const progress=rank.next?'距'+rank.next.name+'还差 '+rank.remaining+' 胜':'已达最高军衔';
-    this.text(progress,rankX,heroY+flagH*.24,Math.min(15,rankW/10.5,flagH*.23),'#EDD2A6',550);
+    this.text(title,rankX,heroY-flagH*.14,Math.min(31,rankW/(promoted?6:3),flagH*.32),'#FFDE93',700,'left',true);
+    this.rankBar(rankX,heroY+flagH*.12,rankW,tight?7:10,rank.progress);
 
     const line=y+height*(r.won?.46:.51),font=Math.min(18,height*.066);
     this.box(left,line,right-left,1,'#926A3A',0);
     if(r.coinsEarned!==undefined){
       const row=(label:string,amount:number,at:number)=>{
         this.text(label,left,at,font,'#F0D9B3',500);
-        this.text('+'+amount,right,at,font+1,'#FFDF9A',650,'right');
+        this.text('+'+fmtNum(amount),right,at,font+1,'#FFDF9A',650,'right');
       };
       row('军饷 · '+pay.rank,pay.salary,line+height*.09);
       if(r.won)row('胜利奖励',pay.bonus,line+height*.195);
       const sum=y+height*(r.won?.805:.74),band=height*.125;
       drawPanelTitle(c,left-10,sum-band/2,right-left+20,band);
       this.text('金币合计',left,sum,font+2,'#FFE6AC',700,'left',true);
-      this.text('+'+r.coinsEarned,right,sum,font*1.46,'#FFDA73',750,'right');
+      this.text('+'+fmtNum(r.coinsEarned),right,sum,font*1.46,'#FFDA73',750,'right');
     }
-    const nextPay=promoted?'下局军饷 +'+rank.current.pay+'   ·   ':'';
-    const balanceSize=Math.min(tight?12:14,(right-left)/((promoted?14:5)+String(p.coins).length*.62));
-    this.text(nextPay+'金币余额  '+p.coins,cx,y+height*(r.coinsEarned===undefined?.73:.915),balanceSize,'#E2C293',500,'center');
+    const nextPay=promoted?'下局军饷 +'+fmtNum(rank.current.pay)+'   ·   ':'';
+    const coinsText=fmtNum(p.coins);
+    const balanceSize=Math.min(tight?12:14,(right-left)/((promoted?14:5)+coinsText.length*.62));
+    this.text(nextPay+'金币余额  '+coinsText,cx,y+height*(r.coinsEarned===undefined?.73:.915),balanceSize,'#E2C293',500,'center');
     const shopW=p.shop?Math.min(126,width*.38):0,mainW=shopW?width-shopW-10:width;
     if(shopW)this.button('result-shop','策略商店',x,action,shopW,buttonH,()=>this.open('shop'));
     if(r.won){
@@ -1267,15 +1375,15 @@ export class GameView {
     if(assist)this.wide('ad-assist',s.adPending?'视频准备中…':'看视频领卡再战',action+62,()=>void s.assistReplay());
     const homeY=action+(assist?124:62);
     if(s.shareEnabled){
-      const homeW=Math.min(140,(w-50)*.38);
-      this.button('result-home','回首页',20,homeY,homeW,50,()=>void s.acknowledge());
-      this.shareButton(30+homeW,homeY,w-50-homeW,50);
+      const box=this.contentBox(20,460),homeW=Math.min(140,(box.width-10)*.38);
+      this.button('result-home','回首页',box.x,homeY,homeW,50,()=>void s.acknowledge());
+      this.shareButton(box.x+homeW+10,homeY,box.width-homeW-10,50);
     }else this.wide('result-home','回首页',homeY,()=>void s.acknowledge());
   }
   private result():void{
     const s=this.session,p=s.profile!,r=p.latestResult!,formation=fieldLabel(r.sides,r.cities);
     const {width:w,height:h,bottom}=this.viewport,top=this.fullWidthTop,span=h-top-bottom,cx=w/2;
-    const record=(r.stats?`占城 ${r.stats.camps}   ·   余兵 ${r.stats.troops}   ·   `:'')+'用时 '+time(r.atMs);
+    const record=(r.stats?`占城 ${r.stats.camps}   ·   余兵 ${fmtNum(r.stats.troops)}   ·   `:'')+'用时 '+time(r.atMs);
     if(!r.won||(r.coinsEarned!==undefined&&!r.claimed&&this.choosingFor!==r.matchId)){
       this.settlement(formation);return;
     }
@@ -1323,7 +1431,9 @@ export class GameView {
     const btnW=width*(1-.1*(1-age)**3+.04*pulse);
     const y=action+3*(1-age)**3;
     this.button('continue',verb,cx-btnW/2,y,btnW,buttonH,()=>void s.replay(choice),'primary');
-    this.text(label,cx,h-bottom-22,15,'#F1D4A6',550,'center');
+    const homePressed=this.gesture?.region?.id==='result-home'&&!this.gesture.drag;
+    const homeCenter=drawControlFace(this.ctx,cx-78,h-bottom-41,156,38,'quiet',homePressed,this.pressTravel(homePressed));
+    this.text(label,cx,homeCenter,15,'#F1D4A6',600,'center');
     this.regions.push({id:'result-home',label,x:cx-78,y:h-bottom-44,w:156,h:44,run:()=>void s.acknowledge(choice)});
   }
   private rewardCard(reward:Reward,index:number,bounds:Rect,picked:RewardId|null,pulse:number):void{
@@ -1404,18 +1514,22 @@ export class GameView {
   private drawModal(){
     const m=this.modal!,{width:w,height:h}=this.viewport;
     this.regions=[];
+    this.modalPanelBounds=null;
+    this.modalDismissible=('purchase' in m)||('reference' in m)||(!('share' in m)&&!('loan' in m)&&!!m.single);
     this.box(0,0,w,h,'#090503BC',0);
     if('share' in m)return this.shareDialog(m.share);
     if('purchase' in m)return this.purchaseDialog(m.purchase);
     if('reference' in m)return this.strategyReference(m.reference);
     if('loan' in m)return this.battleLoan(m);
-    const lines=this.lines(m.body,w-86,14),height=140+lines.length*21,y=(h-height)/2;
-    drawAncientPanel(this.ctx,20,y,w-40,height);
+    const mw=Math.min(w-40,400),mx=(w-mw)/2;
+    const lines=this.lines(m.body,mw-46,14),height=140+lines.length*21,y=(h-height)/2;
+    this.modalPanelBounds={x:mx,y,w:mw,h:height};
+    drawAncientPanel(this.ctx,mx,y,mw,height);
     this.text(m.title,w/2,y+34,18,'#FFE2AA',700,'center',true);
-    lines.forEach((line,i)=>this.text(line,43,y+72+i*21,14,'#FFEED3'));
-    const width=m.single?w-80:(w-88)/2;
-    if(!m.single)this.button('modal-cancel','取消',40,y+height-61,width,44,()=>{this.modal=null;});
-    this.button('modal-ok',m.label,w-40-width,y+height-61,width,44,()=>{this.modal=null;m.run();},m.danger?'danger':'primary');
+    lines.forEach((line,i)=>this.text(line,mx+23,y+72+i*21,14,'#FFEED3'));
+    const width=m.single?mw-40:(mw-48)/2;
+    if(!m.single)this.button('modal-cancel','取消',mx+20,y+height-61,width,44,()=>{this.modal=null;});
+    this.button('modal-ok',m.label,mx+mw-20-width,y+height-61,width,44,()=>{this.modal=null;m.run();},m.danger?'danger':'primary');
   }
   // One static layer per view. The landform plan identifies map geometry, including safe insets.
   createTerrainCanvas?:(width:number,height:number)=>HTMLCanvasElement;
@@ -1492,9 +1606,8 @@ export class GameView {
     this.grid=fieldGrid(b);
     const north=SITE_BOUNDS.top-(this.grid?56:46);
     // Leave room for the city summary above and the drag preview below.
-    const count=this.orderCount,wrapped=orderColumns(count)<count;
-    const gutter=Math.max(0,Math.min(wrapped?20:45,(h-top-bottom-565)*.4));
-    const fieldTop=top+(wrapped?68:84)+gutter,fieldBottom=fy-lift-22-gutter;
+    const gutter=Math.max(0,Math.min(45,(h-top-bottom-565)*.4));
+    const fieldTop=top+84+gutter,fieldBottom=fy-lift-22-gutter;
     const span=SITE_BOUNDS.bottom-north+46;
     let k=spaced?Math.min(w/312,(fieldBottom-fieldTop)/span):this.boardScale;
     // The outer centres keep an 11% inset to reduce accidental edge back-swipes. Limit stretch on short landscape screens.
@@ -1544,22 +1657,31 @@ export class GameView {
     drawFieldHeader(this.ctx,w,top,pausePressed,stats,b.result,isDecisive(b),!!(this.gesture?.drag&&this.gesture.source),b.camps.length,this.viewport.rightInset??0);
     if(this.aiming&&s.slowing){
       const c=this.ctx,f=s.aimFraction,fieldY=top+62,fieldH=fy-lift-fieldY;
+      if(!this.aimVignetteGrad){
+        const g=c.createRadialGradient(0,0,.45,0,0,1.38);
+        g.addColorStop(0,'#130F1500');g.addColorStop(.58,'#18151240');g.addColorStop(1,'#0F0F0C94');
+        this.aimVignetteGrad=g;
+      }
       c.save();c.globalAlpha*=reducedFx?1:Math.min(1,f*12,.35+(1-f)*20);
       c.translate(w/2,fieldY+fieldH/2);c.scale(w/2,fieldH/2);
-      const edge=c.createRadialGradient(0,0,.45,0,0,1.38);
-      edge.addColorStop(0,'#130F1500');edge.addColorStop(.58,'#18151240');edge.addColorStop(1,'#0F0F0C94');
-      c.fillStyle=edge;c.fillRect(-1,-1,2,2);
+      c.fillStyle=this.aimVignetteGrad;c.fillRect(-1,-1,2,2);
       c.restore();
     }else if(alert.campId||b.gameMs<this.underAttackUntil){
       const c=this.ctx,quiet=!!s.profile?.settings.reducedMotion;
       const remain=b.gameMs<this.underAttackUntil?Math.min(1,(this.underAttackUntil-b.gameMs)/450):1;
       const pulse=quiet?.24:(.18+.14*Math.sin(b.gameMs/140))*remain;
-      c.save();c.globalAlpha*=Math.max(0,Math.min(.42,pulse));
-      for(const [x,y,dx,dy] of [[0,0,26,0],[w,0,-26,0],[0,0,0,26],[0,h,0,-26]] as const){
-        const edge=c.createLinearGradient(x,y,x+dx,y+dy);
-        edge.addColorStop(0,'#B81B14E0');edge.addColorStop(.45,'#8F140E66');edge.addColorStop(1,'#8F140E00');
-        c.fillStyle=edge;c.fillRect(x,y,dx||w,dy||h);
+      const specs=[[0,0,26,0],[w,0,-26,0],[0,0,0,26],[0,h,0,-26]] as const;
+      if(!this.attackEdgeGrads||this.attackEdgeGrads.w!==w||this.attackEdgeGrads.h!==h){
+        this.attackEdgeGrads={w,h,grads:specs.map(([x,y,dx,dy])=>{
+          const edge=c.createLinearGradient(x,y,x+dx,y+dy);
+          edge.addColorStop(0,'#B81B14E0');edge.addColorStop(.45,'#8F140E66');edge.addColorStop(1,'#8F140E00');
+          return edge;
+        })};
       }
+      c.save();c.globalAlpha*=Math.max(0,Math.min(.42,pulse));
+      specs.forEach(([x,y,dx,dy],i)=>{
+        c.fillStyle=this.attackEdgeGrads!.grads[i]!;c.fillRect(x,y,dx||w,dy||h);
+      });
       c.restore();
     }
     if(this.aiming&&s.slowing){this.box(58,top+3,42,28,'#4E3010E8',14,'#FFD87A');this.text(`×${AIM_SPEED_PERCENT/100}`,79,top+17,13,'#FFF0B8',700,'center');}
@@ -1615,7 +1737,6 @@ export class GameView {
         const gx=fromP.x+(toP.x-fromP.x)*e,gy=fromP.y+(toP.y-fromP.y)*e;
         const ang=Math.atan2(toP.y-fromP.y,toP.x-fromP.x),c=this.ctx;
         c.save();c.globalAlpha*=u<.15?u/.15:u>.85?(1-u)/.15:1;
-        c.shadowColor='#FFD666';c.shadowBlur=10;
         c.beginPath();c.arc(gx,gy,9,0,Math.PI*2);c.fillStyle='#FFE89E55';c.fill();
         c.beginPath();c.arc(gx,gy,4.5,0,Math.PI*2);c.fillStyle='#FFF6CC';c.fill();
         c.translate(gx,gy);c.rotate(ang);
@@ -1799,7 +1920,7 @@ export class GameView {
       const radius=Math.max(13,badge.radius);
       protectedAreas.push({x:badge.left,y:badge.y-radius,w:badge.right-badge.left,h:2*radius});
     }
-    if(this.card&&labels.size)protectedAreas.push({x:8,y:this.cardHintY,w:w-16,h:36});
+    if(this.card&&labels.size)protectedAreas.push({x:8,y:this.cardHintY,w:w-16,h:44});
     separateMarchCounts(labels,labels.size>=3?{...bounds,y:top+62,h:fy-lift-top-62}:bounds,protectedAreas);
     for(const {army,sideCue} of moving)if(sideCue){
       const r=labels.get(army.id);
@@ -1948,7 +2069,7 @@ export class GameView {
       drawTacticWindow(this.ctx,p,camp,b.gameMs,quiet,fxScale,camp.spreadUntil?SPREAD.durationMs:FEINT.durationMs,fireTop,w);
       if(camp.feintUntil>b.gameMs)drawRoofFire(this.ctx,p,this.campVisual(camp).roof,fireTop,fxScale,b.gameMs,ignitions.get(camp.id),quiet||crowded);
       // Smoke and embers belong to the strategy pool. Show the painted order at the stores.
-      drawCampActivity(this.ctx,p,camp,b.gameMs,Math.min(1.15,k),quiet,crowded||camp.feintUntil>b.gameMs,camp.garrison<mobilizeCapacity(campCapacity(camp,factionOf(b,camp.owner))));
+      drawCampActivity(this.ctx,p,camp,b.gameMs,Math.min(1.15,k),quiet,crowded||camp.feintUntil>b.gameMs,camp.garrison<mobilizeCapacity(campCapacity(camp,factionOf(b,camp.owner),b)));
     }
     for(const {event:e,created,uniform}of this.effects){
       if(e.type!=='army-loss'||created>b.gameMs||b.gameMs-created>=300)continue;
@@ -1976,14 +2097,14 @@ export class GameView {
     obstacles.push(...labels.values());
     this.crossScreen.drawProjectiles(this.ctx,b,this.board.x,this.board.y,k,w,top+104,h-bottom-footer,!!s.profile?.settings.reducedMotion,this.projectOnRoad);
     if(!preview&&(!this.card||comboSlots))this.comboCinematic.draw(this.ctx,b,w,h,top,fy-lift,quiet,this.projectOnRoad,this.decisiveAtmosphere.bannerAge(b.gameMs)!==null,false,obstacles);
-    const maneuver=g&&(this.card==='ambush'||this.card==='recall')?this.maneuverTarget(this.card,g.point.x,g.point.y):null;
+    const maneuver=g&&(this.card==='ambush'||this.card==='recall'||this.card==='defection')?this.maneuverTarget(this.card,g.point.x,g.point.y):null;
     if(!groundAmbush)this.drawAmbushes(obstacles,maneuver);
-    if(this.card==='recall')for(const {army:a,point} of moving)if(!recallReason(b,a.id,'P')){
+    if(this.card==='recall'||this.card==='defection')for(const {army:a,point} of moving)if(this.card==='recall'?!recallReason(b,a.id,'P'):!defectionReason(b,a.id,'P')){
       // drawStrategyTarget normally lifts the ring by five pixels above a city's foot.
       const target=spaced?{x:point.x,y:point.y+5}:point;
       drawStrategyTarget(this.ctx,target,b.gameMs,quiet,maneuver===a.id ? .78 : spaced?Math.min(.6,.4*k):.6);
     }
-    this.strategyFeedback.draw(this.ctx,b,this.board.x,this.board.y,k,w,h-bottom-footer+1-fieldOrderLift(h,top,bottom),!!s.profile?.settings.reducedMotion,top+104,this.projectOnRoad);
+    this.strategyFeedback.draw(this.ctx,b,this.board.x,this.board.y,k,w,h-bottom-footer+1-fieldOrderLift(h,top,bottom),!!s.profile?.settings.reducedMotion,top+104,this.projectOnRoad,this.orderScrollX);
     // A rear rank walking past the leader must not cover the drum or march cue.
     for(const {army:a,anchor,march,status,unitScale,feetOffset} of moving){
       if(!crowded){
@@ -2022,11 +2143,12 @@ export class GameView {
       if(upgrade?.camp===camp){
         const c=this.ctx;
         c.save();c.globalAlpha*=reduced?.85:.75+.25*Math.sin(b.gameMs/240);
-        c.strokeStyle='#FFE07A';c.lineWidth=2.5;c.shadowColor='#F5A623';c.shadowBlur=8;
-        c.beginPath();c.ellipse(p.x,p.y+6,33*fxScale,17*fxScale,0,0,Math.PI*2);c.stroke();
+        c.beginPath();c.ellipse(p.x,p.y+6,33*fxScale,17*fxScale,0,0,Math.PI*2);
+        c.strokeStyle='#F5A6234D';c.lineWidth=6;c.stroke();
+        c.strokeStyle='#FFE07A';c.lineWidth=2.5;c.stroke();
         c.restore();
       }
-      drawCityPlaque(this.ctx,badge,camp,campCapacity(camp,owner),b.gameMs,reduced,active,!!badge.arrow);
+      drawCityPlaque(this.ctx,badge,camp,campCapacity(camp,owner,b),b.gameMs,reduced,active,!!badge.arrow);
       const mark=TROOP_MARK[CAMP_CONFIG[camp.type].troop];
       const unit=unitBadges[index]!;
       this.box(unit.x,unit.y,unit.w,unit.h,'#180F09F5',4,campRim(camp.owner));
@@ -2099,13 +2221,16 @@ export class GameView {
     }else if(this.card){
       const hintY=this.cardHintY;
       const target=g&&(!g.region||g.drag)?this.campAt(g.point.x,g.point.y):null;
-      this.box(8,hintY,w-16,36,hintY<top+82?'#211D18':'#211D18E6',3,'#B99A60');
+      this.box(8,hintY,w-16,44,hintY<top+82?'#211D18':'#211D18E6',3,'#B99A60');
       if(g?.drag&&g.region?.id===`card-${this.card}`)drawStrategyIllustration(this.ctx,g.point.x-18,g.point.y-44,36,32,this.card);
-      const preview=maneuver?(this.card==='recall'?recallHint(b,maneuver):ambushHint(b,maneuver)):undefined;
+      const preview=maneuver?(this.card==='recall'?recallHint(b,maneuver):this.card==='defection'?defectionHint(b,maneuver):ambushHint(b,maneuver)):undefined;
       const hint=preview??(this.card==='recall'?'点行军部队召回'
+        :this.card==='defection'?`点行军敌军策反 · ${DEFECTION.percent}%返攻`
         :this.card==='ambush'?`点道路设伏 · 首队-${AMBUSH.burstPercent}%`
         :this.card==='march'?`从己城拖兵 · ${MARCH.multiplier}倍速`
         :target?cardTargetPreview(b,this.card,target).message
+        :this.card==='surrender'?`点敌城挂招降 · ${SURRENDER.durationMs/1000}秒内破城收编`
+        :this.card==='breach'?'点2或3级敌城降1级拆城'
         :this.card==='feint'&&b.mapId==='A05'?`点敌城放火 · 停产${FEINT.durationMs/1000}秒并传火`
         :this.card==='feint'?`点敌城放火 · 停产${FEINT.durationMs/1000}秒`
         :this.card==='mobilize'?`点己城征兵 · ${MOBILIZE.durationMs/1000}秒`
@@ -2113,16 +2238,16 @@ export class GameView {
         :this.card==='rampart'?`点己城固守 · ${RAMPART.durationMs/1000}秒`
         :`点己城增援 · 最多+${SUPPLY_CAP}`);
       const name=CARDS[this.card].name;
-      this.regions.push({id:'card-hint',label:name+'，'+hint,x:8,y:hintY,w:w-16,h:36,run:()=>{}});
+      this.regions.push({id:'card-hint',label:name+'，'+hint,x:8,y:hintY,w:w-64,h:44,run:()=>{}});
       // Target previews may need both lines for the projected effect.
       const showName=!target&&!preview;
-      if(showName)this.text(name,18,hintY+18,13,'#FFDB91',700,'left',true);
+      if(showName)this.text(name,18,hintY+22,13,'#FFDB91',700,'left',true);
       const hintX=showName?80:18;
       const hintLines=this.lines(hint,w-hintX-62,12).slice(0,2);
-      hintLines.forEach((line,i)=>this.text(line,hintX,hintY+(hintLines.length===1?18:10+i*16),12,'#E4D6B9',550));
+      hintLines.forEach((line,i)=>this.text(line,hintX,hintY+(hintLines.length===1?22:14+i*16),12,'#E4D6B9',550));
       const cancelPressed=this.gesture?.region?.id==='cancel-card'&&!this.gesture.drag;
-      drawGameControl(this.ctx,w-48,hintY+4,28,'close',cancelPressed);
-      this.regions.push({id:'cancel-card',label:'取消',x:w-56,y:hintY-4,w:44,h:44,run:()=>this.cancel()});
+      drawGameControl(this.ctx,w-48,hintY+8,28,'close',cancelPressed);
+      this.regions.push({id:'cancel-card',label:'取消',x:w-56,y:hintY,w:44,h:44,run:()=>this.cancel()});
       this.battleCards(fy,true,comboHints.cards);
     }else{
       this.battleCards(fy,true,comboHints.cards);
@@ -2152,7 +2277,8 @@ export class GameView {
       const height=Math.min(24+extra,fy-lift-y-(this.card?8:0)-1);
       this.box(12,y,w-24,height,'#211D18',3,'#B99A60');
       lines.forEach((line,i)=>this.text(line,w/2,y+(height-extra)/2+16*i,12,'#FFF1D4',550,'center'));
-      this.regions.push({id:'battle-notice',label:'收起提示',x:12,y,w:w-24,h:height,run:()=>{this.toastUntil=0;}});
+      const hitH=Math.max(44,height);
+      this.regions.push({id:'battle-notice',label:'收起提示',x:12,y:y+(height-hitH)/2,w:w-24,h:hitH,run:()=>{this.toastUntil=0;}});
     }
     if(g?.inspect){
       const id=g.inspect,d=CARDS[id],left=cooldownLeft(b,factionOf(b,'P')!,id);
@@ -2175,6 +2301,19 @@ export class GameView {
       this.text(this.streakBanner.text,w/2,by+14,13,'#FFF3BD',700,'center',true);
       this.ctx.restore();
     }
+    if(!preview&&!this.card&&!comboSlots&&!selected&&!feedback&&!this.dailyBuffIntroDismissed&&!b.result&&b.gameMs<2600&&!this.streakBanner){
+      const buffLabel=this.dailyBuffLine('今日日卡：',w-44,11);
+      if(buffLabel){
+        const alpha=reducedFx?1:b.gameMs<180?.25+.75*(b.gameMs/180):b.gameMs>2100?(2600-b.gameMs)/500:1;
+        const c=this.ctx,by=top+64,bh=24;
+        c.save();c.globalAlpha*=Math.max(0,Math.min(1,alpha));
+        c.font='600 11px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const bw=Math.min(w-24,Math.ceil(c.measureText(buffLabel).width)+24),bx=(w-bw)/2;
+        this.box(bx,by,bw,bh,'#21160DE6',12,'#C89D58CC');
+        this.text(buffLabel,w/2,by+12,11,'#FFE7A8',600,'center');
+        c.restore();
+      }
+    }
     this.nightPanel=nightPanel;
   }
   private readonly launches=new Map<string,number>();
@@ -2188,22 +2327,43 @@ export class GameView {
   private battleCards(fy:number,interactive=true,comboReady?:ReturnType<typeof activeComboHints>['cards']):void{
     const s=this.session,b=s.match!.battle,w=this.viewport.width,lift=fieldOrderLift(this.viewport.height,this.viewport.top,this.viewport.bottom);
     const actor=factionOf(b,'P')!,ids=equippedOrders(b,actor);
-    if(!ids.length)return;
-    const c=this.ctx,cw=orderWidth(w,ids.length),columns=orderColumns(ids.length),wrapped=columns<ids.length;
-    const space=this.footerHeight-(this.viewport.bottom?9:11)+lift,reduced=!!s.profile?.settings.reducedMotion;
-    const rackHeight=wrapped?(space-4)/2:space;
+    if(!ids.length){this.maxOrderScrollX=0;return;}
+    const rackW=Math.min(w,480),rackLeft=(w-rackW)/2;
+    const c=this.ctx,m=orderTrackMetrics(rackW,ids.length),cw=m.cardWidth;
+    const reduced=!!s.profile?.settings.reducedMotion;
+    this.maxOrderScrollX=m.maxScroll;
+    this.orderScrollTarget=Math.max(0,Math.min(m.maxScroll,this.orderScrollTarget));
+    if(reduced||this.gesture?.axis==='horizontal'||Math.abs(this.orderScrollTarget-this.orderScrollX)<.5){
+      this.orderScrollX=Math.max(0,Math.min(m.maxScroll,this.gesture?.axis==='horizontal'?this.orderScrollX:this.orderScrollTarget));
+    }else{
+      this.orderScrollX+=(this.orderScrollTarget-this.orderScrollX)*.28;
+    }
+    const space=this.footerHeight-(this.viewport.bottom?9:11)+lift;
+    const rackHeight=space-(m.scrollable?8:0);
+    const base=fy+1-lift;
+    let offLeft:{id:ActiveCardId;idx:number}|null=null;
+    let offRight:{id:ActiveCardId;idx:number}|null=null;
+    c.save();
+    c.beginPath();c.rect(rackLeft,fy-lift-36,rackW,this.footerHeight+lift+36);c.clip();
     for(const [i,id]of ids.entries()){
-      const x=orderCenterX(w,ids.length,i)-cw/2;
+      const x=rackLeft+m.startX+i*m.step-this.orderScrollX;
       const left=cooldownLeft(b,actor,id),ready=orderReady(b,actor,id),seconds=Math.ceil(left/1000);
       if(left>0)this.cardWasCooling.add(id);
       else if(ready&&this.cardWasCooling.has(id)){this.cardWasCooling.delete(id);this.cardReadyFlash.set(id,b.gameMs);}
+      const combo=ready?comboReady?.get(id):undefined;
+      const centerX=x+cw/2;
+      const rx=Math.max(rackLeft,x),rw=Math.min(rackLeft+rackW,x+cw)-rx;
+      if(combo&&m.scrollable&&rw<44){
+        if(centerX<w/2&&!offLeft)offLeft={id,idx:i};
+        else if(centerX>=w/2&&!offRight)offRight={id,idx:i};
+      }
+      if(x+cw<=rackLeft||x>=rackLeft+rackW)continue;
       const flashAt=this.cardReadyFlash.get(id),flashAge=flashAt!==undefined?b.gameMs-flashAt:-1;
       const fresh=ready&&flashAge>=0&&flashAge<500;
-      const combo=ready?comboReady?.get(id):undefined;
-      const base=fy+1-lift+(i>=columns?rackHeight+4:0),raised=wrapped?base:Math.min(this.orderY(id,base),base-this.comboLift(id,!!combo,b.gameMs,reduced));
+      const raised=Math.min(this.orderY(id,base),base-this.comboLift(id,!!combo,b.gameMs,reduced));
       // Keep combo tabs inside the rack on short screens, clear of the lowest garrison.
-      const tab=combo?(wrapped?COMPACT_COMBO_TAB_HEIGHT:COMBO_TAB_HEIGHT):0;
-      const inset=wrapped?tab:combo&&this.viewport.height-this.viewport.top-this.viewport.bottom<630?14:0;
+      const tab=combo?COMBO_TAB_HEIGHT:0;
+      const inset=combo&&this.viewport.height-this.viewport.top-this.viewport.bottom<630?14:0;
       const y=inset?base+inset:raised,height=rackHeight-inset;
       const pressed=this.gesture?.region?.id===`card-${id}`&&!this.gesture.drag,top=y;
       const layout='compact';
@@ -2240,11 +2400,56 @@ export class GameView {
         c.fillStyle='#F5CA6A';c.fillRect(x+2,top-tab-4,(cw-4)*s.aimFraction,3);
       }
       const access=temporary||kind!=='charges'?this.accessLabel(id):charges?`次卡剩 ${charges} 局`:'次卡已用完，本局仍可用';
-      if(interactive)this.regions.push({id:`card-${id}`,pressed:this.card===id,label:`${CARDS[id].name}，${access}，${ready?this.card===id?'已选中':'可使用':`冷却 ${seconds} 秒`}${combo?`，可连携·${COMBOS[combo.combo][0]}`:''}`,x,y:y-tab,w:cw,h:height+tab,run:()=>{
+      if(interactive&&rw>=44)this.regions.push({id:`card-${id}`,pressed:this.card===id,label:`${CARDS[id].name}，${access}，${ready?this.card===id?'已选中':'可使用':`冷却 ${seconds} 秒`}${combo?`，可连携·${COMBOS[combo.combo][0]}`:''}`,x:rx,y:y-tab,w:rw,h:height+tab,run:()=>{
         const live=s.match!.battle;
         if(!orderReady(live,factionOf(live,'P')!,id)){this.card=null;this.notify('策略正在冷却');return;}
         this.selected=null;this.inputVersion++;this.card=this.card===id?null:id;
       }});
+    }
+    c.restore();
+    if(m.scrollable){
+      if(!this.rackFadeGrads){
+        const leftG=c.createLinearGradient(0,0,1,0);
+        leftG.addColorStop(0,'#180E08B8');leftG.addColorStop(1,'#180E0800');
+        const rightG=c.createLinearGradient(0,0,1,0);
+        rightG.addColorStop(0,'#180E0800');rightG.addColorStop(1,'#180E08B8');
+        this.rackFadeGrads={left:leftG,right:rightG};
+      }
+      const maskY=base-2,maskH=rackHeight+4,fadeW=14;
+      if(this.orderScrollX>2){
+        c.save();c.translate(rackLeft,maskY);c.scale(fadeW,maskH);c.fillStyle=this.rackFadeGrads.left;c.fillRect(0,0,1,1);c.restore();
+        this.text('‹',rackLeft+7,base+rackHeight/2,16,'#FFE098D0',700,'center',true);
+      }
+      if(this.orderScrollX<m.maxScroll-2){
+        c.save();c.translate(rackLeft+rackW-fadeW,maskY);c.scale(fadeW,maskH);c.fillStyle=this.rackFadeGrads.right;c.fillRect(0,0,1,1);c.restore();
+        this.text('›',rackLeft+rackW-7,base+rackHeight/2,16,'#FFE098D0',700,'center',true);
+      }
+      const trackW=64,trackH=4,trackX=(w-trackW)/2,trackY=base+rackHeight+2;
+      const thumbW=Math.max(16,trackW*(rackW/m.totalWidth));
+      const ratio=m.maxScroll>0?this.orderScrollX/m.maxScroll:0;
+      const thumbX=trackX+(trackW-thumbW)*ratio;
+      c.save();
+      rounded(c,trackX,trackY,trackW,trackH,2);c.fillStyle='#FFFFFF34';c.fill();
+      rounded(c,thumbX,trackY,thumbW,trackH,2);c.fillStyle='#FFE098E0';c.fill();
+      c.restore();
+      const drawJump=(entry:{id:ActiveCardId;idx:number},side:'left'|'right')=>{
+        const label=side==='left'?`◀ 可连携·${CARDS[entry.id].name}`:`可连携·${CARDS[entry.id].name} ▶`;
+        c.save();c.font='700 11px sans-serif';
+        const pw=Math.min(136,Math.ceil(c.measureText(label).width)+18),ph=22;
+        const px=side==='left'?rackLeft+8:rackLeft+rackW-pw-8,py=base-46;
+        const pressed=this.gesture?.region?.id===`combo-jump-${entry.id}`&&!this.gesture.drag;
+        this.box(px,py,pw,ph,pressed?'#5A280FF2':'#3B1A0AE8',11,'#FFE29A');
+        c.textAlign='center';c.textBaseline='middle';c.fillStyle='#FFF0C2';
+        c.fillText(label,px+pw/2,py+ph/2+.5,pw-10);c.restore();
+        if(interactive)this.regions.push({id:`combo-jump-${entry.id}`,label:`定位并选中${label}`,x:px,y:py+ph/2-22,w:Math.max(44,pw),h:44,run:()=>{
+          const target=m.startX+entry.idx*m.step+cw/2-rackW/2;
+          this.orderScrollTarget=Math.max(0,Math.min(m.maxScroll,target));
+          if(reduced)this.orderScrollX=this.orderScrollTarget;
+          this.selected=null;this.inputVersion++;this.card=entry.id;
+        }});
+      };
+      if(offLeft)drawJump(offLeft,'left');
+      if(offRight)drawJump(offRight,'right');
     }
   }
   private targetHalo(p:Point,color:string,active:boolean):void{
@@ -2270,7 +2475,6 @@ export class GameView {
     const w=mounted?25:type==='barracks'?16:19,h=mounted?25:type==='barracks'?24:23;
     const sprite=`unit-${CAMP_CONFIG[type].troop}` as const;
     c.save();c.translate(x+(ability==='stone'?-18:ability==='fire'?0:18)*scale,feet-scale);c.scale(-scale,scale);c.globalAlpha*=.92;
-    c.shadowColor='#140F0AB8';c.shadowBlur=2;c.shadowOffsetY=1;
     drawArt(c,sprite,-w/2,-h,w,h,'bottom');
     c.restore();
   }
@@ -2284,7 +2488,7 @@ export class GameView {
   private campSummary(camp:Camp,fy:number):void{
     const s=this.session,b=s.match!.battle,ready=this.campUpgradeReady(camp),p=this.point(camp);
     const {width:w,height,top,bottom}=this.viewport,c=this.ctx,tier=camp.tier;
-    const owner=factionOf(b,camp.owner),capacity=campCapacity(camp,owner);
+    const owner=factionOf(b,camp.owner),capacity=campCapacity(camp,owner,b);
     const north=p.y<=Math.min(...b.camps.map(site=>this.point(site).y))+46;
     const trait=camp.type==='archery'?`弓兵 · 齐射 ${VOLLEY_PERCENT}% · 怕骑兵`:camp.type==='relay'?'骑兵 · 移速快 · 克弓兵':
       camp.type==='fort'?`铁卫 · 守城减伤 ${ENGAGEMENT_V1.guardReductionPercent}% · 克骑兵`:'步兵 · 产兵快 · 持续增援';
@@ -2316,7 +2520,7 @@ export class GameView {
     const suppressed=camp.feintUntil>b.gameMs,suppressSec=suppressed?Math.max(1,Math.ceil((camp.feintUntil-b.gameMs)/1000)):0;
     const bonus=b.topology?.version===12&&isStrategicCity(b,camp);
     const detail=bonus&&!suppressed?`中线产兵 ×${CENTER_PRODUCTION} · ${CITY_ABILITIES[kind!].name}`:kind?(depotName(camp)||CITY_ABILITIES[kind].name)+' · '+(weapon==='tower'&&camp.owner&&camp.garrison&&!suppressed?
-      `射程内每 ${weaponInterval(weapon,tier)/1000} 秒削敌 ${weaponDamage(weapon,tier)} 兵`:cityEffect(b,camp))+(suppressed?`（余 ${suppressSec} 秒）`:''):
+      `射程内每 ${weaponInterval(weapon,tier,b,camp.owner)/1000} 秒削敌 ${weaponDamage(weapon,tier)} 兵`:cityEffect(b,camp))+(suppressed?`（余 ${suppressSec} 秒）`:''):
       suppressed?`火攻压制中（余 ${suppressSec} 秒）· 停产 · ${trait}`:'兵种特性 · '+trait;
     c.save();
     if(!s.profile?.settings.reducedMotion&&this.cityHintUntil)c.globalAlpha*=Math.max(0,Math.min(1,(this.cityHintUntil-this.now)/300));
@@ -2428,7 +2632,13 @@ export class GameView {
   }
   private drawEffects(bounds:Rect,obstacles:FieldObstacle[],accents:Set<number>):void{
     const b=this.session.match!.battle,now=b.gameMs,reduced=this.session.profile?.settings.reducedMotion;
-    this.effects=this.effects.filter(e=>e.blockAt!==undefined&&now-e.blockAt<900||now-e.created<(e.event.type==='capture'?1600:e.event.type==='card'?1400:e.event.type==='arrival'?1100:1000));
+    let write=0;
+    for(let i=0;i<this.effects.length;i++){
+      const e=this.effects[i]!;
+      const keep=e.blockAt!==undefined&&now-e.blockAt<900||now-e.created<(e.event.type==='capture'?1600:e.event.type==='card'?1400:e.event.type==='arrival'?1100:1000);
+      if(keep)this.effects[write++]=e;
+    }
+    this.effects.length=write;
     for(const {event:e,created,owner}of this.effects){
       const target=b.camps.find(c=>c.id===e.targetId),source=b.camps.find(c=>c.id===e.sourceId),age=now-created;
       if(target&&target.owner!==owner&&(e.type==='card'||e.type==='upgrade'))continue;
@@ -2587,7 +2797,7 @@ export class GameView {
     }
   }
   private recovery():void{
-    const s=this.session,recoveryMessage=s.recoveryMessage,{width:w,height:h,top,bottom}=this.viewport,c=this.ctx,pw=w*.85,x=(w-pw)/2,messageWidth=Math.min(pw-32,15*13),ph=Math.min(h*.6,h-top-bottom-24,30+Math.max(1,this.lines(recoveryMessage,messageWidth,13).length)*18+88+8+44+(s.backup?50:0)),y=top+(h-top-bottom-ph)/2;
+    const s=this.session,recoveryMessage=s.recoveryMessage,{width:w,height:h,top,bottom}=this.viewport,c=this.ctx,pw=Math.min(w*.85,440),x=(w-pw)/2,messageWidth=Math.min(pw-32,360),ph=Math.min(h*.6,h-top-bottom-24,30+Math.max(1,this.lines(recoveryMessage,messageWidth,13).length)*18+88+8+44+(s.backup?50:0)),y=top+(h-top-bottom-ph)/2;
     c.fillStyle='#080503B8';c.fillRect(0,0,w,h);drawAncientPanel(c,x,y,pw,ph);drawPanelTitle(c,x+6,y+4,pw-12,28);this.nightPanel=true;
     this.text(s.recoveryKind==='clock'?'请检查设备时间':s.recoveryKind==='write'?'存档写入失败':'存档读取异常',w/2,y+18,20,'#dfc491',750,'center',true);
     const first=this.startScroll(y+32,y+ph-44);let row=this.paragraph(recoveryMessage,x+16,y+40-this.scroll,messageWidth,13,'#d8c69e',18)-6;
@@ -2596,7 +2806,7 @@ export class GameView {
     this.endScroll(first,y+32,y+ph-44,row,x+pw-4);
     if(s.recoveryKind!=='integrity')return;
     this.text('清除本地存档',x+pw-18,y+ph-20,11,UI.danger.text,400,'right');
-    this.regions.push({id:'recovery-reset',label:'清除本地存档',x:w-130,y:y+ph-44,w:110,h:44,run:()=>this.confirmReset()});
+    this.regions.push({id:'recovery-reset',label:'清除本地存档',x:x+pw-114,y:y+ph-44,w:110,h:44,run:()=>this.confirmReset()});
   }
   down(id:number,x:number,y:number):void{
     if(this.session.page==='battle'&&this.session.match?.battle.result)return;
@@ -2605,14 +2815,16 @@ export class GameView {
     if(this.gesture)return;
     const notice=this.noticeBounds;
     if(notice&&!this.modal&&this.toastPage===this.session.page&&Date.now()<this.toastUntil&&x>=notice.x&&x<=notice.x+notice.w&&y>=notice.y&&y<=notice.y+notice.h){this.toastUntil=0;return;}
-    if(this.session.page==='battle')this.toastUntil=0;
+    if(this.session.page==='battle'){this.toastUntil=0;this.dailyBuffIntroDismissed=true;}
     this.inputVersion++;
     let region=[...this.regions].reverse().find(r=>!(this.card&&(r.id.startsWith('ability-')||r.id.startsWith('relay-mark-')))&&regionContains(r,x,y))??null;
     const shortcut=region?.id.startsWith('ability-')?this.session.match?.battle.camps.find(c=>c.id===region.id.slice(8)):region?.id.startsWith('relay-mark-')?this.session.match?.battle.camps.find(c=>c.id===region.id.slice(11)):null;
-    const camp=!this.modal&&this.card!=='recall'&&this.card!=='ambush'&&this.session.page==='battle'?(shortcut??(!region?this.campAt(x,y):null)):null;
+    const camp=!this.modal&&this.card!=='recall'&&this.card!=='ambush'&&this.card!=='defection'&&this.session.page==='battle'?(shortcut??(!region?this.campAt(x,y):null)):null;
     // Only a city already glowing at touch-down may spend troops on release.
     const upgradeTier=camp&&!this.card&&this.campUpgradeReady(camp)?camp.tier:undefined;
-    this.gesture={id,x,y,lastY:y,point:{x,y},region,tapCamp:camp?.id,upgradeTier,source:camp?.owner==='P'?camp.id:null,drag:false,page:this.session.page,context,started:this.now,axis:'pending'};
+    const rackTop=this.viewport.height-this.viewport.bottom-this.footerHeight-fieldOrderLift(this.viewport.height,this.viewport.top,this.viewport.bottom)-18;
+    const rackTrack=this.session.page==='battle'&&!this.modal&&this.maxOrderScrollX>0&&y>=rackTop&&!region?.id.startsWith('combo-jump-');
+    this.gesture={id,x,y,lastX:x,lastY:y,rackTrack,point:{x,y},region,tapCamp:camp?.id,upgradeTier,source:camp?.owner==='P'?camp.id:null,drag:false,page:this.session.page,context,started:this.now,axis:'pending'};
     if(this.session.page==='battle'&&region?.id.startsWith('card-')){
       const order=region.id.slice(5) as ActiveCardId,b=this.session.match!.battle;
       this.gesture.order=SELECTABLE_ACTIVE_IDS.includes(order)&&orderReady(b,factionOf(b,'P')!,order)?order:null;
@@ -2637,6 +2849,20 @@ export class GameView {
     const g=this.gesture;if(!g||g.id!==id||g.inspect||g.inspectingCity)return;
     this.updateRelayGesture(g);
     g.point={x,y};
+    if(g.rackTrack){
+      if(g.axis==='pending'&&Math.hypot(x-g.x,y-g.y)>=8){
+        const rackTop=this.viewport.height-this.viewport.bottom-this.footerHeight-fieldOrderLift(this.viewport.height,this.viewport.top,this.viewport.bottom)-18;
+        g.axis=y>=rackTop&&Math.abs(x-g.x)>=Math.abs(y-g.y)*1.15?'horizontal':'vertical';
+      }
+      if(g.axis==='horizontal'){
+        g.drag=true;g.order=null;this.card=null;
+        this.orderScrollX=Math.max(0,Math.min(this.maxOrderScrollX,this.orderScrollX+g.lastX-x));
+        this.orderScrollTarget=this.orderScrollX;
+        g.lastX=x;g.lastY=y;
+        return;
+      }
+    }
+    g.lastX=x;
     const travel=distance({x:g.x,y:g.y},g.point);
     if(travel>=9&&g.upgradeTier!==undefined)delete g.upgradeTier;
     if(travel>=(g.page==='battle'&&g.tapCamp?12:9))g.drag=true;
@@ -2667,17 +2893,18 @@ export class GameView {
     if(g.inspect||g.inspectingCity){this.gesture=null;return;}
     // Some native gestures omit move events; the release still carries the final position.
     this.move(id,x,y);this.gesture=null;
+    if(g.rackTrack&&g.axis==='horizontal')return;
     if(g.page==='battle'&&g.drag&&g.region?.id.startsWith('card-')){
       const card=this.card;this.card=null;this.selected=null;
       // An order drag never becomes a troop dispatch and never falls through to UI buttons.
       if(card==='march'){this.notify(`先点「${CARDS.march.name}」，再从己方营地拖兵出征`);return;}
-      if(card==='recall'||card==='ambush'){this.commitManeuverAt(card,x,y);return;}
+      if(card==='recall'||card==='ambush'||card==='defection'){this.commitManeuverAt(card,x,y);return;}
       const blocked=this.regions.some(r=>!r.id.startsWith('ability-')&&!r.id.startsWith('relay-mark-')&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);
       const target=blocked?null:this.campAt(x,y);
       if(card&&target)this.commitCard(card,target);
       return;
     }
-    if(g.page==='battle'&&(this.card==='recall'||this.card==='ambush')&&!g.region){this.commitManeuverAt(this.card,x,y);return;}
+    if(g.page==='battle'&&(this.card==='recall'||this.card==='ambush'||this.card==='defection')&&!g.region){this.commitManeuverAt(this.card,x,y);return;}
     if(g.region){
       const r=g.region;
       if(g.drag)return;
@@ -2687,7 +2914,14 @@ export class GameView {
       else if(regionContains(r,x,y)){this.haptic?.('tap');r.run();}
       return;
     }
-    if(this.modal||this.session.page!=='battle')return;
+    if(this.modal){
+      if(!g.drag&&this.modalDismissible&&this.modalPanelBounds){
+        const b=this.modalPanelBounds;
+        if(x<b.x||x>b.x+b.w||y<b.y||y>b.y+b.h)this.modal=null;
+      }
+      return;
+    }
+    if(this.session.page!=='battle')return;
     if(g.source&&this.session.match?.battle.camps.find(c=>c.id===g.source)?.owner!=='P'){this.cancel();return;}
     if(this.regions.some(r=>!(this.card&&(r.id.startsWith('ability-')||r.id.startsWith('relay-mark-')))&&!(g.drag&&g.source&&(r.id.startsWith('ability-')||r.id.startsWith('relay-mark-')))&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)){this.cancel();return;}
     if(g.drag&&this.card&&this.card!=='march'){this.cancel();return;}
@@ -2758,15 +2992,15 @@ export class GameView {
     }
     c.restore();
   }
-  private maneuverTarget(card:'recall'|'ambush',x:number,y:number):string|null{
+  private maneuverTarget(card:'recall'|'ambush'|'defection',x:number,y:number):string|null{
     const b=this.session.match!.battle;
     const {width,height,top,bottom}=this.viewport;
-    if(x<0||x>width||y<this.cardHintY+36||y>height-bottom-this.footerHeight-fieldOrderLift(height,top,bottom))return null;
+    if(x<0||x>width||y<this.cardHintY+44||y>height-bottom-this.footerHeight-fieldOrderLift(height,top,bottom))return null;
     const finger={x,y};
-    let target:string|null=null,best=card==='recall'?40:24;
-    if(card==='recall'){
+    let target:string|null=null,best=card==='ambush'?24:40;
+    if(card==='recall'||card==='defection'){
       for(const army of b.armies){
-        if(army.faction!=='P'||army.maneuver?.returning)continue;
+        if(card==='recall'?(army.faction!=='P'||army.maneuver?.returning):(army.faction==='P'||army.remainingCount<=0))continue;
         const badge=this.armyBadges?.get(army.id);
         if(badge&&x>=badge.x&&x<=badge.x+badge.w&&y>=badge.y&&y<=badge.y+badge.h)return army.id;
         const p=this.point(armyPosition(army,b.gameMs));
@@ -2786,12 +3020,12 @@ export class GameView {
     }
     return target;
   }
-  private commitManeuverAt(card:'recall'|'ambush',x:number,y:number):void{
+  private commitManeuverAt(card:'recall'|'ambush'|'defection',x:number,y:number):void{
     this.card=null;this.selected=null;
     const target=this.maneuverTarget(card,x,y);
-    if(!target){this.notify(card==='recall'?'请点选或拖到在途己军附近':'请点选或拖到道路上');return;}
+    if(!target){this.notify(card==='recall'?'请点选或拖到在途己军附近':card==='defection'?'请点选或拖到在途敌军附近':'请点选或拖到道路上');return;}
     const b=this.session.match!.battle;
-    const reason=card==='recall'&&recallReason(b,target,'P');
+    const reason=card==='recall'?recallReason(b,target,'P'):card==='defection'?defectionReason(b,target,'P'):null;
     if(reason){this.notify(reason);return;}
     const hint=card==='ambush'&&b.strategyVersion===1?ambushHint(b,target):undefined;
     void this.session.action({kind:'card',cardId:card,targetId:target}).then(ok=>{
@@ -2806,6 +3040,12 @@ export class GameView {
   }
 
   wheel(delta:number):void{
-    if(!this.modal)this.scroll=Math.max(0,Math.min(this.maxScroll,this.scroll+delta));
+    if(this.modal)return;
+    if(this.session.page==='battle'&&this.maxOrderScrollX>0){
+      this.orderScrollX=Math.max(0,Math.min(this.maxOrderScrollX,this.orderScrollX+delta));
+      this.orderScrollTarget=this.orderScrollX;
+      return;
+    }
+    this.scroll=Math.max(0,Math.min(this.maxScroll,this.scroll+delta));
   }
 }

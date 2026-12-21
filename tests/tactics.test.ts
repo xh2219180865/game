@@ -18,17 +18,17 @@ test('tactics: exact loadout, initial readiness, cooldown boundary and invalid t
   const b=fresh(),p=factionOf(b,'P')!,city=b.camps.find(c=>c.owner==='P')!;city.garrison=10;
   assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(orderReady(b,p,'march'),true);
   const before=JSON.stringify(b);assert.equal(card(b,'supply','A01-E1').ok,false);assert.equal(JSON.stringify(b),before);
-  assert.equal(card(b,'supply',city.id).ok,true);assert.equal(city.garrison,20);assert.equal(p.orders!.readyAt.march,0);assert.equal(p.orders!.readyAt.supply,24000);
+  assert.equal(card(b,'supply',city.id).ok,true);assert.equal(city.garrison,20);assert.equal(p.orders!.readyAt.march,0);assert.equal(p.orders!.readyAt.supply,28000);
   const used=JSON.stringify(b);assert.equal(card(b,'supply',city.id,2).ok,false);assert.equal(JSON.stringify(b),used);
-  advanceBattle(b,23999);assert.equal(orderReady(b,p,'supply'),false);advanceBattle(b,24000);assert.equal(orderReady(b,p,'supply'),true);
+  advanceBattle(b,27999);assert.equal(orderReady(b,p,'supply'),false);advanceBattle(b,28000);assert.equal(orderReady(b,p,'supply'),true);
   b.status='paused';for(const f of b.factions)f.nextAiAtMs=Math.max(f.nextAiAtMs,b.gameMs+3500);validateBattle(b);
 });
 
-test('tactics: 18 extra recruits over six seconds, split stepping and capacity',()=>{
+test('tactics: 15 extra recruits over five seconds, split stepping and capacity',()=>{
   const b=fresh(),plain=fresh();b.camps[0]!.garrison=10;plain.camps[0]!.garrison=10;
   assert.equal(card(b,'mobilize',b.camps[0]!.id).ok,true);const split=structuredClone(b);
-  advanceBattle(b,6000);advanceBattle(plain,6000);for(let t=100;t<=6000;t+=100)advanceBattle(split,t);
-  assert.equal(b.camps[0]!.garrison-plain.camps[0]!.garrison,18);assert.deepEqual(split.camps,b.camps);
+  advanceBattle(b,5000);advanceBattle(plain,5000);for(let t=100;t<=5000;t+=100)advanceBattle(split,t);
+  assert.equal(b.camps[0]!.garrison-plain.camps[0]!.garrison,15);assert.deepEqual(split.camps,b.camps);
   assert.equal(b.camps[0]!.mobilizeUntil,0);
   const cap=fresh();cap.camps[0]!.garrison=49;assert.equal(card(cap,'supply',cap.camps[0]!.id).ok,true);assert.equal(cap.camps[0]!.garrison,50);
   const full=fresh();full.camps[0]!.garrison=60;assert.equal(card(full,'mobilize',full.camps[0]!.id).ok,false);assert.equal(factionOf(full,'P')!.orders!.readyAt.mobilize,0);

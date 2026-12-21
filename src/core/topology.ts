@@ -1,5 +1,5 @@
 import {CHIBI,chibiLayout} from './chibi.ts';
-import type { CampSeed, FactionId, MapDefinition, MapId, MatchPool, Point, TopologySpec, TopologyTemplate } from './types.ts';
+import type { CampSeed, FactionId, MapDefinition, MapId, MatchPool, Point, RoadKind, TopologySpec, TopologyTemplate } from './types.ts';
 
 export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营',guandu:'官渡之战',chibi:'赤壁之战',hulao:'虎牢关'};
 export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03',guandu:'A04',chibi:'A05',hulao:'A06'};
@@ -181,10 +181,10 @@ function checkedRoll(spec:TopologySpec){
 function hulaoPass():MapDefinition{
   // The garrison is a regular faction. Both flanks stay connected without the gate.
   const camps:CampSeed[]=[];
-  const add=(key:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks')=>
-    camps.push({id:'A06-'+key,x,y,owner,type,tier:1,garrison:owner?20:8});
-  add('P1',180,432,'P');add('E1',54,108,'E1');add('E2',306,108,'E2');
-  camps.push({id:GATE_ID,x:180,y:270,owner:'E3',type:'fort',tier:3,garrison:30});
+  const add=(key:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type']='barracks',garrison=owner?20:5)=>
+    camps.push({id:'A06-'+key,x,y,owner,type,tier:1,garrison});
+  add('P1',180,432,'P');add('E1',54,108,'E1','barracks',16);add('E2',306,108,'E2','barracks',16);
+  camps.push({id:GATE_ID,x:180,y:270,owner:'E3',type:'fort',tier:3,garrison:14});
   add('N1',180,108,null);add('N2',54,270,null,'archery');add('N3',306,270,null,'archery');
   add('N4',54,432,null,'relay');add('N5',306,432,null,'relay');
   const ring=['P1','N4','N2','E1','N1','E2','N3','N5'];
@@ -253,9 +253,9 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
 }
 
 function rememberTopology(key:string,map:MapDefinition,spec?:TopologySpec):MapDefinition{
-  const {camps,roads,river}=map;
+  const {camps,roads,river,roadKinds}=map;
   // Derived definitions never carry mutable battle state; retain only a small replay cache.
-  for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);if(river)for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);Object.freeze(map);
+  for(const c of camps)Object.freeze(c);for(const r of roads)Object.freeze(r);if(river)for(const p of river)Object.freeze(p);Object.freeze(camps);Object.freeze(roads);Object.freeze(river);if(roadKinds)Object.freeze(roadKinds);Object.freeze(map);
   if(cache.size>=24)cache.delete(cache.keys().next().value!);cache.set(key,{map,spec});return map;
 }
 
@@ -295,8 +295,12 @@ const passRoads:Readonly<Record<string,'post'|'mountain'>>={
   'A02-N4|A02-P1':'post','A02-E3|A02-N4':'post','A02-E1|A02-N1':'post','A02-E2|A02-N1':'post',
   'A02-N2|A02-P1':'mountain','A02-N2|A02-N4':'mountain','A02-E1|A02-N3':'mountain','A02-N3|A02-N5':'mountain',
 };
-export function roadKind(spec:TopologySpec|undefined,from:string,to:string){
-  if(spec?.version===12&&spec.template==='pass')return 'post';
+export function roadKind(spec:TopologySpec|undefined,from:string,to:string):RoadKind{
+  if(spec?.version===12){
+    const custom=generateTopology(spec).roadKinds?.[roadId(from,to)];
+    if(custom)return custom;
+    return spec.template==='pass'?'post':'plain';
+  }
   if(spec?.version===7&&roadId(from,to)==='A02-N3|A02-N8')return 'ford';
   return spec?.version===6?passRoads[roadId(from,to)]??'plain':'plain';
 }
@@ -532,10 +536,13 @@ export function fieldLabel(count:number,cities:number):string{
 // Randomize a whole symmetry orbit together. Every home has two equally accessible
 // neutral exits, and rotation/reflection preserves roads, distances, units and facilities.
 export const FIELD_CENTER_Y=272;
+const VARIANT_SALT=0x51a7c59e;
 function standardMap(spec:Battlefield):MapDefinition{
   const n=sideCount(spec),id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed);
+  const variantRoll=seededRandom((spec.seed^VARIANT_SALT)>>>0)();
   const relaxed=spec.pool==='relaxed',challenge=spec.pool==='challenge';
-  const sites:CampSeed[]=[],roads:[string,string][]=[];
+  const sites:CampSeed[]=[],roads:[string,string][]=[],roadKinds:Record<string,RoadKind>={};
+  let hasRoadKinds=false;
   const owners=['P','E1','E2','E3'] as const;
   const flip=random()<.5?-1:1;
   const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type'],garrison:number)=>{
@@ -547,63 +554,161 @@ function standardMap(spec:Battlefield):MapDefinition{
   let serial=0;
   const neutral=(x:number,y:number,type:CampSeed['type'],garrison=7)=>
     add('N'+(++serial),x,y,null,type,relaxed?Math.max(1,garrison-2):garrison);
-  const link=(a:string,b:string)=>roads.push([a,b]);
-  const ring=(keys:string[])=>keys.forEach((key,i)=>link(key,keys[(i+1)%keys.length]!));
+  const link=(a:string,b:string,kind?:RoadKind)=>{
+    roads.push([a,b]);
+    if(kind){roadKinds[roadId(a,b)]=kind;hasRoadKinds=true;}
+  };
+  const ring=(keys:string[],kind?:RoadKind)=>keys.forEach((key,i)=>link(key,keys[(i+1)%keys.length]!,kind));
+  const pick=<T>(list:readonly T[]):T=>list[Math.floor(variantRoll*list.length)]!;
   const outer=random()<.5?'archery':'relay',inner=outer==='relay'?'archery':'relay';
   const dx=110+Math.floor(random()*19),dy=173+Math.floor(random()*26);
   if(n===2){
-    const count=1+Math.floor(random()*(relaxed?2:3));
-    const middle=count===1?[neutral(0,0,'fort',7)]:
-      [neutral(-dx,0,'relay',6),neutral(dx,0,'relay',6)];
-    const keep=count===3?neutral(0,0,'fort',7):null;
-    if(keep){
-      for(const key of middle)link(key,keep);
-    }else if(count===2)link(middle[0]!,middle[1]!);
-    const lane=87+Math.floor(random()*14);
-    for(const i of [0,1]){
-      const sign=i?-1:1,base=home(i,0,sign*dy);
-      const left=neutral(-dx,sign*lane,outer,5),right=neutral(dx,sign*lane,'barracks',5);
-      link(base,left);link(base,right);link(left,middle[0]!);link(right,middle.at(-1)!);
-      // One open central approach prevents the two side lanes from becoming a closed front.
-      if(keep){link(base,keep);link(left,keep);link(right,keep);}
-      else for(const key of middle)link(base,key);
+    const variant=pick(relaxed
+      ?['classic-1','classic-2','hourglass-7','twin-bridges-8'] as const
+      :['classic-1','classic-2','classic-3','hourglass-7','twin-bridges-8','staggered-bastions-9'] as const);
+    if(variant==='hourglass-7'){
+      // 狭关夺隘：中路唯一重城配双侧山道绕后
+      const keep=neutral(0,0,'fort',8),lane=87+Math.floor(random()*14);
+      const wings:[string,string][]=[];
+      for(const i of [0,1]){
+        const sign=i?-1:1,base=home(i,0,sign*dy);
+        const left=neutral(-dx,sign*lane,outer,5),right=neutral(dx,sign*lane,'barracks',5);
+        wings.push([left,right]);
+        link(base,left,'post');link(base,right,'post');
+        link(left,keep,'post');link(right,keep,'post');
+      }
+      link(wings[0]![0],wings[1]![0],'mountain');
+      link(wings[0]![1],wings[1]![1],'mountain');
+    }else if(variant==='twin-bridges-8'){
+      // 双桥争渡：无中路直通，分东西两桥争夺
+      const midL=neutral(-dx,0,'archery',6),midR=neutral(dx,0,'relay',6);
+      const lane=92+Math.floor(random()*9);
+      for(const i of [0,1]){
+        const sign=i?-1:1,base=home(i,0,sign*dy);
+        const left=neutral(-dx,sign*lane,'barracks',5),right=neutral(dx,sign*lane,outer,5);
+        link(base,left,'post');link(base,right,'post');
+        link(left,right,'plain');
+        link(left,midL,'post');link(right,midR,'post');
+      }
+    }else if(variant==='staggered-bastions-9'){
+      // 错位烽燧：180°中心对称斜向要塞攻防
+      const dyS=184+Math.floor(random()*15);
+      const center=neutral(0,0,'barracks',6);
+      const bastionS=neutral(-dx,42,'fort',7),bastionN=neutral(dx,-42,'fort',7);
+      const p=home(0,0,dyS),e=home(1,0,-dyS);
+      const sNear=neutral(-dx,134,outer,5),sFar=neutral(dx,92,'barracks',5);
+      const nNear=neutral(dx,-134,outer,5),nFar=neutral(-dx,-92,'barracks',5);
+      link(p,sNear,'post');link(p,sFar,'post');link(p,center,'plain');
+      link(e,nNear,'post');link(e,nFar,'post');link(e,center,'plain');
+      link(sNear,bastionS,'post');link(bastionS,center,'post');link(bastionS,nFar,'post');
+      link(nNear,bastionN,'post');link(bastionN,center,'post');link(bastionN,sFar,'post');
+    }else{
+      const count=variant==='classic-1'?1:variant==='classic-2'?2:3;
+      const middle=count===1?[neutral(0,0,'fort',7)]:
+        [neutral(-dx,0,'relay',6),neutral(dx,0,'relay',6)];
+      const keep=count===3?neutral(0,0,'fort',7):null;
+      if(keep){
+        for(const key of middle)link(key,keep);
+      }else if(count===2)link(middle[0]!,middle[1]!);
+      const lane=87+Math.floor(random()*14);
+      for(const i of [0,1]){
+        const sign=i?-1:1,base=home(i,0,sign*dy);
+        const left=neutral(-dx,sign*lane,outer,5),right=neutral(dx,sign*lane,'barracks',5);
+        link(base,left);link(base,right);link(left,middle[0]!);link(right,middle.at(-1)!);
+        // One open central approach prevents the two side lanes from becoming a closed front.
+        if(keep){link(base,keep);link(left,keep);link(right,keep);}
+        else for(const key of middle)link(base,key);
+      }
     }
   }else if(n===3){
-    // Three equal sectors of a regular nonagon. Keep one front per neighbour.
-    const radius=135+random()*9,angle=(random()-.5)*.19;
-    const at=(j:number):[number,number]=>{
-      const theta=angle+2*Math.PI*j/9;
-      return [radius*Math.sin(theta),radius*Math.cos(theta)];
-    };
-    const perimeter:string[]=[],junctions:string[]=[];
-    for(let i=0;i<3;i++){
-      const base=home(i,...at(3*i)),a=neutral(...at(3*i+1),outer),z=neutral(...at(3*i+2),inner);
-      perimeter.push(base,a,z);junctions.push(a);
-    }
-    ring(perimeter);
-    if(challenge||!relaxed&&random()<.65){
-      const keep=neutral(0,0,'fort',15);
-      perimeter.forEach((key,i)=>{if(i%3)link(key,keep);});
-    }else ring(junctions);
-  }else{
-    const p=home(0,-dx,dy),blue=home(1,dx,dy),green=home(2,-dx,-dy),yellow=home(3,dx,-dy);
-    const north=neutral(0,-dy,inner);
-    if(spec.pool==='standard'||relaxed||random()<.5){
-      const west=neutral(-dx,0,outer),east=neutral(dx,0,outer),south=neutral(0,dy,inner);
-      const keep=neutral(0,0,'fort',16);
-      ring([p,south,blue,east,yellow,north,green,west]);
-      for(const key of [west,east,north,south])link(key,keep);
+    const variant=pick(relaxed
+      ?['classic-ring','tri-citadel-9'] as const
+      :challenge
+        ?['classic-hub','trident-rush-10','tri-citadel-9'] as const
+        :['classic-hub','classic-ring','trident-rush-10','tri-citadel-9'] as const);
+    if(variant==='tri-citadel-9'){
+      // 品字孤岛：外环边境+山道进入品字内城驿道三角
+      const rOut=141+random()*3,rIn=52+random()*2,angle=(random()-.5)*.19;
+      const polar=(r:number,theta:number):[number,number]=>[r*Math.sin(theta),r*Math.cos(theta)];
+      const outerRing:string[]=[],citadels:string[]=[];
+      for(let i=0;i<3;i++){
+        const theta=angle+2*Math.PI*i/3;
+        const base=home(i,...polar(rOut,theta));
+        const border=neutral(...polar(rOut,theta+Math.PI/3),outer,7);
+        const citadel=neutral(...polar(rIn,theta+Math.PI/3),'fort',12);
+        outerRing.push(base,border);citadels.push(citadel);
+        link(border,citadel,'mountain');
+      }
+      ring(outerRing,'plain');
+      ring(citadels,'post');
     }else{
-      const mid=52+Math.floor(random()*15);
-      const rows=[[green,north,yellow],...[-mid,mid].map(y=>[
-        neutral(-dx,y,outer),neutral(0,y,'fort',13),neutral(dx,y,outer)
-      ]),[p,neutral(0,dy,inner),blue]];
-      rows.forEach((row,i)=>row.forEach((key,j)=>{
-        if(j)link(row[j-1]!,key);
-        if(i)link(rows[i-1]![j]!,key);
-      }));
+      // Three equal sectors of a regular nonagon. Keep one front per neighbour.
+      const radius=135+random()*9,angle=(random()-.5)*.19;
+      const at=(j:number):[number,number]=>{
+        const theta=angle+2*Math.PI*j/9;
+        return [radius*Math.sin(theta),radius*Math.cos(theta)];
+      };
+      const perimeter:string[]=[],junctions:string[]=[];
+      for(let i=0;i<3;i++){
+        const base=home(i,...at(3*i)),a=neutral(...at(3*i+1),outer),z=neutral(...at(3*i+2),inner);
+        perimeter.push(base,a,z);junctions.push(a);
+      }
+      ring(perimeter);
+      if(variant==='trident-rush-10'){
+        // 三叉快攻：三方主城经驿道直插中路低防骑兵营
+        const hub=neutral(0,0,'relay',6);
+        for(let i=0;i<3;i++){
+          link(perimeter[3*i]!,hub,'post');
+          link(junctions[i]!,hub,'plain');
+        }
+      }else if(variant==='classic-hub'){
+        const keep=neutral(0,0,'fort',15);
+        perimeter.forEach((key,i)=>{if(i%3)link(key,keep);});
+      }else ring(junctions);
+    }
+  }else{
+    const variant=pick(relaxed
+      ?['classic-hub','quadrant-fords-10'] as const
+      :['classic-hub','classic-grid','concentric-12','quadrant-fords-10'] as const);
+    if(variant==='concentric-12'){
+      // 回字内城：外环八城+内环四重城驿道闭环
+      const dxC=122+Math.floor(random()*7),dyC=182+Math.floor(random()*15);
+      const p=home(0,-dxC,dyC),blue=home(1,dxC,dyC),green=home(2,-dxC,-dyC),yellow=home(3,dxC,-dyC);
+      const north=neutral(0,-dyC,inner,4),west=neutral(-dxC,0,outer,4),east=neutral(dxC,0,outer,4),south=neutral(0,dyC,inner,4);
+      ring([p,south,blue,east,yellow,north,green,west],'plain');
+      const inSW=neutral(-47,68,'fort',8),inSE=neutral(47,68,'fort',8);
+      const inNE=neutral(47,-68,'fort',8),inNW=neutral(-47,-68,'fort',8);
+      ring([inSW,inSE,inNE,inNW],'post');
+      link(p,inSW,'plain');link(blue,inSE,'plain');link(yellow,inNE,'plain');link(green,inNW,'plain');
+    }else if(variant==='quadrant-fords-10'){
+      // 四象限割据：南北正路与东西浅滩夹击双中坚要塞
+      const dxQ=114+Math.floor(random()*15),dyQ=178+Math.floor(random()*19);
+      const p=home(0,-dxQ,dyQ),blue=home(1,dxQ,dyQ),green=home(2,-dxQ,-dyQ),yellow=home(3,dxQ,-dyQ);
+      const north=neutral(0,-dyQ,inner,4),west=neutral(-dxQ,0,outer,4),east=neutral(dxQ,0,outer,4),south=neutral(0,dyQ,inner,4);
+      ring([p,south,blue,east,yellow,north,green,west],'plain');
+      const midS=neutral(0,58,'fort',10),midN=neutral(0,-58,'fort',10);
+      link(south,midS,'plain');link(north,midN,'plain');link(midS,midN,'post');
+      link(west,midS,'ford');link(west,midN,'ford');link(east,midS,'ford');link(east,midN,'ford');
+    }else{
+      const p=home(0,-dx,dy),blue=home(1,dx,dy),green=home(2,-dx,-dy),yellow=home(3,dx,-dy);
+      const north=neutral(0,-dy,inner);
+      if(variant==='classic-hub'){
+        const west=neutral(-dx,0,outer),east=neutral(dx,0,outer),south=neutral(0,dy,inner);
+        const keep=neutral(0,0,'fort',16);
+        ring([p,south,blue,east,yellow,north,green,west]);
+        for(const key of [west,east,north,south])link(key,keep);
+      }else{
+        const mid=52+Math.floor(random()*15);
+        const rows=[[green,north,yellow],...[-mid,mid].map(y=>[
+          neutral(-dx,y,outer),neutral(0,y,'fort',13),neutral(dx,y,outer)
+        ]),[p,neutral(0,dy,inner),blue]];
+        rows.forEach((row,i)=>row.forEach((key,j)=>{
+          if(j)link(row[j-1]!,key);
+          if(i)link(rows[i-1]![j]!,key);
+        }));
+      }
     }
   }
   return {id,name:fieldLabel(n,sites.length),description:'先占邻城，再合围敌军',tutorial:false,
-    camps:sites,roads,aiFirstAt:0,aiInterval:0,aiMinimum:12,aiMargin:2};
+    camps:sites,roads,...(hasRoadKinds?{roadKinds}:{}),aiFirstAt:0,aiInterval:0,aiMinimum:12,aiMargin:2};
 }

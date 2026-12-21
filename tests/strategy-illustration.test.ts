@@ -116,17 +116,17 @@ test('invalid rectangles and card ids draw nothing',()=>{
   const d=canvas();drawStrategyIllustration(d.ctx,0,0,70,34,'unknown' as ActiveCardId);assert.equal(d.calls.length,0);d.balanced();
 });
 
-test('locked cards use the same original crops with grayscale where available and dimming on both platforms',async()=>{
+test('locked cards use the same original crops with dimming and never touch ctx.filter',async()=>{
   await loaded();
   for(const [w,h]of [[66,34],[44,44],[60,60],[150,210]])for(const id of ids){
     const a=canvas(),b=canvas();b.ctx.filter='none';
     for(const d of [a,b]){
       drawStrategyIllustration(d.ctx,9,17,w!,h!,id,true);
-      assert.equal(crops(d).length,1);assert.ok(d.styles.some(s=>s.key==='globalAlpha'&&s.value===.3));
+      assert.equal(crops(d).length,1);assert.ok(d.styles.some(s=>s.key==='globalAlpha'&&Math.abs(Number(s.value)-.6*.42)<1e-6));
       assert.ok(!d.calls.some(c=>['fill','stroke','getImageData','putImageData','fillText'].includes(c.op)));
     }
     a.balanced();assert.equal(b.ctx.filter,'none');assert.deepEqual(crops(a),crops(b));
-    assert.ok(b.styles.some(s=>s.key==='filter'&&s.value==='grayscale(100%)'));
+    assert.ok(!b.styles.some(s=>s.key==='filter'&&s.value!=='none'));
   }
 });
 test('optional muted argument preserves the existing unlocked drawing contract',async()=>{

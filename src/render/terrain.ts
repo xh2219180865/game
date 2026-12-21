@@ -7,10 +7,14 @@ import {drawBattlefieldScenery,type SceneryRoute} from './battlefield-scenery.ts
 type CampCenter=Readonly<{x:number;y:number}>;
 
 /** Environment is presentation only: map positions and routes stay authoritative. */
-const TERRAIN_BY_MAP={A01:'terrain-plains',A02:'terrain-snow',A03:'terrain-desert'} as const;
-const PALETTES=['A01','A02','A03'] as const;
+const TERRAIN_BY_MAP={
+  A01:'terrain-plains',A02:'terrain-snow',A03:'terrain-desert',
+  marsh:'terrain-marsh',autumn:'terrain-autumn',night:'terrain-night',
+} as const;
+export type TerrainPaletteId=MapId|'marsh'|'autumn'|'night';
+const PALETTES=['A01','A02','A03','marsh','autumn','night'] as const;
 /** These are art keys only. Keep the map ID and the layout's random stream intact. */
-export function terrainPalette(b:Pick<Battle,'mapId'|'topology'>):MapId {
+export function terrainPalette(b:Pick<Battle,'mapId'|'topology'>):TerrainPaletteId {
   const spec=b.topology;
   if(spec?.version!==12||spec.pool===undefined)return b.mapId;
   return PALETTES[Math.floor(seededRandom(spec.seed^0x6fa23b95)()*PALETTES.length)]!;
@@ -20,6 +24,9 @@ const GROUND={
   'terrain-plains':['#D6D1BE','#C8CBB7','#DEDACE','#CDD0BE','#D8D6C6','#9DA991','#B1B7A1'],
   'terrain-snow':['#DCDFD8','#CFD7D2','#E5E8E1','#D2DBD5','#DCE2DB','#A3B2AC','#B8C4BC'],
   'terrain-desert':['#DBCEB5','#D0C1A8','#E3D8C2','#D3C6AF','#DFD2BA','#AFA58D','#C0B69F'],
+  'terrain-marsh':['#CCD2C2','#BCC7BA','#D4DACB','#C0CBBF','#CED5C6','#8EA396','#A4B3A6'],
+  'terrain-autumn':['#DECAA8','#D1B992','#E6D5B7','#D5BD97','#E0CCAB','#AE916C','#C1A681'],
+  'terrain-night':['#7C898A','#6D7B7E','#889596','#728083','#7E8C8E','#526268','#647378'],
 } as const;
 
 function oval(ctx:CanvasRenderingContext2D,x:number,y:number,rx:number,ry:number,color:string):void{
@@ -40,7 +47,11 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
   if(fieldLighting){
     const light=ctx.createLinearGradient(0,height*.12,width,height*.84);
     const mapWashStart=mapId==='A04'?'#D9943E2E':mapId==='A06'?'#A63A242E':UI.field.sun[artwork];
-    const mapWashEnd=mapId==='A04'?'#42240D3A':mapId==='A06'?'#26100C42':artwork==='terrain-plains'?'#2D3F1A34':'#47251228';
+    const mapWashEnd=mapId==='A04'?'#42240D3A':mapId==='A06'?'#26100C42'
+      :artwork==='terrain-night'?'#1C2B4024'
+      :artwork==='terrain-marsh'?'#1D373634'
+      :artwork==='terrain-autumn'?'#4A271034'
+      :artwork==='terrain-plains'?'#2D3F1A34':'#47251228';
     light.addColorStop(0,mapWashStart);light.addColorStop(.5,'#D7C3A026');
     light.addColorStop(1,mapWashEnd);
     ctx.fillStyle=light;ctx.fillRect(0,0,width,height);

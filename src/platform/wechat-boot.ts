@@ -16,6 +16,9 @@ if(typeof BigInt==='function'&&typeof require==='function'){
     ctx.font='16px sans-serif';ctx.fillText('当前运行环境暂不支持',info.windowWidth/2,info.windowHeight*.47);
     ctx.font='14px sans-serif';ctx.fillText('请更新微信后重试',info.windowWidth/2,info.windowHeight*.53);
     ctx.fillText('本地记录保持不变',info.windowWidth/2,info.windowHeight*.59);
+    ctx.fillStyle='#D8C3A0CC';ctx.font='11px sans-serif';
+    ctx.fillText('抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。',info.windowWidth/2,info.windowHeight-38,info.windowWidth-20);
+    ctx.fillText('适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。',info.windowWidth/2,info.windowHeight-22,info.windowWidth-20);
   }
 }
 

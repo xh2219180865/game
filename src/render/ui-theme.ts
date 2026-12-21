@@ -14,6 +14,9 @@ export const UI={
     tactical:{thread:'#7DE5BC',glow:'#3AC7958C',cloth:'#175746',base:'#11342D'},
     passive:{thread:'#F5D38E',glow:'#FFDC9296',cloth:'#85301C',base:'#542F18'},
   },
-  field:{sun:{'terrain-plains':'#F9D86A2A','terrain-desert':'#FFC8662E','terrain-snow':'#FFEFCC1A'},shadow:'#1C1209B0'},
+  field:{sun:{
+    'terrain-plains':'#F9D86A2A','terrain-desert':'#FFC8662E','terrain-snow':'#FFEFCC1A',
+    'terrain-marsh':'#C7E8DF22','terrain-autumn':'#F2B45C2E','terrain-night':'#8AA8D61C',
+  },shadow:'#1C1209B0'},
 } as const;
 export type ButtonStyle='primary'|'secondary'|'selected'|'quiet'|'danger';

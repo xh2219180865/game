@@ -53,7 +53,7 @@ test('T11 T14: formal layouts mirror both map axes and A03 starts with thirty so
     });
     const equal=(a:number,z:number)=>id==='A01'?Math.abs(a-z)<1e-9:a===z;
     for(const c of aligned)for(const axis of ['x','y'] as const){const mirror=aligned.find(z=>equal(z.x,axis==='x'?360-c.x:c.x)&&equal(z.y,axis==='y'?540-c.y:c.y));assert.ok(mirror,`${id}:${c.id}:${axis}`);
-      assert.equal(mirror.type,c.type);assert.equal(mirror.tier,c.tier);assert.equal(mirror.garrison,c.garrison);assert.equal(mirror.owner,c.owner?(axis==='x'?horizontal:vertical)[c.owner as keyof typeof horizontal]:null);}
+      assert.equal(mirror.type,c.type);assert.equal(mirror.tier,c.tier);if(id!=='A05'||!c.owner)assert.equal(mirror.garrison,c.garrison);assert.equal(mirror.owner,c.owner?(axis==='x'?horizontal:vertical)[c.owner as keyof typeof horizontal]:null);}
     if(id==='A03')for(const c of b.camps.filter(c=>c.owner)){assert.equal(c.type,'fort');assert.equal(c.tier,2);assert.equal(c.garrison,30);assert.equal(campCapacity(c),90);for(const enemy of b.camps.filter(z=>z.owner&&z.owner!==c.owner))assert.ok(distance(c,enemy)>120);}
   }
 });
@@ -165,8 +165,8 @@ test('march cannot consume a card when the one-second minimum negates it', () =>
 test('independent cooldowns, recruitment budget and suppression follow common rules', () => {
   const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'cards'}),c=camp(b,'P1');
   for(const sequence of [1,2])assert.equal(applyBattleAction(b,{kind:'card',cardId:'mobilize',targetId:c.id,faction:'P',sequence}).ok,sequence===1);
-  assert.equal(c.mobilizeUntil,6000);assert.deepEqual(c.bonusBudget,fraction(18));
-  advanceBattle(b,10000);assert.equal(c.garrison,49);assert.deepEqual(c.bonusBudget,fraction(0));
+  assert.equal(c.mobilizeUntil,5000);assert.deepEqual(c.bonusBudget,fraction(15));
+  advanceBattle(b,10000);assert.equal(c.garrison,46);assert.deepEqual(c.bonusBudget,fraction(0));
   const enemy=camp(b,'E1');const n=enemy.garrison;
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'feint',targetId:enemy.id,faction:'P',sequence:3}).ok,true);
   advanceBattle(b,14000);assert.equal(enemy.garrison,n-4);

@@ -42,7 +42,7 @@ async function setup(won:boolean,share:SessionOptions['shareResult']){
 }
 
 for(const won of [false,true])test('one extra charge per natural result, independent of inventory and victory selection, won='+won,async()=>{
-  const {s,make,state}=await setup(won,async title=>{assert.match(title,/夺城令/);return 'completed';});
+  const {s,make,state}=await setup(won,async title=>{assert.match(title,/点兵破城/);return 'completed';});
   const original=structuredClone(s.profile!);
   assert.deepEqual(await Promise.all([s.shareForDraw(),s.shareForDraw()]),[true,false]);
   assert.equal(state.writes,1);assert.equal(s.sharePrompt,'reward');

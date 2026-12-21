@@ -66,9 +66,9 @@ test('cancelling slow aim or disabling it restores the selected speed immediatel
 test('a malformed right inset never passes a nonpositive text width to Canvas',()=>{
   const {ctx}=canvasRecorder();
   const widths:number[]=[];
-  ctx.fillText=(label,_x,_y,max)=>{if(label.includes('占城'))widths.push(max!);};
+  ctx.fillText=(label,_x,_y,max)=>{if(label.includes('占城')||label.startsWith('敌'))widths.push(max!);};
   for(const inset of [110,240,360])drawFieldHeader(ctx,360,48,false,[{faction:'P',camps:1}],null,true,false,7,inset);
-  assert.deepEqual(widths,[96,1,1]);
+  assert.deepEqual(widths.filter((_,i)=>i%2===1),[96,1,1]);
 });
 
 test('decisive badge clears speed, progress and native menu, with one announcement',()=>{
@@ -88,7 +88,7 @@ test('decisive badge clears speed, progress and native menu, with one announceme
       assert.ok(labels.includes(speed)&&!labels.includes('▲'));
       assert.equal(labels.filter(t=>t.startsWith('决战总攻')).length,1);
       const toggle=v.regions.find(r=>r.id==='speed-toggle')!;
-      const badge=d.texts.find(t=>t.text==='总攻')!,goal=d.texts.find(t=>t.text.includes('占城'))!;
+      const badge=d.texts.find(t=>t.text==='总攻')!,goal=d.texts.find(t=>t.text.includes('占城')||t.text.startsWith('敌'))!;
       assert.ok(toggle.x+toggle.w<badge.left&&badge.right<goal.left&&goal.right<=width-rightInset);
       toggle.run();
     }
@@ -131,18 +131,22 @@ test('no table strip in the safe area, no empty tray, and 1–8 orders fit both 
     draw(100);
     assert.deepEqual(strips,[]);
     const cards=v.regions.filter(r=>r.id.startsWith('card-'));
-    assert.equal(cards.length,count);
     const rows=[...new Set(cards.map(r=>r.y))].map(y=>cards.filter(r=>r.y===y));
-    assert.deepEqual(rows.map(row=>row.length),count>6?[4,count-4]:count?[count]:[]);
-    for(const row of rows){
-      const last=row.at(-1)!;
-      assert.ok(Math.abs(row[0]!.x+last.x+last.w-vp.width)<.01);
+    assert.equal(rows.length,count?1:0,'strategy rack stays single-row');
+    if(count<=5){
+      assert.equal(cards.length,count);
+      if(count){
+        const last=cards.at(-1)!;
+        assert.ok(Math.abs(cards[0]!.x+last.x+last.w-vp.width)<.01);
+      }
+    }else{
+      assert.ok(cards.length>=4&&cards.length<=5);
     }
     for(const [i,r] of cards.entries()){
-      const id=ids[i]!;
-      assert.ok(r.label.includes(CARDS[id].name)&&r.label.includes(`剩 ${i+9} 局`));
+      const id=r.id.slice(5) as typeof ids[number],idx=ids.indexOf(id);
+      assert.ok(r.label.includes(CARDS[id].name)&&r.label.includes(`剩 ${idx+9} 局`));
       const labels=d.texts.filter(t=>t.visible&&t.y>=r.y&&t.y<=r.y+r.h&&t.x>=r.x&&t.x<r.x+r.w);
-      const badge=labels.find(t=>t.text===String(i+9));
+      const badge=labels.find(t=>t.text===String(idx+9));
       assert.ok(badge,'stock badge visible');
       assert.equal(labels.length,2,'short name + stock badge');
       assert.ok(badge.x>r.x+r.w/2&&badge.right<=r.x+r.w-2&&badge.y<r.y+r.h/2);
@@ -150,6 +154,11 @@ test('no table strip in the safe area, no empty tray, and 1–8 orders fit both 
       for(const other of cards.slice(0,i))assert.ok(other.y+other.h<=r.y||other.x+other.w<=r.x+.001);
       const prev=cards[i-1];
       assert.ok(r.x>=(prev&&r.y===prev.y?prev.x+prev.w-.001:0)&&r.x+r.w<=vp.width);
+    }
+    if(count>=6){
+      const seen=new Set(cards.map(r=>r.id));
+      for(let sIdx=0;sIdx<6;sIdx++){v.wheel(140);draw(110+sIdx);for(const r of v.regions)if(r.id.startsWith('card-'))seen.add(r.id);}
+      assert.equal(seen.size,count,'all cards reachable via horizontal scroll');
     }
   }
 });
@@ -162,8 +171,8 @@ test('cooldown stays centred and keeps the remaining count visible, advancing on
     factionOf(b,'P')!.orders!.readyAt[id]=total;
     const arc=d.ctx.arc.bind(d.ctx),rings:number[]=[];
     d.ctx.arc=(...args)=>{
-      const [x,y,,start,end]=args;
-      if(x<=phone.width/2&&y>phone.height-150&&start===-Math.PI/2)rings.push(end-start);
+      const [,y,,start,end]=args;
+      if(y>phone.height-150&&start===-Math.PI/2)rings.push(end-start);
       arc(...args);
     };
     advanceBattle(b,total/2);
@@ -200,13 +209,16 @@ test('both rows keep their targets when combo tabs appear, including at minimum 
     const result=applyBattleAction(b,{kind:'card',cardId:'feint',targetId:enemy.id,faction:'P',sequence:1});
     assert.ok(result.ok);
     const labels=draw(100);
-    assert.ok(labels.includes('烈焰奇袭')&&labels.includes('火矢焚天'));
-    assert.deepEqual(cards().map(({x,y,w,h})=>({x,y,w,h})),before);
+    assert.ok(labels.includes('烈焰奇袭'));
+    assert.ok(labels.includes('火矢焚天')||v.regions.some(r=>r.id==='combo-jump-barrage'));
+    assert.deepEqual(cards().map(({x,w,y,h})=>({x,w,bottom:y+h})),before.map(({x,w,y,h})=>({x,w,bottom:y+h})));
     for(const id of ['march','barrage',ids.at(-1)!]){
-      const r=cards().find(r=>r.id==='card-'+id)!;
+      let r=cards().find(r=>r.id==='card-'+id);
+      if(!r){v.wheel(400);draw(120);r=cards().find(r=>r.id==='card-'+id);}
+      assert.ok(r,`card-${id} should be reachable`);
       const x=r.x+r.w/2,y=r.y+6;
       v.down(1,x,y);v.up(1,x,y);
-      assert.equal(v.card,id);v.escape();draw(150);
+      assert.equal(v.card,id);v.escape();v.wheel(-400);draw(150);
     }
   }
 });

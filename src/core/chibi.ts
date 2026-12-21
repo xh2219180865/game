@@ -26,10 +26,10 @@ export function linkedShips(id:string):string[]{
 export function chibiLayout(seed:number){
   if(seed!==CHIBI_SEED)throw new RangeError('Invalid Chibi seed');
   const camps:CampSeed[]=[];
-  const add=(suffix:string,x:number,y:number,owner:CampSeed['owner'],type:CampSeed['type']='barracks')=>{
-    camps.push({id:'A05-'+suffix,x,y,owner,type,tier:1,garrison:owner?20:8});
+  const add=(suffix:string,x:number,y:number,owner:CampSeed['owner'],type:CampSeed['type']='barracks',garrison=owner?20:4)=>{
+    camps.push({id:'A05-'+suffix,x,y,owner,type,tier:1,garrison});
   };
-  add('P1',54,465,'P');add('E1',306,465,'E1');add('E2',54,75,'E2');add('E3',306,75,'E3');
+  add('P1',54,465,'P');add('E1',306,465,'E1','barracks',14);add('E2',54,75,'E2','barracks',14);add('E3',306,75,'E3','barracks',14);
   add('N1',54,335,null,'relay');add('N2',306,335,null,'relay');
   add('N3',54,205,null,'relay');add('N4',306,205,null,'relay');
   add('N5',180,75,null);add('N6',180,205,null,'archery');

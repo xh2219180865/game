@@ -313,7 +313,7 @@ test('FX-09: sound with mute and pause preserves committed event batches and the
   const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'sound',ruleRevision:'1.8'});
   const control=structuredClone(b);
   let count=0;
-  for(let at=250;at<=300000&&control.status==='running';at+=250){
+  for(let at=250;at<=480000&&control.status==='running';at+=250){
     const events=advanceSimulation(b,at),expected=advanceSimulation(control,at);
     time(1000+at);ctx.currentTime=at/1000;
     if(at===30000){audio.suspend();audio.unlock();}

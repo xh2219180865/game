@@ -12,6 +12,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "balance:audit": "node scripts/balance-audit.mjs",
+    "sim:balance": "node tools/balance-sim/index.ts",
     "benchmark": "node --expose-gc scripts/benchmark.mjs",
     "test": "node --test tests/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build"

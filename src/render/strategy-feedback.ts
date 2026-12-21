@@ -10,26 +10,44 @@ import { cooldownCenter, cooldownRadius } from './order-card.ts';
 type Kind='ring'|'spark'|'smoke'|'supply'|'hit'|'refund';
 type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;life:number;slot:number;seed:number;refundMs:number;trails?:number};
 export const STRATEGY_PARTICLE_LIMIT=VFX_LIMITS.strategy;
-// Even the narrowest supported viewport fits six 44px targets plus the side margins.
-export const orderColumns=(count:number)=>count>6?4:count;
-export const orderWidth=(width:number,count:number)=>Math.min(96,(width-16)/Math.max(1,orderColumns(count)));
-export function orderCenterX(width:number,count:number,index:number){
-  const columns=orderColumns(count);
-  const rowSize=index<columns?columns:count-columns;
-  return width/2+(index%columns+.5-rowSize/2)*orderWidth(width,count);
+export const STRATEGY_REFUND_LIMIT=VFX_LIMITS.strategyRefund;
+export const ORDER_VISIBLE_COUNT=5;
+export interface OrderTrackMetrics{cardWidth:number;gap:number;step:number;startX:number;totalWidth:number;maxScroll:number;scrollable:boolean;}
+export function orderTrackMetrics(width:number,count:number):OrderTrackMetrics{
+  if(count<=ORDER_VISIBLE_COUNT){
+    const gap=4,cardWidth=Math.min(96,(width-16-gap*Math.max(0,count-1))/Math.max(1,count));
+    const totalWidth=count*cardWidth+Math.max(0,count-1)*gap;
+    return {cardWidth,gap,step:cardWidth+gap,startX:(width-totalWidth)/2,totalWidth,maxScroll:0,scrollable:false};
+  }
+  const pad=8,gap=5,peek=22;
+  const cardWidth=Math.max(54,Math.floor((width-pad-peek-ORDER_VISIBLE_COUNT*gap)/ORDER_VISIBLE_COUNT));
+  const step=cardWidth+gap,totalWidth=pad*2+count*cardWidth+(count-1)*gap;
+  return {cardWidth,gap,step,startX:pad,totalWidth,maxScroll:Math.max(0,totalWidth-width),scrollable:true};
+}
+export const orderColumns=(count:number)=>count;
+export const orderWidth=(width:number,count:number)=>orderTrackMetrics(width,count).cardWidth;
+export function orderCenterX(width:number,count:number,index:number,scrollX=0){
+  const m=orderTrackMetrics(width,count);
+  return m.startX+index*m.step+m.cardWidth/2-scrollX;
 }
 const FLIGHT_MS=350,RECEIPT_MS=850;
+const makeParticle=():Particle=>({active:false,kind:'ring',city:'',owner:null,at:0,life:0,slot:0,seed:0,refundMs:0});
 
 /** Presentation-only, bounded storage. All lifetimes use the pausable battle clock. */
 export class StrategyFeedback {
-  private readonly pool:Particle[]=Array.from({length:STRATEGY_PARTICLE_LIMIT},()=>({active:false,kind:'ring',city:'',owner:null,at:0,life:0,slot:0,seed:0,refundMs:0}));
+  private readonly pool:Particle[]=Array.from({length:STRATEGY_PARTICLE_LIMIT},makeParticle);
+  private readonly refundPool:Particle[]=Array.from({length:STRATEGY_REFUND_LIMIT},makeParticle);
   private ids:readonly ActiveCardId[]=ALL_ACTIVE_IDS;
   private initialized=false;
   private smokeTick=-1;
   private lastRefund=0;
   private readonly drumEnds=new Map<string,number>();
   private readonly drumTicks=new Map<string,number>();
-  reset():void{for(const p of this.pool)p.active=false;this.initialized=false;this.ids=ALL_ACTIVE_IDS;this.smokeTick=-1;this.lastRefund=0;this.drumTicks.clear();this.drumEnds.clear();}
+  reset():void{
+    for(const p of this.pool)p.active=false;
+    for(const p of this.refundPool)p.active=false;
+    this.initialized=false;this.ids=ALL_ACTIVE_IDS;this.smokeTick=-1;this.lastRefund=0;this.drumTicks.clear();this.drumEnds.clear();
+  }
   observe(b:Battle):void{
     const player=b.factions.find(f=>f.id==='P')!;
     this.ids=equippedOrders(b,player);
@@ -42,11 +60,8 @@ export class StrategyFeedback {
     const camp=b.camps.find(c=>c.id===e.targetId);
     return !!camp&&camp.feintUntil<=e.atMs&&Math.max(camp.mobilizeUntil,this.drumEnds.get(camp.id)??0)>=e.atMs;
   }
-  // Keep the base slots stable when a temporary card is appended mid-battle.
-  private get refundStart(){return STRATEGY_PARTICLE_LIMIT-Math.max(ALL_ACTIVE_IDS.length,this.ids.length);}
   private spawn(kind:Exclude<Kind,'refund'>,city:string,owner:string|null,at:number,life:number,slot=0,seed=0,delay=0):void{
-    const limit=this.refundStart;
-    for(let i=0;i<limit;i++){
+    for(let i=0;i<this.pool.length;i++){
       const p=this.pool[i]!;
       if(p.active&&p.at+p.life>at)continue;
       p.active=true;p.kind=kind;p.city=city;p.owner=owner;p.at=at+delay;p.life=life;p.slot=slot;p.seed=seed;return;
@@ -63,12 +78,12 @@ export class StrategyFeedback {
         this.ids=equippedOrders(b,b.factions.find(f=>f.id==='P')!);
         const recipients=this.ids.filter(id=>!!e.orderRefunds![id]);
         for(const [slot,id] of this.ids.entries()){
+          if(slot>=this.refundPool.length)break;
           const refund=e.orderRefunds[id];
           if(!refund||!Number.isSafeInteger(refund)||refund<0||refund>e.cooldownRefundMs!)continue;
-          // Each card owns one reserved slot. Sum same-tick awards and flights
-          // that have yet to display their first receipt, never a prior receipt.
+          // Each card owns one reserved slot in the dedicated refund pool.
           this.lastRefund=e.id;
-          const p=this.pool[this.refundStart+slot]!;
+          const p=this.refundPool[slot]!;
           const pending=p.active&&p.kind==='refund'&&(p.at===e.atMs||p.seed===0&&e.atMs<p.at+FLIGHT_MS);
           p.trails=recipients.length===1?2:recipients.indexOf(id)<3?1:0;
           p.refundMs=refund+(pending?p.refundMs:0);
@@ -78,12 +93,11 @@ export class StrategyFeedback {
       }
       this.drumTicks.delete(city.id);this.drumEnds.delete(city.id);
       for(const p of this.pool)if(p.active&&p.city===city.id){
-        if(p.kind!=='refund'){
-          if(p.owner!==e.faction||p.kind==='smoke'||p.kind==='spark')p.active=false;
-        }else if(p.owner!==e.faction&&p.seed===0&&e.atMs<p.at+FLIGHT_MS){
-          // A lost city cannot keep sending a trail. Its earned discount still stands.
-          p.seed=1;p.life=RECEIPT_MS;
-        }
+        if(p.owner!==e.faction||p.kind==='smoke'||p.kind==='spark')p.active=false;
+      }
+      for(const p of this.refundPool)if(p.active&&p.city===city.id&&p.owner!==e.faction&&p.seed===0&&e.atMs<p.at+FLIGHT_MS){
+        // A lost city cannot keep sending a trail. Its earned discount still stands.
+        p.seed=1;p.life=RECEIPT_MS;
       }
     }
     if((e.type==='fire-spread'||e.type==='card'&&(e.reason==='mobilize'||e.reason==='feint'))&&city.mobilizeUntil>e.atMs){
@@ -107,7 +121,7 @@ export class StrategyFeedback {
       for(let i=-1;i<=1;i++)this.spawn('hit',city.id,city.owner,e.atMs,300,side,i,delay);
     }
   }
-  draw(c:CanvasRenderingContext2D,b:Battle,bx:number,by:number,k:number,width:number,slotY:number,reduced:boolean,clipTop:number,project?:FieldProjection):void{
+  draw(c:CanvasRenderingContext2D,b:Battle,bx:number,by:number,k:number,width:number,slotY:number,reduced:boolean,clipTop:number,project?:FieldProjection,scrollX=0):void{
     const now=b.gameMs,tick=Math.floor(now/240);
     if(tick!==this.smokeTick){
       this.smokeTick=tick;
@@ -117,24 +131,24 @@ export class StrategyFeedback {
       }
     }
     c.save();c.beginPath();c.rect(0,clipTop,width,Math.max(0,slotY-clipTop));c.clip();
-    for(const p of this.pool){
-      if(!p.active)continue;
-      if(reduced&&p.kind!=='refund'){p.active=false;continue;}
-      const age=now-p.at;if(age<0)continue;if(age>=p.life){p.active=false;continue;}
+    const render=(p:Particle)=>{
+      if(!p.active)return;
+      if(reduced&&p.kind!=='refund'){p.active=false;return;}
+      const age=now-p.at;if(age<0)return;if(age>=p.life){p.active=false;return;}
       if(reduced&&p.kind==='refund'&&p.seed===0){
         // Switching motion off settles an in-flight receipt without replay on resume.
-        p.at+=Math.min(age,FLIGHT_MS);p.life=RECEIPT_MS;p.seed=1;continue;
+        p.at+=Math.min(age,FLIGHT_MS);p.life=RECEIPT_MS;p.seed=1;return;
       }
-      const city=b.camps.find(city=>city.id===p.city);if(!city||p.kind!=='refund'&&city.owner!==p.owner){p.active=false;continue;}
+      const city=b.camps.find(city=>city.id===p.city);if(!city||p.kind!=='refund'&&city.owner!==p.owner){p.active=false;return;}
       // At natural expiry the last wisps finish their flight, without new emissions.
-      if(p.kind==='spark'&&city.feintUntil<=now||p.kind==='ring'&&city.feintUntil>now||p.kind==='hit'&&(city.rampartUntil??0)<=now){p.active=false;continue;}
+      if(p.kind==='spark'&&city.feintUntil<=now||p.kind==='ring'&&city.feintUntil>now||p.kind==='hit'&&(city.rampartUntil??0)<=now){p.active=false;return;}
       const center=project?.(city.x,city.y);
       const x=center?.x??bx+city.x*k,y=center?.y??by+city.y*k,t=age/p.life;
       c.save();c.globalAlpha*=1-t;c.strokeStyle='#CEAD76';c.fillStyle='#E6CB92';c.lineWidth=1.4;
       if(p.kind==='refund'){
         if(!reduced&&p.seed===0&&age<FLIGHT_MS){
           const u=age/FLIGHT_MS,alpha=c.globalAlpha;
-          const ex=orderCenterX(width,this.ids.length,p.slot),ey=slotY;
+          const ex=Math.max(12,Math.min(width-12,orderCenterX(width,this.ids.length,p.slot,scrollX))),ey=slotY;
           for(let i=0;i<(p.trails??0);i++){
             const bend=p.trails===2?(i?38:-38):(p.slot-2.5)*14;
             const cx=x+(ex-x)*.35+bend,cy=Math.max(clipTop,Math.min(y,ey)-72);
@@ -171,11 +185,14 @@ export class StrategyFeedback {
         const r=22+23*t;c.beginPath();c.ellipse(x,y+14,r*k,r*.4*k,0,0,Math.PI*2);c.stroke();
       }
       c.restore();
-    }c.restore();
+    };
+    for(const p of this.pool)render(p);
+    for(const p of this.refundPool)render(p);
+    c.restore();
   }
 
   digitScale(id:ActiveCardId,now:number,reduced:boolean):number{
-    const slot=this.ids.indexOf(id),p=this.pool[this.refundStart+slot];
+    const slot=this.ids.indexOf(id),p=slot>=0?this.refundPool[slot]:undefined;
     if(reduced||slot<0||!p?.active||p.kind!=='refund'||p.seed)return 1;
     const progress=(now-p.at-FLIGHT_MS)/260;
     return progress>0&&progress<1?1+.08*Math.sin(progress*Math.PI):1;
@@ -184,8 +201,8 @@ export class StrategyFeedback {
   /** Highlight the arc actually gained, leaving the authoritative countdown visible. */
   drawSlot(c:CanvasRenderingContext2D,id:ActiveCardId,now:number,x:number,y:number,w:number,h:number,reduced:boolean,left=0,total=0):void{
     const slot=this.ids.indexOf(id);
-    if(slot<0||slot>=MAX_STRATEGIES)return;
-    const p=this.pool[this.refundStart+slot]!;
+    if(slot<0||slot>=Math.min(MAX_STRATEGIES,this.refundPool.length))return;
+    const p=this.refundPool[slot]!;
     if(!p.active||p.kind!=='refund')return;
     const age=now-p.at-(reduced||p.seed===1?0:FLIGHT_MS);
     if(age<0||age>=RECEIPT_MS)return;
@@ -193,8 +210,10 @@ export class StrategyFeedback {
     const cx=x+w/2,yy=y+h-9,band=w-6;
     const still=reduced||p.seed===1,flash=still?0:Math.max(0,1-age/430);
     c.save();c.setLineDash([]);c.globalAlpha*=still?1:Math.min(1,(RECEIPT_MS-age)/200);
+    if(flash){
+      c.strokeStyle='#40F99A55';c.lineWidth=3.5;c.strokeRect(x+1.5,y+.5,w-3,h-1);
+    }
     c.strokeStyle='#6AF5AE';c.lineWidth=1.5+flash;
-    if(flash){c.shadowColor='#40F99A';c.shadowBlur=8*flash;}
     c.strokeRect(x+2,y+1,w-4,h-2);
     if(!still&&total>0&&left>=0&&left<total){
       const end=Math.PI*(1.5-2*left/total),gain=Math.PI*2*Math.min(p.refundMs,total-left)/total;
@@ -202,7 +221,7 @@ export class StrategyFeedback {
       c.lineCap='round';c.strokeStyle='#FFE795';c.lineWidth=2.5+flash;
       c.beginPath();c.arc(cx,cooldownCenter(y,h),cooldownRadius(w,h),end-gain,end-gain*(1-sweep));c.stroke();
     }
-    c.shadowBlur=0;c.fillStyle='#092D20';c.fillRect(cx-band/2,yy-7,band,14);
+    c.fillStyle='#092D20';c.fillRect(cx-band/2,yy-7,band,14);
     c.textAlign='center';c.textBaseline='middle';
     if(wide){
       c.font='600 12px sans-serif';c.fillStyle='#FFF0B2';c.fillText('冷却',cx-band/2+15,yy);

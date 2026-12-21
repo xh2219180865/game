@@ -159,7 +159,8 @@ test('battle offers are opt-in, dismissible and never displace a seventh card on
     assert.ok(!v.regions.some(r=>r.id==='ad-battle'));
     assert.deepEqual(s.profile!.strategyLoadout,ids);
     tap('resume');await settle();
-    assert.equal(v.regions.filter(r=>r.id.startsWith('card-')).length,6);
+    assert.equal(s.match!.battle.factions.find(f=>f.id==='P')!.orders!.equipped.length,6);
+    assert.ok(v.regions.filter(r=>r.id.startsWith('card-')).length<=5);
     assert.match(region('card-recall').label,/本局/);
     assert.ok(!v.regions.some(r=>r.id==='card-feint'));
     assert.equal(s.profile!.strategies.feint.charges,3);

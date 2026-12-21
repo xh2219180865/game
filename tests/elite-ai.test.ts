@@ -29,7 +29,7 @@ function send(b:Battle,faction:FactionId,n:number,march=false){
 
 test('the same decision clock and legal tactics apply to every opponent',()=>{
   const b=game('A04');
-  assert.equal(aiInterval(b),3500);
+  assert.equal(aiInterval(b),4500);
   for(const f of b.factions){
     assert.ok(validStrategyLoadout(f.orders!.equipped));
     assert.deepEqual(f.orders!.equipped,BASE_ACTIVE_IDS.map(c=>c==='barrage'&&f.id!=='P'?'ambush':c));

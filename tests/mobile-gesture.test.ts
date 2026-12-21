@@ -145,7 +145,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const ca
   const h=await harness(width,height),targetId=card==='feint'?'A01-E1':'A01-P1',target=h.camp(targetId);h.targetDown(card,target);
   h.release(target);h.release(target);await idle(h.s);h.draw();
   assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt[card]>0,true);assert.equal(h.v.card,null);const camp=h.s.match!.battle.camps.find(c=>c.id===targetId)!;
-  if(card==='mobilize'){assert.equal(camp.mobilizeUntil,6000);assert.equal(camp.bonusBudget.numerator,'18');}
+  if(card==='mobilize'){assert.equal(camp.mobilizeUntil,5000);assert.equal(camp.bonusBudget.numerator,'15');}
   else if(card==='supply')assert.equal(camp.garrison,30);else assert.equal(camp.feintUntil,7000);
   await h.s.load();for(const id of BASE_ACTIVE_IDS)h.s.profile!.strategies[id].charges=10;assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt[card]>0,true);
 });

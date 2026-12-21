@@ -158,7 +158,7 @@ test(`${kind}: real march loss has one immediate receipt and only the damaged so
   let flashes=0;
   const drawImage=h.ctx.drawImage;
   h.ctx.drawImage=((...args:Parameters<typeof drawImage>)=>{
-    if(h.ctx.globalCompositeOperation==='lighter'&&h.ctx.shadowColor==='#FFF')flashes++;
+    if(h.ctx.globalCompositeOperation==='lighter')flashes++;
     drawImage(...args);
   }) as typeof drawImage;
   const draw=()=>{flashes=0;h.draw();return h.texts.filter(t=>/^[-−]\d+$/.test(t.value));};

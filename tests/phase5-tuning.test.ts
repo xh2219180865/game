@@ -30,7 +30,7 @@ function send(b:Battle,from:string,to:string,count:number,march=false){
 }
 test('versioned feint: exact ticks, seventh tick at expiry, no stacked timer or frame dependence',()=>{
   const b=battle(),enemy=camp(b,'E1');advanceBattle(b,137);cast(b,'feint',enemy.id);
-  assert.equal(factionOf(b,'P')!.orders!.readyAt.feint,34137);
+  assert.equal(factionOf(b,'P')!.orders!.readyAt.feint,38137);
   const initial=enemy.garrison;
   advanceBattle(b,1136);assert.equal(enemy.garrison,initial);
   assert.equal(advanceBattle(b,1137).find(e=>e.reason==='feint')!.amount,1);
@@ -56,19 +56,19 @@ test('burn stops on capture, never creates a negative garrison and never capture
 test('recruitment adds three per second, respects overflow, and ceases during suppression',()=>{
   const fresh=()=>createBattle('A01',{id:'mobilize',ruleRevision:'1.8'});
   const b=fresh(),plain=fresh(),c=camp(b,'P1');
-  assert.match(cardTargetPreview(b,'mobilize',c).message,/增援 6秒 · \+18兵/);
+  assert.match(cardTargetPreview(b,'mobilize',c).message,/增援 5秒 · \+15兵/);
   cast(b,'mobilize',c.id);
   const copy=structuredClone(b);
-  for(let t=1000;t<=6000;t+=1000){
+  for(let t=1000;t<=5000;t+=1000){
     advanceBattle(b,t);advanceBattle(plain,t);assert.equal(c.garrison-camp(plain,'P1').garrison,3*t/1000);
   }
-  advanceBattle(copy,6000);assert.deepEqual(copy,b);validateBattle(b);
+  advanceBattle(copy,5000);assert.deepEqual(copy,b);validateBattle(b);
   const full=fresh(),city=camp(full,'P1');city.garrison=50;
   cast(full,'mobilize',city.id);advanceBattle(full,6000);assert.equal(city.garrison,60);
   assert.equal(cardTargetPreview(full,'supply',city).valid,false);validateBattle(full);
   const stopped=fresh(),home=camp(stopped,'P1');
   cast(stopped,'mobilize',home.id);cast(stopped,'feint',home.id,'E1');
-  advanceBattle(stopped,6000);assert.equal(home.garrison,14);assert.equal(asNumber(home.bonusBudget),18);
+  advanceBattle(stopped,6000);assert.equal(home.garrison,14);assert.equal(asNumber(home.bonusBudget),15);
 });
 test('wall preview and combat combine wood or guard, piercing and fire stay distinct',()=>{
   for(const [name,percent,loss]of [['P1',45,110],['N2',55,90],['N5',55,90]] as const){

@@ -24,7 +24,7 @@ interface ActiveSpectacle {
   secondary: string;
 }
 
-const HEAVY_CARDS = new Set<string>(['barrage', 'feint', 'rampart']);
+const HEAVY_CARDS = new Set<string>(['barrage', 'feint', 'rampart', 'defection', 'breach']);
 const PALETTE: Record<string, [string, string]> = {
   firestorm: ['#BD7249', '#E4BC8C'],
   raid: ['#BA7751', '#E9C58D'],
@@ -32,6 +32,12 @@ const PALETTE: Record<string, [string, string]> = {
   muster: ['#BF985C', '#EAD6A6'],
   cutoff: ['#9F965E', '#CEBD8B'],
   return: ['#A1AA8E', '#EBD7A5'],
+  mutiny: ['#C86D40', '#F5D38E'],
+  sweeping: ['#6EB58B', '#F0E4A2'],
+  ruin: ['#C95A36', '#F4C185'],
+  bulwark: ['#C59A5B', '#F2DF9F'],
+  flank: ['#9DA860', '#EEDB98'],
+  pierce: ['#C68347', '#F7DC9C'],
   barrage: ['#B78D58', '#EED6AA'],
   feint: ['#BA6242', '#F0CAA1'],
   rampart: ['#BF955C', '#EAD3A6'],
@@ -40,11 +46,17 @@ const PALETTE: Record<string, [string, string]> = {
   march: ['#B59669', '#EBD8AE'],
   ambush: ['#9C9863', '#E8CF9D'],
   recall: ['#BE9A59', '#EED9A5'],
+  defection: ['#C86A42', '#F2D094'],
+  surrender: ['#78B288', '#EAE2A8'],
+  breach: ['#B8643E', '#E8B87E'],
 };
 
 const FINISH_MS=1200;
 export const COMBO_TAB_HEIGHT=28;
 export const COMPACT_COMBO_TAB_HEIGHT=16;
+const comboTabGrads=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+const comboRibbonGrads=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
+const comboTitleGrads=new WeakMap<CanvasRenderingContext2D,Map<number,CanvasGradient>>();
 
 /** The tab and the moving border stay inside a single card's hit region. */
 export function drawComboTab(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,name:string,remaining:number,clock:number,reduced:boolean,tabHeight=COMBO_TAB_HEIGHT):void{
@@ -52,9 +64,14 @@ export function drawComboTab(c:CanvasRenderingContext2D,x:number,y:number,w:numb
   const width=w-3,height=h+tabHeight-1;
   c.save();
   c.strokeStyle='#D8B075';c.lineWidth=1.5;c.strokeRect(x+1.5,top+1,width,height);
-  const gold=c.createLinearGradient(0,top,0,y);
-  gold.addColorStop(0,'#E5CCA1');gold.addColorStop(.5,'#DCC094');gold.addColorStop(1,'#B98E54');
-  c.fillStyle=gold;c.fillRect(x+1.5,top+1,width,tabHeight-1);
+  let gold=comboTabGrads.get(c);
+  if(!gold){
+    gold=c.createLinearGradient(0,0,0,1);
+    gold.addColorStop(0,'#E5CCA1');gold.addColorStop(.5,'#DCC094');gold.addColorStop(1,'#B98E54');
+    comboTabGrads.set(c,gold);
+  }
+  c.save();c.translate(0,top+1);c.scale(1,Math.max(1,tabHeight-1));
+  c.fillStyle=gold;c.fillRect(x+1.5,0,width,1);c.restore();
   if(!reduced){
     const length=width+height;
     c.setLineDash([length*.16,length*.84]);c.lineDashOffset=-(clock%2400)/2400*length;
@@ -63,13 +80,14 @@ export function drawComboTab(c:CanvasRenderingContext2D,x:number,y:number,w:numb
   }
   c.fillStyle='#491B07';c.textAlign='center';c.textBaseline='middle';
   if(tabHeight===COMPACT_COMBO_TAB_HEIGHT){
-    c.font='bold 12px sans-serif';c.fillText(name,x+w/2,top+tabHeight/2+1,width-2);
+    c.font='bold 11px sans-serif';c.fillText(name,x+w/2,top+(tabHeight-2)/2+.5,width-2);
   }else{
-    c.font='bold 11px sans-serif';c.fillText('可连携·',x+w/2,top+8,width-2);
-    c.font='bold 13px sans-serif';c.fillText(name,x+w/2,top+21,width-2);
+    c.font='bold 11px sans-serif';c.fillText('可连携·',x+w/2,top+7.5,width-2);
+    c.font='bold 13px sans-serif';c.fillText(name,x+w/2,top+19.5,width-2);
   }
-  c.fillStyle='#472209';c.fillRect(x+2,y+h-4,w-4,3);
-  c.fillStyle='#D7BD85';c.fillRect(x+2,y+h-4,(w-4)*remaining,3);
+  const frac=Math.max(0,Math.min(1,remaining));
+  c.fillStyle='#472209';c.fillRect(x+2,y-2,w-4,2);
+  c.fillStyle='#FFF1B8';c.fillRect(x+2,y-2,(w-4)*frac,2);
   c.restore();
 }
 
@@ -104,15 +122,15 @@ export class ComboCinematic {
           const [a,z]=road.map(id=>b.camps.find(c=>c.id===id)!);
           if(a&&z)target={x:(a.x+z.x)/2,y:(a.y+z.y)/2};
         }
-      }else if(e.reason==='recall'&&!e.combo){
+      }else if((e.reason==='recall'||e.reason==='defection')&&!e.combo){
         const army=b.armies.find(a=>a.id===e.targetId);
-        if(army){target=armyPosition(army,e.atMs);direction=army.to;}
+        if(army){target=e.position??armyPosition(army,e.atMs);direction=army.to;}
       }
 
       // Tier 3: Auto-triggered Combo Ultimate (highest priority; queue if another Tier 3 is mid-flight)
       if (e.combo && e.combo in COMBOS) {
         const recall=e.combo==='return'&&b.armies.find(a=>a.id===e.sourceId);
-        const arrival=e.combo==='raid'&&events.find(a=>a.type==='arrival'&&a.targetId===e.targetId&&a.faction===e.faction);
+        const arrival=(e.combo==='raid'||e.combo==='sweeping'||e.combo==='flank'||e.combo==='pierce'||e.combo==='bulwark')&&events.find(a=>a.type==='arrival'&&a.targetId===e.targetId&&a.faction===e.faction);
         const source=arrival?arrival.sourceId:e.reason==='barrage'?e.sourceId:undefined;
         const start=source&&b.camps.find(c=>c.id===source);
         const origin=recall?armyPosition(recall,e.atMs):start?{x:start.x,y:start.y}:undefined;
@@ -169,16 +187,17 @@ export class ComboCinematic {
     this.advance(gameMs);
     const fx=this.active;
     if(!fx||fx.tier!==3||gameMs<fx.atMs||gameMs>=fx.atMs+fx.durationMs)return 0;
-    return fx.kind==='firestorm'?14:fx.kind==='muster'||fx.kind==='cutoff'?10:fx.kind==='raid'?7:4;
+    return fx.kind==='firestorm'||fx.kind==='ruin'?14:fx.kind==='muster'||fx.kind==='cutoff'||fx.kind==='mutiny'||fx.kind==='sweeping'?10:fx.kind==='raid'||fx.kind==='flank'||fx.kind==='pierce'?7:4;
   }
 
   shake(gameMs: number, reduced: boolean): number {
     this.advance(gameMs);
     if (reduced || !this.active) return 0;
     const age = gameMs - this.active.atMs;
-    if(age<0||age>=150)return 0;
+    if(age<0)return 0;
     // Strike on the first rendered frame, then let the field settle under the title.
-    if(this.active.tier===3)return 1.5*(1-age/150)*Math.cos(age*.088);
+    if(this.active.tier===3)return age<220?2.2*(1-age/220)*Math.cos(age*.092):0;
+    if(age>=150)return 0;
     return (this.active.tier===2?1.1:.7)*(1-age/150)*Math.sin(age*.06);
   }
 
@@ -227,6 +246,33 @@ export class ComboCinematic {
         const x=side*(21-10*spread);
         drawArt(c,'card-ambush',x-11,-13-spread*6,22,22);
       }
+    }else if(fx.kind==='defection'){
+      // Swirling crimson-gold reversal arcs at the defected army
+      for(let i=0;i<2;i++){
+        const rot=t*4+i*Math.PI,r=14+18*spread;
+        c.strokeStyle=i?fx.secondary:fx.accent;c.lineWidth=2.1-t;
+        c.beginPath();c.arc(0,0,r,rot,rot+Math.PI*1.1);c.stroke();
+      }
+      c.strokeStyle='#FFF0B8';c.lineWidth=1.4;
+      c.beginPath();c.ellipse(0,3,10+22*spread,(10+22*spread)*.45,0,0,Math.PI*2);c.stroke();
+    }else if(fx.kind==='surrender'){
+      // Descending jade-gold proclamation rays & seal halo
+      c.strokeStyle=fx.accent;c.lineWidth=1.8;
+      c.beginPath();c.ellipse(0,4,34-12*spread,15-5*spread,0,0,Math.PI*2);c.stroke();
+      c.strokeStyle=fx.secondary;c.lineWidth=1.4;
+      for(let i=-1;i<=1;i++){
+        const x=i*11,y0=-38+spread*12;
+        c.beginPath();c.moveTo(x,y0);c.lineTo(x,y0+16);c.stroke();
+      }
+    }else if(fx.kind==='breach'){
+      // Jagged amber-crimson fissure & flying masonry shards
+      c.strokeStyle=fx.accent;c.lineWidth=2.4-t;
+      c.beginPath();c.moveTo(-2,-24);c.lineTo(4,-10);c.lineTo(-4,2);c.lineTo(2,14);c.stroke();
+      c.fillStyle=fx.secondary;
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3+.3,d=10+26*spread;
+        c.fillRect(Math.cos(a)*d-2,Math.sin(a)*d*.55-8-6*(1-t),4,3);
+      }
     }else{
       // Two low drumbeats for the gate, a brighter brass echo for retreat.
       const gong=fx.kind==='recall',supply=fx.kind==='supply';
@@ -259,10 +305,10 @@ export class ComboCinematic {
     // Prefer the space above the target, yielding to fixed counts and labels.
     const clearRow=(x:number,y:number,width:number,height:number):Point|null=>{
       if(!obstacles)return {x,y};
-      const half=width/2+3,edge=height/2+3;
+      const half=width/2+3,edge=height/2+3,margin=12;
       for(let column=0;column<8;column++){
         const cx=column===7?w/2:x+Math.ceil(column/2)*(column%2?-24:24);
-        if(cx-half<0||cx+half>w)continue;
+        if(cx-half<margin||cx+half>w-margin)continue;
         for(let row=0;row<=20;row++){
           const cy=y+Math.ceil(row/2)*(row%2?-6:6);
           if(cy-edge<top+(decisiveBanner?76:63)||cy+edge>bottom-4)continue;
@@ -301,6 +347,17 @@ export class ComboCinematic {
       // Keep the centre and the count below the gate readable.
       c.save();c.globalAlpha*=alpha*.84;c.lineCap='round';
       const hit=Math.min(1,t*2),rise=1-(1-hit)**2;
+      if(age<700){
+        const burst=1-age/700,wave=1-burst*burst;
+        c.save();c.globalAlpha*=burst*.22;c.strokeStyle=fx.accent;c.lineWidth=14;
+        c.strokeRect(7,top+107,Math.max(0,w-14),Math.max(0,bottom-top-114));c.restore();
+        const r1=24+54*wave,r2=14+38*wave;
+        c.save();c.globalAlpha*=burst*.82;
+        c.strokeStyle='#1C120CC8';c.lineWidth=4.5;c.beginPath();c.ellipse(p.x,p.y+4,r1,r1*.4,0,0,Math.PI*2);c.stroke();
+        c.strokeStyle=fx.accent;c.lineWidth=2.4;c.beginPath();c.ellipse(p.x,p.y+4,r1,r1*.4,0,0,Math.PI*2);c.stroke();
+        c.strokeStyle='#FFF1B8';c.lineWidth=1.8;c.beginPath();c.ellipse(p.x,p.y+4,r2,r2*.4,0,0,Math.PI*2);c.stroke();
+        c.restore();
+      }
       const ring=(r:number)=>{
         c.strokeStyle=fx.accent;c.lineWidth=1.6;c.beginPath();c.ellipse(p.x,p.y+4,r,r*.38,0,0,2*Math.PI);c.stroke();
       };
@@ -308,31 +365,64 @@ export class ComboCinematic {
         c.font='bold 16px serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;
         c.strokeStyle='#24150D';c.strokeText(text,x,y);c.fillStyle='#F1D9A4';c.fillText(text,x,y);
       };
-      if(fx.kind==='firestorm'||fx.kind==='cutoff'){
-        const burning=fx.kind==='firestorm';
-        for(let i=0;i<(burning?7:6);i++){
+      if(fx.kind==='firestorm'||fx.kind==='cutoff'||fx.kind==='ruin'){
+        const burning=fx.kind==='firestorm',ruin=fx.kind==='ruin';
+        for(let i=0;i<(burning||ruin?7:6);i++){
           const endX=p.x+(i-3)*8,endY=p.y-(i%2)*7;
           const v=Math.min(1,Math.max(0,t*1.85-i*.092)),u=1-v;
           if(!v)continue;
-          const dx=burning?38:i%2?64:-64,dy=burning?78:28;
+          const dx=burning||ruin?38:i%2?64:-64,dy=burning||ruin?78:28;
           drawFlightArrow(c,endX-dx*u,endY-dy*u-56*v*u,endY+3,dx,dy-56*(1-2*v),v<1?20:13);
           if(burning&&v===1&&!(i%2))drawArt(c,'fx-flame',endX-10,endY-24,20,25);
         }
-      }else if(fx.kind==='fortress'){
+        if(ruin){
+          ring(24+28*t);
+          c.strokeStyle='#F4C185';c.lineWidth=2.2;
+          c.beginPath();c.moveTo(p.x-4,p.y-22);c.lineTo(p.x+4,p.y-8);c.lineTo(p.x-3,p.y+4);c.lineTo(p.x+2,p.y+15);c.stroke();
+        }
+      }else if(fx.kind==='fortress'||fx.kind==='bulwark'){
         ring(28+15*rise);
         for(let i=-1;i<=1;i+=2)
           drawArt(c,'card-rampart',p.x+i*33-13,p.y-15-15*rise,26,29);
-      }else if(fx.kind==='raid'){
+        if(fx.kind==='bulwark'){
+          c.strokeStyle='#F2DF9F';c.lineWidth=2;
+          c.beginPath();c.ellipse(p.x,p.y+4,40-14*rise,16-5*rise,0,0,Math.PI*2);c.stroke();
+        }
+      }else if(fx.kind==='raid'||fx.kind==='flank'||fx.kind==='pierce'||fx.kind==='sweeping'){
         const angle=start?roadAngle(start,p,1):0;
         const run=start?Math.min(64,Math.hypot(p.y-start.y,p.x-start.x)):56;
         const x=p.x-Math.cos(angle)*run*(1-hit),y=p.y-Math.sin(angle)*run*(1-hit);
         if(hit<1){
-          c.beginPath();c.moveTo(x-Math.cos(angle)*21,y-Math.sin(angle)*21);c.lineTo(x,y);
-          c.strokeStyle=fx.accent;c.lineWidth=2;c.stroke();
+          c.beginPath();c.moveTo(x-Math.cos(angle)*26,y-Math.sin(angle)*26);c.lineTo(x,y);
+          c.strokeStyle=fx.secondary;c.lineWidth=2.6;c.stroke();
         }
-        for(let i=-1;i<=1;i++){
-          const a=angle+i*1.35,r=hit===1?19+20*(t-.5):9;
-          drawArt(c,'fx-flame',x+Math.cos(a)*r-12,y+Math.sin(a)*r-26,24,31);
+        if(fx.kind==='raid'){
+          for(let i=-1;i<=1;i++){
+            const a=angle+i*1.35,r=hit===1?19+20*(t-.5):9;
+            drawArt(c,'fx-flame',x+Math.cos(a)*r-12,y+Math.sin(a)*r-26,24,31);
+          }
+        }else if(fx.kind==='sweeping'){
+          ring(24+28*t);
+          c.strokeStyle='#F0E4A2';c.lineWidth=1.8;
+          for(let i=-1;i<=1;i++){c.beginPath();c.moveTo(p.x+i*14,p.y+8);c.lineTo(p.x+i*14,p.y-24-16*rise);c.stroke();}
+          if(hit===1&&!compact)label('−'+COMBO_RULES.sweeping.refundMs/1000+'s',p.x,p.y-50);
+        }else if(fx.kind==='pierce'){
+          ring(22+32*t);
+          c.strokeStyle='#F7DC9C';c.lineWidth=2.2;
+          for(let i=0;i<4;i++){
+            const a=angle+(i-1.5)*.6,d0=8,d1=20+24*rise;
+            c.beginPath();c.moveTo(p.x+Math.cos(a)*d0,p.y+Math.sin(a)*d0);c.lineTo(p.x+Math.cos(a)*d1,p.y+Math.sin(a)*d1);c.stroke();
+          }
+        }else{
+          ring(24+26*t);
+          for(let side=-1;side<=1;side+=2)drawArt(c,'card-ambush',p.x+side*(28-10*rise)-11,p.y-14,22,22);
+        }
+      }else if(fx.kind==='mutiny'){
+        ring(20+30*t);
+        for(let i=0;i<4;i++){
+          const a=i*Math.PI/2+t*3,r=36-18*rise;
+          c.strokeStyle=i%2?fx.secondary:fx.accent;c.lineWidth=2.2;
+          c.beginPath();c.arc(p.x,p.y,r,a,a+Math.PI*.7);c.stroke();
         }
       }else if(fx.kind==='muster'){
         ring(22+26*t);
@@ -361,35 +451,47 @@ export class ComboCinematic {
     const lift=volley&&!short?126:94;
     const preferredY=decisiveBanner?top+90:Math.max(top+88,Math.min(bottom-30,p.y-lift));
     const spot=(width:number,height:number)=>clearRow(
-      Math.max(width/2+5,Math.min(w-width/2-5,p.x+shift)),preferredY,width,height);
-    let width=Math.min(short||decisiveBanner?152:202,w-16),height=decisiveBanner?20:short?32:44;
+      Math.max(width/2+12,Math.min(w-width/2-12,p.x+shift)),preferredY,width,height);
+    let width=Math.min(short||decisiveBanner?152:202,w-24),height=decisiveBanner?20:short?32:44;
     let point=spot(width,height);
-    if(!point&&height===44){width=152;height=32;point=spot(width,height);}
+    if(!point&&height===44){width=Math.min(152,w-24);height=32;point=spot(width,height);}
     if(!point){
       // Dense boards yield the large drum and trim before sacrificing troop counts.
-      width=116;height=20;point=spot(width,height);
+      width=Math.min(116,w-24);height=20;point=spot(width,height);
       if(!point){c.restore();return;}
     }
-    const {x:cx,y:cy}=point;
-    const x=cx-width/2,y=cy-height/2;
+    const {x:rawCx,y:cy}=point;
+    const x=Math.max(12,Math.min(w-width-12,rawCx-width/2)),cx=x+width/2,y=cy-height/2;
     obstacles?.push({x,y,w:width,h:height});
     c.globalAlpha*=alpha;
-    const ribbon=c.createLinearGradient(x,0,x+width,0);
-    ribbon.addColorStop(0,'#24100900');ribbon.addColorStop(.16,'#3D1007EE');
-    ribbon.addColorStop(.5,'#1B0804FC');ribbon.addColorStop(.84,'#3D1007EE');ribbon.addColorStop(1,'#24100900');
-    c.fillStyle=ribbon;c.fillRect(x,y,width,height);
+    let ribbon=comboRibbonGrads.get(c);
+    if(!ribbon){
+      ribbon=c.createLinearGradient(0,0,1,0);
+      ribbon.addColorStop(0,'#24100900');ribbon.addColorStop(.16,'#3D1007EE');
+      ribbon.addColorStop(.5,'#1B0804FC');ribbon.addColorStop(.84,'#3D1007EE');ribbon.addColorStop(1,'#24100900');
+      comboRibbonGrads.set(c,ribbon);
+    }
+    c.save();c.translate(x,y);c.scale(Math.max(1,width),1);c.fillStyle=ribbon;c.fillRect(0,0,1,height);c.restore();
     drawInkWash(c,x,y,width,height,true);
     const hit=reduced||age>280?0:Math.sin(Math.PI*age/280);
     c.fillStyle=fx.secondary;c.fillRect(x+12,y,width-24,1+hit);
     if(height===44)drawArt(c,'prop-drum',x+9,cy-15,30,30);
     const tx=cx+(height===44?16:0),title='【'+fx.title+'】';
-    const size=height===20?16:height===32?20+2*hit:24+2*hit;
+    const baseSize=height===20?16:height===32?20:24,size=baseSize+(height===20?0:2*hit);
     c.font='900 '+size+'px '+displayFont();c.textBaseline='middle';c.textAlign='center';
-    const gold=c.createLinearGradient(0,cy-size*.45,0,cy+size*.48);
-    gold.addColorStop(0,'#FFFFE5');gold.addColorStop(.5,'#FFE391');gold.addColorStop(1,'#F5A837');
-    c.shadowColor='#250600';c.shadowBlur=2+hit*4;c.shadowOffsetY=1;
-    c.lineJoin='round';c.lineWidth=height===20?1.5:3;c.strokeStyle='#381207';c.strokeText(title,tx,cy);
-    c.shadowBlur=0;c.shadowOffsetY=0;c.fillStyle=gold;c.fillText(title,tx,cy);
+    let titleMap=comboTitleGrads.get(c);
+    if(!titleMap){titleMap=new Map();comboTitleGrads.set(c,titleMap);}
+    let gold=titleMap.get(baseSize);
+    if(!gold){
+      gold=c.createLinearGradient(0,-baseSize*.48,0,baseSize*.5);
+      gold.addColorStop(0,'#FFFFE5');gold.addColorStop(.5,'#FFE391');gold.addColorStop(1,'#F5A837');
+      titleMap.set(baseSize,gold);
+    }
+    c.save();c.translate(tx,cy);
+    c.lineJoin='round';c.lineWidth=height===20?3:5;c.strokeStyle='#250600';c.strokeText(title,0,1);
+    c.lineWidth=height===20?1.5:3;c.strokeStyle='#381207';c.strokeText(title,0,0);
+    c.fillStyle=gold;c.fillText(title,0,0);
+    c.restore();
     c.restore();
   }
 }

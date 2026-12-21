@@ -48,13 +48,11 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,p
     drawMobileIcon(c,px+ps/2,y+ps/2,15,'pause','#F3DFB4');
   }
   c.textBaseline='middle';
-  c.shadowColor='#0E0602CC';c.shadowBlur=4;c.shadowOffsetY=1.5;
   // Reserve the speed toggle's entire touch area even when showing slow aim.
   const bx=108,bw=40;
   if(decisive){
     const by=top+6,bh=22;
     c.save();
-    c.shadowBlur=0;c.shadowOffsetY=0;
     c.fillStyle='#5A1A10E8';c.fillRect(bx,by,bw,bh);
     c.strokeStyle='#FF9C59CC';c.lineWidth=1;c.strokeRect(bx+.5,by+.5,bw-1,bh-1);
     c.font=`700 13px ${displayFont()}`;c.fillStyle='#FFB478';c.textAlign='center';
@@ -68,11 +66,11 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,p
   const compact=space<144;
   const owned=stats.find(s=>s.faction==='P')?.camps??0;
   const goal=ultraCompact
-    ?(cityCount?`余${rivals} 占城${owned}/${cityCount}`:`余${rivals}敌`)
+    ?(cityCount?`敌${rivals} · ${owned}/${cityCount}`:`敌${rivals}`)
     :(compact?'余敌'+rivals:'余敌 '+rivals+' 家')+(cityCount?(compact?'  占城':' · 占城 ')+owned+'/'+cityCount:'');
-  c.textAlign='right';c.font=`650 ${ultraCompact?12:compact?13:Math.min(16,Math.floor(space/10))}px ${displayFont()}`;c.fillStyle='#FFE7B1';
-  c.fillText(goal,rightEdge,top+17,space);
-  c.shadowBlur=0;c.shadowOffsetY=0;
+  c.textAlign='right';c.font=`650 ${ultraCompact?12:compact?13:Math.min(16,Math.floor(space/10))}px ${displayFont()}`;
+  c.fillStyle='#0E0602CC';c.fillText(goal,rightEdge,top+18.5,space);
+  c.fillStyle='#FFE7B1';c.fillText(goal,rightEdge,top+17,space);
   if(dispatching){c.restore();return;}
   const total=stats.reduce((n,s)=>n+s.camps,0),barWidth=w-28;
   let offset=14;

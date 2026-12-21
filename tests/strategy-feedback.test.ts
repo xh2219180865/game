@@ -1,43 +1,44 @@
 import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { StrategyFeedback, STRATEGY_PARTICLE_LIMIT } from '../src/render/strategy-feedback.ts';
+import { StrategyFeedback, STRATEGY_PARTICLE_LIMIT, STRATEGY_REFUND_LIMIT } from '../src/render/strategy-feedback.ts';
 import { createBattle, factionOf, applyBattleAction, advanceBattle } from '../src/core/battle.ts';
 import { rewardCapture } from '../src/core/tactics.ts';
 function harness(){
  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'fx',ruleRevision:'1.8'}),fx=new StrategyFeedback(),labels:string[]=[];
  const ctx=new Proxy({globalAlpha:1},{get(t,k){if(k in t)return t[k];if(k==='fillText')return s=>labels.push(s);return ()=>{};},set(t,k,v){t[k]=v;return true;}}) as unknown as CanvasRenderingContext2D;
  const pool=()=> (fx as unknown as {pool:{active:boolean;kind:string;slot:number;at:number}[]}).pool;
+ const refundPool=()=> (fx as unknown as {refundPool:{active:boolean;kind:string;slot:number;at:number}[]}).refundPool;
  const draw=(reduced=false)=>{
    fx.draw(ctx,b,8,100,1,390,730,reduced,100);
    const ids=factionOf(b,'P')!.orders!.equipped;
    ids.forEach((id,i)=>fx.drawSlot(ctx,id,b.gameMs,8+i*62,730,62,54,reduced));
  };
- return {b,fx,ctx,labels,pool,draw};
+ return {b,fx,ctx,labels,pool,refundPool,draw};
 }
 test('capture routes only cooling cards including cards reduced to zero; rendering is read only',()=>{
- const {b,fx,ctx,labels,pool,draw}=harness(),orders=factionOf(b,'P')!.orders!;b.gameMs=1000;orders.readyAt.supply=3000;orders.readyAt.march=9000;fx.observe(b);
+ const {b,fx,labels,refundPool,draw}=harness(),orders=factionOf(b,'P')!.orders!;b.gameMs=1000;orders.readyAt.supply=3000;orders.readyAt.march=9000;fx.observe(b);
  const orderRefunds={};const refund=rewardCapture(b,factionOf(b,'P')!,false,orderRefunds);fx.consume(b,{id:1,type:'capture',atMs:1000,targetId:b.camps[0]!.id,faction:'P',cooldownRefundMs:refund,orderRefunds},false);
- assert.deepEqual(pool().filter(p=>p.active).map(p=>p.slot),[1,2]);b.gameMs=1600;const before=JSON.stringify(b);draw();assert.deepEqual(labels,['-4s','-2s']);assert.equal(JSON.stringify(b),before);
- b.gameMs=2500;draw();assert.equal(pool().filter(p=>p.active).length,0);
+ assert.deepEqual(refundPool().filter(p=>p.active).map(p=>p.slot),[1,2]);b.gameMs=1600;const before=JSON.stringify(b);draw();assert.deepEqual(labels,['-4s','-2s']);assert.equal(JSON.stringify(b),before);
+ b.gameMs=2500;draw();assert.equal(refundPool().filter(p=>p.active).length,0);
 });
 test('reduced motion retains immediate refund receipt, rejects invalid and irrelevant events, reset clears',()=>{
- const {b,fx,ctx,labels,pool,draw}=harness();factionOf(b,'P')!.orders!.readyAt.supply=9000;fx.observe(b);
+ const {b,fx,labels,pool,refundPool,draw}=harness();factionOf(b,'P')!.orders!.readyAt.supply=9000;fx.observe(b);
  const event={id:1,type:'capture' as const,atMs:0,targetId:b.camps[0]!.id,faction:'P' as const,cooldownRefundMs:4000,orderRefunds:{supply:4000}};
- fx.consume(b,{...event,atMs:NaN},false);fx.consume(b,{...event,faction:'E1'},false);assert.equal(pool().filter(p=>p.active).length,0);
- fx.consume(b,event,true);draw(true);assert.deepEqual(labels,['-4s']);assert.equal(pool().filter(p=>p.active&&p.kind!=='refund').length,0);fx.reset();assert.equal(pool().filter(p=>p.active).length,0);
+ fx.consume(b,{...event,atMs:NaN},false);fx.consume(b,{...event,faction:'E1'},false);assert.equal(pool().filter(p=>p.active).length,0);assert.equal(refundPool().filter(p=>p.active).length,0);
+ fx.consume(b,event,true);draw(true);assert.deepEqual(labels,['-4s']);assert.equal(pool().filter(p=>p.active).length,0);assert.equal(refundPool().filter(p=>p.active).length,1);fx.reset();assert.equal(pool().filter(p=>p.active).length,0);assert.equal(refundPool().filter(p=>p.active).length,0);
 });
-test('pool stays bounded under bursts and reserves slots for refunds',()=>{
- const {b,fx,pool}=harness(),city=b.camps[0]!;for(let i=0;i<500;i++)fx.consume(b,{id:i,type:'card',reason:'supply',faction:'P',atMs:0,targetId:city.id,amount:10},false);
+test('pool stays bounded under bursts and reserves dedicated refundPool for refunds',()=>{
+ const {b,fx,pool,refundPool}=harness(),city=b.camps[0]!;for(let i=0;i<500;i++)fx.consume(b,{id:i,type:'card',reason:'supply',faction:'P',atMs:0,targetId:city.id,amount:10},false);
  factionOf(b,'P')!.orders!.readyAt.march=9000;fx.observe(b);fx.consume(b,{id:501,type:'capture',faction:'P',atMs:0,targetId:city.id,cooldownRefundMs:4000,orderRefunds:{march:4000}},false);
- assert.equal(pool().length,STRATEGY_PARTICLE_LIMIT);assert.equal(pool().filter(p=>p.active&&p.kind==='refund').length,1); // only the authoritative march cooldown
+ assert.equal(pool().length,STRATEGY_PARTICLE_LIMIT);assert.equal(refundPool().length,STRATEGY_REFUND_LIMIT);assert.equal(refundPool().filter(p=>p.active&&p.kind==='refund').length,1); // only the authoritative march cooldown
 });
 test('real production drives one drum ring per second, including last tick; suppression is silent',()=>{
  const {b,fx,pool,draw}=harness(),city=b.camps.find(c=>c.owner==='P')!;city.garrison=1;
  const result=applyBattleAction(b,{kind:'card',cardId:'mobilize',faction:'P',sequence:1,targetId:city.id});assert.equal(result.ok,true);for(const e of result.events)fx.consume(b,e,false);
  const rings=()=>pool().filter(p=>p.active&&p.kind==='ring').map(p=>p.at);
  assert.deepEqual(rings(),[],'casting has not produced any soldiers yet');
- for(let t=1000;t<=6000;t+=1000){
+ for(let t=1000;t<=5000;t+=1000){
    draw();
    const batch=advanceBattle(b,t),first=batch.find(e=>e.type==='production'&&e.targetId===city.id)!;
    for(const e of batch)fx.consume(b,e,false);

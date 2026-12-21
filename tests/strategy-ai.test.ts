@@ -72,7 +72,7 @@ test('a coordinated attack waits for the second, slowed column before grading th
   advanceBattle(b,11518);assert.equal(target.owner,'E3');assert.equal(target.garrison,2);
 });
 
-function siege(garrison=28,current=true) {
+function siege(garrison=26,current=true) {
   const b=pass(current);
   // Isolate the first attack decision after the opening from earlier expansion.
   b.factions.forEach(f=>f.nextAiAtMs=f.id==='E3'?22900:60000);
@@ -82,20 +82,20 @@ function siege(garrison=28,current=true) {
   return b;
 }
 for(const order of ['feint','barrage'] as const)test(`AI prepares a short charge with ${order} on separate turns and pays both cooldowns`,()=>{
-  const b=siege(order==='barrage'?22:28),actor=factionOf(b,'E3')!,ready=actor.orders!.readyAt,seq=actor.lastActionSequence;
+  const b=siege(order==='barrage'?20:26),actor=factionOf(b,'E3')!,ready=actor.orders!.readyAt,seq=actor.lastActionSequence;
   if(order==='barrage')ready.feint=42000;
   const before=cloneBattle(b);
   const chosen=chooseAiAction(b,'E3');
   assert.ok(chosen?.kind==='card'&&chosen.cardId===order);
   assert.deepEqual(b,before);
-  const prep=advanceSimulation(b,26399).filter(e=>e.faction==='E3');
+  const prep=advanceSimulation(b,27099).filter(e=>e.faction==='E3');
   assert.deepEqual(prep.map(e=>[e.atMs,e.reason,e.targetId]),[[22900,order,'A02-N4']]);
   assert.equal(ready[order],22900+tacticCooldown(b,order));assert.equal(ready.march,0);
   assert.equal(actor.lastActionSequence,seq+1);
-  const resumed=cloneBattle(b),launch=advanceSimulation(b,26400).filter(e=>e.faction==='E3');
-  assert.deepEqual(launch.map(e=>[e.atMs,e.reason,e.targetId]),[[26400,'march','A02-N4']]);
-  assert.equal(ready.march,26400+tacticCooldown(b,'march'));assert.equal(actor.lastActionSequence,seq+2);
-  advanceSimulation(b,30087);advanceSimulation(resumed,30087);
+  const resumed=cloneBattle(b),launch=advanceSimulation(b,27100).filter(e=>e.faction==='E3');
+  assert.deepEqual(launch.map(e=>[e.atMs,e.reason,e.targetId]),[[27100,'march','A02-N4']]);
+  assert.equal(ready.march,27100+tacticCooldown(b,'march'));assert.equal(actor.lastActionSequence,seq+2);
+  advanceSimulation(b,30787);advanceSimulation(resumed,30787);
   assert.equal(camp(b,'N4').owner,'E3');assert.ok(camp(b,'N4').garrison>=2);
   assert.deepEqual(resumed,b);
 });
@@ -113,9 +113,9 @@ test('the AI skips wasted, unavailable and illegal setups, under the standard ru
 });
 
 test('a public reinforcement can cancel the follow-up without spending march',()=>{
-  const b=siege(32),target=camp(b,'N4');
+  const b=siege(26),target=camp(b,'N4');
   assert.ok(advanceSimulation(b,22900).some(e=>e.faction==='E3'&&e.reason==='feint'));
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:target.id,faction:'P',sequence:1}).ok);
-  assert.ok(!advanceSimulation(b,26400).some(e=>e.faction==='E3'&&e.type==='dispatch'));
+  assert.ok(!advanceSimulation(b,27100).some(e=>e.faction==='E3'&&e.type==='dispatch'));
   assert.equal(factionOf(b,'E3')!.orders!.readyAt.march,0);
 });

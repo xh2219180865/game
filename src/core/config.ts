@@ -18,11 +18,14 @@ export const ROAD_SPEED = {plain:100,post:120,mountain:75,ford:75} as const;
 export const MOVEMENT = { base:20, speedLimit:36 } as const;
 export const RAMPART = { durationMs:7000, reduction:45, suppressed:30, maximum:55 } as const;
 const recruitment=(seconds:number,perSecond:number)=>({durationMs:seconds*1000,perSecond,budget:seconds*perSecond} as const);
-export const MOBILIZE = recruitment(6,3);
+export const MOBILIZE = recruitment(5,3);
 export const MARCH = { multiplier:1.6, speedLimit:48, chargePercent:18, maximum:7, combinedPercent:35 } as const;
-export const RECALL = { multiplier:1.3, speedLimit:MARCH.speedLimit, guardMs:3000, reduction:20 } as const;
+export const RECALL = { multiplier:1.3, speedLimit:MARCH.speedLimit, guardMs:4000, reduction:30, regroupPercent:25, regroupMax:8 } as const;
 
 export const FEINT = { durationMs:7000, burnPerSecond:1 } as const;
+export const DEFECTION = { percent:35, maximum:12 } as const;
+export const SURRENDER = { durationMs:10000, percent:35, maximum:15, instantPercent:20, instantMin:3, instantMax:6 } as const;
+export const BREACH = { windowMs:6000 } as const;
 type Tuning=Pick<Battle,'tuningVersion'>;
 export const RECRUITMENT_RATE=fraction(MOBILIZE.perSecond);
 export function barrageLoss(rules:Tuning,garrison:number):number {
@@ -54,8 +57,10 @@ export function volleyDamage(count:number,owner?:Faction):number {
   return Math.floor(count*VOLLEY_PERCENT/100);
 }
 export const CAMP_RADIUS = 18;
-export function campCapacity(camp:Pick<Camp,'tier'>,owner?:Faction):number {
-  return BASE_CAPACITY[camp.tier];
+export function campCapacity(camp:Pick<Camp,'tier'>,owner?:Faction,b?:Pick<Battle,'playerBuffs'>):number {
+  const base=BASE_CAPACITY[camp.tier];
+  const bonus=owner?.id==='P'&&b?dailyBuffBonus(b.playerBuffs,'granary'):0;
+  return bonus?Math.floor(base*(100+bonus)/100):base;
 }
 
 export function naturalRate(camp: Camp, owner: Faction | undefined, atMs: number): Fraction {
@@ -63,7 +68,9 @@ export function naturalRate(camp: Camp, owner: Faction | undefined, atMs: number
   return multiply(CAMP_CONFIG[camp.type].rate,TIER_RATE[camp.tier]);
 }
 export function upgradeRule(b:Battle,camp:Pick<Camp,'tier'>,owner?:Faction) {
-  return UPGRADE[camp.tier as 1|2];
+  const base=UPGRADE[camp.tier as 1|2];
+  const thrift=owner?.id==='P'?dailyBuffBonus(b.playerBuffs,'thrift'):0;
+  return thrift?{threshold:base.threshold,cost:Math.max(1,Math.round(base.cost*(100-thrift)/100))}:base;
 }
 
 export function movementSpeed(b:Pick<Battle,'ruleRevision'> & Partial<Pick<Battle,'gameMs'|'topology'|'playerBuffs'>>,camp:Camp,owner:Faction,march=false,targetId?:string,roadSourceId=camp.id):number {

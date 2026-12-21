@@ -87,8 +87,9 @@ export function drawOrderMount(ctx:CanvasRenderingContext2D,x:number,y:number,w:
 const accents=UI.orders;
 export const CARD_STYLE:Record<ActiveCardId,{accent:keyof typeof accents;tag:'内政'|'兵势'|'筑城'}>={
   mobilize:{accent:'support',tag:'内政'},supply:{accent:'support',tag:'内政'},rampart:{accent:'support',tag:'筑城'},
-  feint:{accent:'offensive',tag:'兵势'},barrage:{accent:'offensive',tag:'兵势'},
+  feint:{accent:'offensive',tag:'兵势'},barrage:{accent:'offensive',tag:'兵势'},breach:{accent:'offensive',tag:'兵势'},
   march:{accent:'tactical',tag:'兵势'},recall:{accent:'tactical',tag:'兵势'},ambush:{accent:'tactical',tag:'兵势'},
+  defection:{accent:'tactical',tag:'兵势'},surrender:{accent:'tactical',tag:'兵势'},
 };
 
 const glows=new WeakMap<CanvasRenderingContext2D,Partial<Record<keyof typeof accents,CanvasGradient>>>();
@@ -199,18 +200,18 @@ export function drawOrderCooldown(c:CanvasRenderingContext2D,x:number,y:number,w
 const SHORT_CARD_NAME:Record<ActiveCardId,string>={
   mobilize:'征兵',march:'急行',supply:'补给',feint:'火攻',
   barrage:'箭雨',rampart:'拒马',recall:'回防',ambush:'伏击',
+  defection:'倒戈',surrender:'招降',breach:'拆城',
 };
 
 /** Stock, cooldown and input stay with GameView. */
 export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,id:ActiveCardId,selected:boolean,pressed:boolean,available:boolean,reduced=true,layout:'compact'|'wide'='wide',kind:AccessKind='charges',clock=0):void{
-  if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!['mobilize','march','supply','feint','barrage','rampart','recall','ambush'].includes(id))return;
+  if(![x,y,w,h,x+w,y+h+2].every(Number.isFinite)||w<40||h<40||!Object.prototype.hasOwnProperty.call(SHORT_CARD_NAME,id))return;
   const top=y+(pressed&&!reduced?2:0);
   ctx.save();
   if(pressed&&!reduced){ctx.translate(x+w/2,y+h/2);ctx.scale(.94,.94);ctx.translate(-x-w/2,-y-h/2);}
   if(layout==='compact'){
-    ctx.shadowColor='#100904B0';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
+    rounded(ctx,x+2,top+4,w-4,h-2,4);ctx.fillStyle='#10090488';ctx.fill();
     rounded(ctx,x+2,top+1,w-4,h-2,4);ctx.fillStyle='#21150E';ctx.fill();
-    ctx.shadowBlur=0;ctx.shadowOffsetY=0;
     drawOrderMaterial(ctx,x+2,top+1,w-4,h-2,kind,clock,reduced||!available,false);
     const labelH=14,inset=w>h?5:10;
     drawStrategyIllustration(ctx,x+5,top+inset,w-10,Math.max(18,h-inset-labelH-3),id,available?false:'cooldown',false);
@@ -220,12 +221,10 @@ export function drawOrderCard(ctx:CanvasRenderingContext2D,x:number,y:number,w:n
     ctx.fillStyle=available?'#FFE8B6':'#B8A890';
     ctx.fillText(SHORT_CARD_NAME[id],x+w/2,ly+labelH/2+.5,w-8);
   }else{
-    const nativeGray=!available&&typeof ctx.filter==='string';
-    if(nativeGray)ctx.filter='grayscale(100%)';
     drawOrderMount(ctx,x,top,w,h,!available);
     drawCardGround(ctx,x,top,w,h,id,!available);
     const size=Math.min(w*.36,h-12);
-    drawStrategyIllustration(ctx,x+6,top+(h-size)/2,size,size,id,!available&&!nativeGray);
+    drawStrategyIllustration(ctx,x+6,top+(h-size)/2,size,size,id,!available);
   }
   if(selected&&available)drawCardFocus(ctx,x,top,w,h);
   ctx.restore();

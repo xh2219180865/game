@@ -122,7 +122,6 @@ export function drawCityAbilityPulse(c:CanvasRenderingContext2D,p:Point,kind:Pas
   c.save();c.translate(p.x,p.y);c.scale(Math.max(.65,Math.min(1.15,scale)),Math.max(.65,Math.min(1.15,scale)));
   c.globalAlpha*=reduced?.85:Math.min(1,(age+35)/80)*(1-t);c.lineCap='round';
   if(kind==='grain'){
-    c.shadowColor='#B28542';c.shadowBlur=2;
     c.font='bold 14px sans-serif';c.textAlign='center';c.textBaseline='middle';
     c.fillStyle='#F4DEA3';c.strokeStyle='#503109';c.lineWidth=2.5;
     c.strokeText('+',0,-9-5*t);c.fillText('+',0,-9-5*t);
@@ -131,7 +130,6 @@ export function drawCityAbilityPulse(c:CanvasRenderingContext2D,p:Point,kind:Pas
     c.beginPath();c.ellipse(0,4,10+27*t,5+12*t,0,0,Math.PI*2);c.stroke();
   }else{
     const guard=kind==='guard',r=28+6*t;
-    c.shadowColor=guard?'#747C85':'#996229';c.shadowBlur=2;
     c.strokeStyle=guard?'#DBD7C6':'#E1BF87';c.lineWidth=2.5-1.2*t;
     c.beginPath();c.ellipse(0,-5,r,guard?r*.82:r*.48,0,.04,Math.PI-.04);c.stroke();
   }

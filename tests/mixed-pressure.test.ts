@@ -27,7 +27,7 @@ test('P04 H16: nine valid camps accept 256 mixed departures, two upgrades and te
     const used=events.filter(e=>e.faction===f.id&&(id==='march'?e.type==='dispatch'&&e.reason==='march':e.type==='card'&&e.reason===id)).length;
     assert.equal(used<=1,true);assert.equal(f.orders!.readyAt[id]>0,used===1);
   }
-  for(const c of b.camps){const recruited=c.mobilizeUntil>0;assert.equal(recruited,!!c.id.match(/-(P1|E[123])$/));assert.deepEqual(c.bonusBudget,fraction(recruited?18:0));}
+  for(const c of b.camps){const recruited=c.mobilizeUntil>0;assert.equal(recruited,!!c.id.match(/-(P1|E[123])$/));assert.deepEqual(c.bonusBudget,fraction(recruited?15:0));}
   assert.equal(b.camps.filter(c=>c.feintUntil===7000).length,2);
   assert.equal(b.camps.find(c=>c.id==='A01-N5')!.feintUntil,0);assert.equal(b.camps.find(c=>c.id==='A01-N5')!.nextShotAtMs,2000);
   const restored=JSON.parse(JSON.stringify(b));validateBattle(restored);assert.deepEqual(restored,b);
@@ -109,8 +109,8 @@ test('H16: mixed-pressure captures clear only captured effects while surviving s
   const {battle:live}=createMixedPressure();
   advanceBattle(live,6999);validateBattle(live);
   const home=live.camps.find(c=>c.id==='A01-E1')!;
-  assert.equal(home.feintUntil,7000);assert.equal(home.mobilizeUntil,13000);assert.deepEqual(home.bonusBudget,fraction(18));
+  assert.equal(home.feintUntil,7000);assert.equal(home.mobilizeUntil,12000);assert.deepEqual(home.bonusBudget,fraction(15));
   advanceBattle(live,7000);validateBattle(live);
-  assert.equal(home.feintUntil,0);assert.equal(home.mobilizeUntil,13000);assert.deepEqual(home.bonusBudget,fraction(18));
-  advanceBattle(live,8000);assert.deepEqual(home.bonusBudget,fraction(15));
+  assert.equal(home.feintUntil,0);assert.equal(home.mobilizeUntil,12000);assert.deepEqual(home.bonusBudget,fraction(15));
+  advanceBattle(live,8000);assert.deepEqual(home.bonusBudget,fraction(12));
 });

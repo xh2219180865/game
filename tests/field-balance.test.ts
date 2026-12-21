@@ -98,5 +98,5 @@ test('yellow targets a clear leader more aggressively without changing faction a
   const b=fresh();
   const t=get(b,'P1');t.garrison=50;
   for(const c of b.camps)if(!c.owner)c.owner='P';
-  assert.equal(strategicTargetBonus(b,'E3',t),72);assert.equal(strategicTargetBonus(b,'E1',t),60);
+  assert.equal(strategicTargetBonus(b,'E3',t),45);assert.equal(strategicTargetBonus(b,'E1',t),35);
 });

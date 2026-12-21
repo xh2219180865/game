@@ -73,7 +73,7 @@ test('F01: tower risk uses the actual route segment and excludes neutral or frie
 test('K07 K11 K13 K15: previews show actual capacity, duration and remaining budget',()=>{
   const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'cards'}),c=b.camps.find(c=>c.owner==='P')!,enemy=b.camps.find(c=>c.owner==='E1')!;
   c.garrison=41;assert.match(cardTargetPreview(b,'supply',c).message,/\+9 兵/);
-  c.mobilizeUntil=5000;c.bonusBudget=fraction(2);assert.match(cardTargetPreview(b,'mobilize',c).message,/增援 11秒 · \+20兵/);
+  c.mobilizeUntil=5000;c.bonusBudget=fraction(2);assert.match(cardTargetPreview(b,'mobilize',c).message,/增援 10秒 · \+17兵/);
   enemy.feintUntil=2000;assert.match(cardTargetPreview(b,'feint',enemy).message,/停产 9秒 · 烧兵/);
   assert.match(cardTargetPreview(b,'supply',c).message,/\+15 兵（56\/60）/);
   c.feintUntil=1000;assert.equal(cardTargetPreview(b,'mobilize',c).valid,false);assert.equal(cardTargetPreview(b,'feint',c).valid,false);

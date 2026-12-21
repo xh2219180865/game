@@ -9,7 +9,7 @@ import {
 } from './daily-buffs.ts';
 import {SELECTABLE_ACTIVE_IDS,TACTICS,validStrategyLoadout} from './tactics.ts';
 import type {Battlefield} from './topology.ts';
-import {battlePay} from './ranks.ts';
+import {applyRankOutcome,battlePay} from './ranks.ts';
 import type {ActiveCardId,Battle} from './types.ts';
 
 export const CARDS:Record<ActiveCardId,{name:string;description:string}>={
@@ -21,6 +21,9 @@ export const CARDS:Record<ActiveCardId,{name:string;description:string}>={
   march:{name:'兵贵神速',description:TACTICS.march.description},
   supply:{name:'奇兵天降',description:TACTICS.supply.description},
   feint:{name:'火烧连营',description:TACTICS.feint.description},
+  defection:{name:'临阵倒戈',description:TACTICS.defection.description},
+  surrender:{name:'招降纳叛',description:TACTICS.surrender.description},
+  breach:{name:'破壁拆城',description:TACTICS.breach.description},
 };
 
 export const DAY_MS=86_400_000;
@@ -63,6 +66,8 @@ export interface Profile {
   maxObservedTime:number;
   settings:typeof DEFAULT_SETTINGS;
   careerWins:number;
+  /** Rank progression points; deducts on defeat/forfeit/restart with current-rank floor. */
+  rankPoints?:number;
   coins:number;
   /** Natural results in settlement order, oldest first. */
   recentResults:boolean[];
@@ -80,6 +85,9 @@ export interface Profile {
   activeMatch:Match|null;
   latestResult:Settlement|null;
   choice:Choice|null;
+}
+export function rankPointsOf(p:Pick<Profile,'careerWins'|'rankPoints'>):number{
+  return p.rankPoints??p.careerWins;
 }
 export const RECENT_MATCHES=10;
 export const INTERSTITIAL_GAMES=3;
@@ -205,7 +213,8 @@ export function settleMatch(p:Profile,id:string,random:()=>number):Settlement{
   const b=p.activeMatch?.battle;
   if(!b||b.id!==id||b.status!=='finished'||!b.result||p.choice)throw Error('对局尚未结束');
   const won=b.result.independentWinner==='P',firstWin=won&&!p.wonBefore;
-  const coinsEarned=battlePay(p.careerWins,won).total;
+  const openingPoints=rankPointsOf(p);
+  const coinsEarned=battlePay(openingPoints,won).total;
   if(!Number.isSafeInteger(p.coins+coinsEarned)||!Number.isSafeInteger(p.careerWins+Number(won)))throw Error('战绩或金币超出范围');
   const {camps,troops}=b.result.stats.find(row=>row.faction==='P')!;
   if(won){
@@ -216,6 +225,7 @@ export function settleMatch(p:Profile,id:string,random:()=>number):Settlement{
     p.dryWins=options.every(o=>o.kind==='charges')?Math.min(DRY_LIMIT,p.dryWins+1):0;
     p.choice={id,options};
   }
+  p.rankPoints=applyRankOutcome(openingPoints,won);
   p.shop={matchId:id,offers:rollShop(p,random)};
   p.coins+=coinsEarned;
   p.recentResults=[...p.recentResults,won].slice(-RECENT_MATCHES);

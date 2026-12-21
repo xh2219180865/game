@@ -98,7 +98,7 @@ async function exercisePackagedGame(source:string){
   for(const [width,height,left] of [[390,844,294],[375,812,278],[375,667,278],[360,780,263],[360,780,258]] as const){
     const menu={top:48,bottom:82,left};
     const home=await boot(menu,width,height,new Map());
-    assert.ok(home.tops.get('夺城令')!>=menu.bottom);
+    assert.ok(home.tops.get('点兵破城')!>=menu.bottom);
     home.tap('策略库',width/2);await home.frame();
     assert.ok(home.targets.get('策略库')!<menu.bottom,'menu still shares the guide row');
     for(const won of [false,true]){

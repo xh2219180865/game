@@ -19,7 +19,6 @@ export function drawCityAbilityBadge(c:CanvasRenderingContext2D,p:Point,kind:Cit
   const size=PLAQUE_ABILITY_WIDTH,half=size/2,side=size-4;
   drawPlaqueFrame(c,-half,-half,size,size);
   if(suppressed)c.globalAlpha*=.4;
-  c.shadowColor=PLAQUE.ink;c.shadowBlur=2;c.shadowOffsetX=0;c.shadowOffsetY=1;
   if(!drawArt(c,`badge-${kind}`,-side/2,-side/2,side,side)&&!drawArt(c,kind,-side/2,-side/2,side,side)){
     c.font='bold '+Math.min(size-7,side/label.length)+'px '+displayFont();
     c.textAlign='center';c.textBaseline='middle';c.fillStyle=UI.text.title;
@@ -50,13 +49,7 @@ export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,
   if(![x,y,size].every(Number.isFinite)||size<=0)return;
   const footprint=camp.type==='archery'?.66:camp.type==='relay'?1.13:1;
   drawGarrisonShadow(c,x,y+size*.74,CAMP_ART_BOX[camp.tier].width*size/52*footprint);
-  // Use the transparent roofline as the mask, with no extra sprite pass.
-  c.save();
-  const cold=mapId==='A02',sand=mapId==='A03';
-  c.shadowColor=cold?'#35475A99':sand?'#975D27A8':UI.field.shadow;
-  c.shadowOffsetX=size*.05;c.shadowOffsetY=size*.055;c.shadowBlur=size*.07;
   drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson',mapId);
-  c.restore();
 }
 export function hasActiveGarrison(b:Battle,camp:Camp):boolean{
   return !!camp.owner&&camp.garrison>0&&camp.feintUntil<=b.gameMs;
@@ -135,9 +128,10 @@ export function upgradeTapRect({x,y,scale=1}:Point&{scale?:number}):Rect{
 
 export function drawUpgradeArrow(c:CanvasRenderingContext2D,{x,y,w,h}:Rect,clock:number,reduced:boolean,pressed=false):void{
   c.save();
-  c.shadowColor=pressed?'#FFF6CC':PLAQUE.upgrade;
-  c.shadowBlur=pressed?3.5:reduced?2:2+.65*Math.sin(clock/420);
-  c.shadowOffsetX=0;c.shadowOffsetY=0;
+  const pulse=pressed?.42:reduced?.22:.22+.08*Math.sin(clock/420);
+  c.fillStyle=pressed?'#FFF6CC':'#FFE08A';c.globalAlpha*=pulse;
+  c.beginPath();c.arc(x+w/2,y+h/2,Math.max(w,h)*.56,0,Math.PI*2);c.fill();
+  c.globalAlpha=1;
   if(!drawArt(c,'upgrade-arrow',x,y,w,h)){
     c.font=`bold ${h}px sans-serif`;c.textAlign='center';c.textBaseline='middle';
     c.lineWidth=3;c.strokeStyle=PLAQUE.ink;c.fillStyle=PLAQUE.upgrade;

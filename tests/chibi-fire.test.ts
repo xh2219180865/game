@@ -13,7 +13,7 @@ const ship=(b:Battle,n:number)=>b.camps.find(c=>c.id===id(n))!;
 function fleet(){
   const b=createBattle('A05',{strategyLoadout:BASE_ACTIVE_IDS,id:'fleet'});
   for(const f of b.factions){f.nextAiAtMs=Number.MAX_SAFE_INTEGER;f.orders!.equipped=[...BASE_ACTIVE_IDS];} // physics-only fleet
-  for(const n of [5,6,7,8])ship(b,n).owner='E1';
+  for(const n of [5,6,7,8]){ship(b,n).owner='E1';ship(b,n).garrison=8;}
   return b;
 }
 function fire(b:Battle,n:number,faction:FactionId='P'){

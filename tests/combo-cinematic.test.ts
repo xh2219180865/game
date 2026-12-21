@@ -91,11 +91,11 @@ test('six combo effects have distinct artwork, freeze with game time and end at 
   assert.equal(effects.size,6);
 });
 
-test('combo hits peak at 1–1.5px, queue reserves the next effect before drawing, and quiet mode never shakes',()=>{
+test('combo hits peak at 1.8–2.3px, queue reserves the next effect before drawing, and quiet mode never shakes',()=>{
   const fx=new ComboCinematic(),b=createBattle('A01',{id:'queued'});
   fx.consume(b,[{type:'card',id:1,atMs:0,combo:'raid'},{type:'card',id:2,atMs:0,combo:'firestorm'}]);
-  const peak=Math.max(...Array.from({length:150},(_,t)=>Math.abs(fx.shake(t,false))));
-  assert.ok(peak>=1&&peak<=1.5);assert.equal(fx.shake(11,true),0);assert.equal(fx.shake(150,false),0);
+  const peak=Math.max(...Array.from({length:220},(_,t)=>Math.abs(fx.shake(t,false))));
+  assert.ok(peak>=1.8&&peak<=2.3);assert.equal(fx.shake(11,true),0);assert.equal(fx.shake(220,false),0);
   assert.equal(fx.slots(1199),7);assert.equal(fx.slots(1200),14);assert.equal(fx.slots(2400),0);
 });
 

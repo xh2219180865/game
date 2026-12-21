@@ -76,14 +76,14 @@ test('obsolete rule selectors cannot launch a battle',()=>{
   for(const ruleRevision of ['1.5','1.6','1.7'])assert.throws(()=>createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'invalid',ruleRevision}),RangeError);
 });
 
-test('new AI waits eight seconds and acts at staggered 3.5 second intervals',()=>{
+test('new AI waits nine seconds and acts at staggered 4.5 second opening intervals',()=>{
   const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'ai-clock'}),actors=b.factions.filter(f=>f.id!=='P');
-  assert.deepEqual(actors.map(f=>f.nextAiAtMs),[8000,8700,9400]);
-  advanceSimulation(b,7999);assert.deepEqual(actors.map(f=>f.lastActionSequence),[0,0,0]);
-  advanceSimulation(b,8000);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,0,0]);
-  advanceSimulation(b,8700);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,1,0]);
-  advanceSimulation(b,9400);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,1,1]);
-  assert.deepEqual(actors.map(f=>f.nextAiAtMs),[11500,12200,12900]);
+  assert.deepEqual(actors.map(f=>f.nextAiAtMs),[9000,9800,10600]);
+  advanceSimulation(b,8999);assert.deepEqual(actors.map(f=>f.lastActionSequence),[0,0,0]);
+  advanceSimulation(b,9000);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,0,0]);
+  advanceSimulation(b,9800);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,1,0]);
+  advanceSimulation(b,10600);assert.deepEqual(actors.map(f=>f.lastActionSequence),[1,1,1]);
+  assert.deepEqual(actors.map(f=>f.nextAiAtMs),[13500,14300,15100]);
 });
 
 test('AI sees an incoming threat and rescues over a real adjacent road',()=>{

@@ -2,7 +2,7 @@ import { defenseMultiplier, drumBonus, weaponOf, weaponRange } from '../core/cit
 import { orderReady } from '../core/tactics.ts';
 import { CARDS } from '../core/progress.ts';
 import { barrageVictims, factionOf, reinforcementPlan } from '../core/battle.ts';
-import { barrageLoss, chargeDamage, MOBILIZE, RAMPART, FEINT, CAMP_CONFIG, CAMP_RADIUS, movementSpeed, volleyDamage } from '../core/config.ts';
+import { barrageLoss, chargeDamage, MOBILIZE, RAMPART, FEINT, SURRENDER, CAMP_CONFIG, CAMP_RADIUS, campCapacity, movementSpeed, volleyDamage } from '../core/config.ts';
 import { dispatchRoute, passesThrough } from '../core/dispatch.ts';
 import { ambushRadius, roadId } from '../core/maneuvers.ts';
 import { connected } from '../core/maps.ts';
@@ -67,7 +67,7 @@ export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:bool
     volleyDamage:source.type==='archery'?volleyDamage(sent,actor):null};
 }
 export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,target:Camp):{valid:boolean;message:string} {
-  if(id==='recall'||id==='ambush')return {valid:false,message:id==='recall'?'选己方在途军':'选道路'};
+  if(id==='recall'||id==='ambush'||id==='defection')return {valid:false,message:id==='recall'?'选己方在途军':id==='defection'?'选敌方在途军':'选道路'};
   const actor=factionOf(b,'P')!;
   if(b.status!=='running'||actor.eliminated)return {valid:false,message:'当前不可用'};
   if(!orderReady(b,actor,id))return {valid:false,message:'冷却中'};
@@ -79,6 +79,19 @@ export function cardTargetPreview(b:Battle,id:Exclude<ActiveCardId,'march'>,targ
     if(!target.garrison&&!victims.length)return {valid:false,message:'无目标敌军'};
     const splash=victims.length?`，溅射 −${victims.reduce((total,v)=>total+v.loss,0)}`:'';
     return {valid:true,message:`守军 −${barrageLoss(b,target.garrison)}${splash}`};
+  }
+  if(id==='surrender'){
+    if(!target.owner||target.owner==='P')return {valid:false,message:'选敌城'};
+    if((target.surrenderUntil??0)>b.gameMs&&target.surrenderFaction==='P')return {valid:false,message:'已挂招降'};
+    return {valid:true,message:`招降 ${SURRENDER.durationMs/1000}秒 · 破城收编 ${SURRENDER.percent}%`};
+  }
+  if(id==='breach'){
+    if(!target.owner||target.owner==='P')return {valid:false,message:'选敌城'};
+    if(target.tier<=1)return {valid:false,message:'仅限2或3级敌城'};
+    const nextTier=target.tier===3?2:1;
+    const newCap=campCapacity({...target,tier:nextTier},factionOf(b,target.owner),b);
+    const dispersed=Math.max(0,target.garrison-newCap);
+    return {valid:true,message:`降为 ${nextTier} 级${dispersed?` · 溃散 −${dispersed} 兵`:''}`};
   }
   if(id==='rampart')return target.owner==='P'&&target.feintUntil<=b.gameMs&&(target.rampartUntil??0)<=b.gameMs?{valid:true,message:`减伤 ${(10000-defenseMultiplier(b,target,true,Math.max(1,target.garrison)))/100}% · ${RAMPART.durationMs/1000}秒`}:{valid:false,message:target.owner!=='P'?'选己城':target.feintUntil>b.gameMs?'火攻压制中':'已生效'};
   if(id==='feint')return target.owner&&target.owner!=='P'

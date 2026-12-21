@@ -152,8 +152,7 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
   }
   ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
   const text=String(value);
-  ctx.shadowColor=PLAQUE.ink;ctx.shadowBlur=1;ctx.shadowOffsetX=0;ctx.shadowOffsetY=1;
-  ctx.lineJoin='round';ctx.lineWidth=3.2;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(text,0,0,2*radius-5);
+  ctx.lineJoin='round';ctx.lineWidth=3.4;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(text,0,.5,2*radius-5);
   ctx.fillStyle='#FFF3D9';ctx.fillText(text,0,0,2*radius-5);
   ctx.restore();
 }
@@ -170,10 +169,7 @@ export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:Troo
   const stride=Number.isFinite(step)?Math.max(-1,Math.min(1,step)):0,lift=Number.isFinite(bowLift)?Math.max(0,Math.min(2,bowLift)):0;
   ctx.save();ctx.translate(x,y);ctx.scale(scale*(Number.isFinite(facing)&&facing<0?-1:1),scale);
   // Add white through the original PNG silhouette, with no second sprite or particle.
-  if(flash){
-    ctx.globalCompositeOperation='lighter';ctx.shadowColor='#FFF';ctx.shadowBlur=2;
-    ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
-  }
+  if(flash)ctx.globalCompositeOperation='lighter';
   const mounted=marching&&type==='cavalry';
   if(mounted)ctx.scale(1.14,1.14);
   const frame=(Number.isFinite(walkFrame)?Math.max(0,Math.min(5,Math.floor(walkFrame))):0) as 0|1|2|3|4|5;
@@ -194,8 +190,8 @@ export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:Troo
     // Both animation and static art failed. Keep the formation readable, including mirrored marches.
     ctx.scale(facing<0?-1:1,1);
     ctx.font='bold 15px '+displayFont();ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillStyle=factionColor(id);ctx.shadowColor=PLAQUE.ink;ctx.shadowBlur=1;
-    ctx.fillText(TROOP_LABELS[type],0,-4);
+    ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(TROOP_LABELS[type],0,-4);
+    ctx.fillStyle=factionColor(id);ctx.fillText(TROOP_LABELS[type],0,-4);
   }
   ctx.restore();ctx.restore();
 }

@@ -13,12 +13,12 @@ function board(sides:SideCount,pool:MatchPool){
 
 test('match clocks change both opening and regular intervals and keep the opening stagger',()=>{
   for(const sides of [2,3,4] as const){
-    const base=policyConfig(sides);
-    for(const [pool,scale] of [['relaxed',1.25],['standard',1],['challenge',.88]] as const){
+    const base=policyConfig(sides),relief=sides===2?1.28:1.30,chal=sides===2?.82:.86;
+    for(const [pool,scale] of [['relaxed',relief],['standard',1],['challenge',chal]] as const){
       const b=board(sides,pool),first=factionOf(b,'E1')!;
-      const at=pool==='relaxed'?(sides===2?12000:10000):base.firstAt;
+      const at=pool==='relaxed'?Math.round(base.firstAt*scale/1000)*1000:base.firstAt;
       assert.equal(first.nextAiAtMs,at);
-      if(sides>2)assert.equal(factionOf(b,'E2')!.nextAiAtMs,at+(pool==='relaxed'?875:700));
+      if(sides>2)assert.equal(factionOf(b,'E2')!.nextAiAtMs,at+(pool==='relaxed'?Math.round(base.stagger*scale):base.stagger));
       assert.equal(aiInterval(b,base.openingUntil-1),Math.round(base.openingInterval*scale));
       assert.equal(aiInterval(b,base.openingUntil),Math.round(base.interval*scale));
       advanceSimulation(b,at-1);
@@ -46,7 +46,7 @@ test('a saved pool is exclusive with legacy stages and survives uneven frame bou
 test('every pool keeps limited pressure on a leading player and eases off when trailing',()=>{
   for(const pool of ['relaxed','standard','challenge'] as const){
     const b=board(2,pool),player=b.camps.find(c=>c.owner==='P')!;
-    for(const [troops,delta] of [[40,12],[20,0],[10,-12]] as const){
+    for(const [troops,delta] of [[40,8],[20,0],[10,-12]] as const){
       player.garrison=troops;
       const base=strategicTargetBonus({...b,topology:undefined},'E1',player);
       assert.equal(strategicTargetBonus(b,'E1',player),base+delta);

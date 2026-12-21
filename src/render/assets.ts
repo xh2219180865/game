@@ -19,9 +19,14 @@ export const ART_SOURCES = {
   'terrain-plains':'assets/art/field-plains.jpg',
   'terrain-snow':'assets/art/field-snow.jpg',
   'terrain-desert':'assets/art/field-desert.jpg',
+  'terrain-marsh':'assets/art/field-marsh.jpg',
+  'terrain-autumn':'assets/art/field-autumn.jpg',
+  'terrain-night':'assets/art/field-night.jpg',
   cards:'assets/art/strategy-props.png',
   orders:'assets/art/strategy-orders.png',
+  'orders-extra':'assets/art/strategy-orders-extra.jpg',
   'daily-buffs':'assets/art/strategy-daily.png',
+  'daily-buffs-extra':'assets/art/strategy-daily-extra.jpg',
   battlefield:'assets/art/siege-camps.png',
   sample:'assets/art/warfront-infantry.png',
   motion:'assets/art/warfront-foot.png',
@@ -141,7 +146,7 @@ register('fx-flame','cards',576,288,[522,198,48,36]);
 register('flag-victory','rank-banners',768,512,[309,260,148,248]);
 register('flag-promotion','rank-banners',768,512,[574,260,134,248]);
 register('flag-defeat','rank-banners',768,512,[56,4,148,248]);
-export type ArtId=Painting|keyof typeof COURT|SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|keyof typeof DAILY_BUFF_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|keyof typeof FLAG_COLUMNS|`${keyof typeof FLAG_COLUMNS}-${1|2}`|'silk-texture';
+export type ArtId=Painting|keyof typeof COURT|SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|keyof typeof ORDER_EXTRA_CROPS|keyof typeof DAILY_BUFF_CROPS|keyof typeof DAILY_BUFF_EXTRA_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|keyof typeof FLAG_COLUMNS|`${keyof typeof FLAG_COLUMNS}-${1|2}`|'silk-texture';
 export type ArtImage=Pick<HTMLImageElement,'src'|'width'|'height'|'onload'|'onerror'>;
 export type ArtImageFactory=()=>ArtImage;
 type SourceState={image:ArtImage|null;loading:Promise<void>|null;failed:boolean};
@@ -154,9 +159,20 @@ const ORDER_CROPS={
   'card-recall':[5/320,167/320,147/320,146/320],
   'card-ambush':[161/320,166/320,156/320,144/320],
 } as const;
+const ORDER_EXTRA_CROPS={
+  'card-defection':[0,0,1/3,1],
+  'card-surrender':[1/3,0,1/3,1],
+  'card-breach':[2/3,0,1/3,1],
+} as const;
 const DAILY_BUFF_CROPS={
   'buff-strike':[0,0,0.5,1],
   'buff-cooldown':[0.5,0,0.5,1],
+} as const;
+const DAILY_BUFF_EXTRA_CROPS={
+  'buff-spoils':[0,0,0.5,0.5],
+  'buff-thrift':[0.5,0,0.5,0.5],
+  'buff-granary':[0,0.5,0.5,0.5],
+  'buff-ordnance':[0.5,0.5,0.5,0.5],
 } as const;
 let imageFactory:ArtImageFactory|undefined;
 let artRevision=0;
@@ -310,7 +326,6 @@ export function drawCityAttachment(ctx:CanvasRenderingContext2D,kind:CampType|Ci
     drawContactShadow(ctx,x+size*.04,bottom-size*.1,size*(kind==='tower'?.34:.50));
   }
   ctx.globalAlpha*=.96;
-  ctx.shadowColor='#27190788';ctx.shadowBlur=2;ctx.shadowOffsetX=1;ctx.shadowOffsetY=1.5;
   const drawn=drawArt(ctx,kind,x-size/2,bottom-size,size,size,'bottom');
   ctx.restore();return drawn;
 }
@@ -342,11 +357,13 @@ export function drawArt(ctx:CanvasRenderingContext2D,id:ArtId,x:number,y:number,
   const motion=Object.prototype.hasOwnProperty.call(TROOP_MOTION_CROPS,id)?TROOP_MOTION_CROPS[id as MotionSpriteId]:undefined;
   const landform=Object.prototype.hasOwnProperty.call(LANDFORM_SPRITE_CROPS,id)?LANDFORM_SPRITE_CROPS[id as LandformSpriteId]:undefined;
   const order=Object.prototype.hasOwnProperty.call(ORDER_CROPS,id)?ORDER_CROPS[id as keyof typeof ORDER_CROPS]:undefined;
+  const orderExtra=Object.prototype.hasOwnProperty.call(ORDER_EXTRA_CROPS,id)?ORDER_EXTRA_CROPS[id as keyof typeof ORDER_EXTRA_CROPS]:undefined;
   const dailyBuff=Object.prototype.hasOwnProperty.call(DAILY_BUFF_CROPS,id)?DAILY_BUFF_CROPS[id as keyof typeof DAILY_BUFF_CROPS]:undefined;
+  const dailyBuffExtra=Object.prototype.hasOwnProperty.call(DAILY_BUFF_EXTRA_CROPS,id)?DAILY_BUFF_EXTRA_CROPS[id as keyof typeof DAILY_BUFF_EXTRA_CROPS]:undefined;
   // Reuse the unmarked centre of the silk map; no extra bitmap or baked text.
   const silk=id==='silk-texture';
-  const sprite=silk?[.16,.25,.60,.43]:order??dailyBuff??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
-  const crop=sprite?{source:silk?'war-table' as const:order?'orders' as const:dailyBuff?'daily-buffs' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
+  const sprite=silk?[.16,.25,.60,.43]:order??orderExtra??dailyBuff??dailyBuffExtra??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
+  const crop=sprite?{source:silk?'war-table' as const:order?'orders' as const:orderExtra?'orders-extra' as const:dailyBuff?'daily-buffs' as const:dailyBuffExtra?'daily-buffs-extra' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
   const state=states.get(crop.source),image=state?.image;if(!image)return false;
   let sw=image.width/crop.columns,sh=image.height/crop.rows,sx=crop.column*sw,sy=crop.row*sh;
   if(sprite){[sx,sy,sw,sh]=[sprite[0]*image.width,sprite[1]*image.height,sprite[2]*image.width,sprite[3]*image.height];}

@@ -40,7 +40,7 @@ test('city abilities: grain boosts natural production only, including exact spli
   assert.equal(asNumber(productionRate(b,c,factionOf(b,'P'),0)),1.17);
   applyBattleAction(b,{kind:'card',cardId:'mobilize',faction:'P',sequence:1,targetId:c.id});
   const split=structuredClone(b);advanceBattle(b,6000);for(let t=17;t<6000;t+=17)advanceBattle(split,t);advanceBattle(split,6000);
-  assert.deepEqual(split,b);assert.equal(c.garrison,45);assert.equal(b.strategyStats!.recruits,18);
+  assert.deepEqual(split,b);assert.equal(c.garrison,42);assert.equal(b.strategyStats!.recruits,15);
   const neutral=b.camps.find(c=>!c.owner)!;assert.equal(asNumber(productionRate(b,neutral,undefined,0)),0);
 });
 
@@ -113,7 +113,7 @@ test('city abilities: new orders have no two-card restriction; duplicate/cooling
   for(const id of ['mobilize','march','supply','feint'] as const)assert.equal(orderReady(b,p,id),true);
   const before=structuredClone(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:'missing',faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:1}).ok,true);
-  assert.equal(orderReady(b,p,'supply'),false);assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(p.orders!.readyAt.supply,24000);
+  assert.equal(orderReady(b,p,'supply'),false);assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(p.orders!.readyAt.supply,28000);
   const used=structuredClone(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'supply',targetId:c.id,faction:'P',sequence:2}).ok,false);assert.deepEqual(b,used);
   b.status='paused';const paused=structuredClone(b);advanceBattle(b,5000);assert.deepEqual(b,paused);validateBattle(b);
 });
@@ -164,7 +164,7 @@ test('open strategies: rampart works at full capacity, expires exactly and stack
 test('open strategies: failed new casts and malformed new cooldowns cannot change or bypass rules',()=>{
   const b=fresh(),c=b.camps.find(c=>c.owner==='P')!;c.feintUntil=6000;const before=structuredClone(b);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'rampart',targetId:c.id,faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
-  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=9001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
+  for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=11001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
   const old=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'old-orders',ruleRevision:'1.8'}),oldBefore=structuredClone(old);
   assert.equal(applyBattleAction(old,{kind:'card',cardId:'barrage',targetId:'A01-E1',faction:'P',sequence:1}).ok,false);assert.deepEqual(old,oldBefore);
 });

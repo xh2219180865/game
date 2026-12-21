@@ -1,4 +1,4 @@
-# 夺城令 · 开发进度
+# 点兵破城 · 开发进度
 
 [现行玩法](readme.md) · [接手流程](workflows/README.md)
 

@@ -169,12 +169,16 @@ test('daily buffs apply silently on the field and all five remain in the catalog
   const guideTexts = d.texts.map(t => t.text);
   assert.ok(guideTexts.includes('主动策略') && guideTexts.includes('日卡加成'));
   assert.doesNotMatch(guideTexts.join(''),/未激活|已上阵|×\d|\d+\/\d+\s*层/);
+  const seenRegions=new Map(v.regions.map(r=>[r.id,r]));
+  v.wheel(1000);v.draw(12);
+  for(const r of v.regions)seenRegions.set(r.id,r);
   for(const id of DAILY_BUFF_IDS){
-    const entry=v.regions.find(r=>r.id==='daily-buff-'+id);
-    assert.ok(entry?.label.includes(DAILY_BUFFS[id].role));
+    const entry=seenRegions.get('daily-buff-'+id);
+    assert.ok(entry?.label.includes(DAILY_BUFFS[id].role),`missing ${id}`);
   }
+  v.wheel(-1000);v.draw(13);
   for (const name of ['休养生息', '长驱直入', '以逸待劳', '破釜沉舟', '运筹帷幄']) {
-    assert.ok(guideTexts.some(t => t.includes(name)), `missing ${name} in library`);
+    assert.ok(guideTexts.some(t => t.includes(name)) || d.texts.some(t => t.text.includes(name)), `missing ${name} in library`);
   }
 
   v.regions.find(r=>r.id==='daily-buff-prod')!.run();

@@ -1,3 +1,4 @@
+import {DECISIVE_START_MS} from '../src/core/pace.ts';
 import {SELECTABLE_ACTIVE_IDS} from '../src/core/tactics.ts';
 import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import { ART_SOURCES } from '../src/render/assets.ts';
@@ -59,7 +60,7 @@ test(`simultaneous bursts with ${ids.length} cards saturate fixed slots without 
   impacts.reset();shots.reset();strategy.reset();assert.deepEqual(active(),[0,0,0]);
 });
 test(`decisive: crossing shows one 1.2s banner, restore is silent`,()=>{
-  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'phase',ruleRevision:'1.8'}),phase=new DecisiveAtmosphere(),at=120000;
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'phase',ruleRevision:'1.8'}),phase=new DecisiveAtmosphere(),at=DECISIVE_START_MS;
   b.gameMs=at-1;phase.update(b);b.gameMs=at;phase.update(b);assert.equal(phase.bannerAge(at),0);
   phase.update(b);assert.equal(phase.bannerAge(at+1199),1199);assert.equal(phase.bannerAge(at+1200),null);
   phase.reset();phase.update(b);assert.equal(phase.bannerAge(at),null);
@@ -156,8 +157,8 @@ test('hostile contact brightens only the building for 150 game ms; quiet and fri
 
 test('decisive: a delayed render still shows the full notice once',()=>{
   const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'late-phase',ruleRevision:'1.8'}),phase=new DecisiveAtmosphere();
-  b.gameMs=119999;phase.update(b);b.gameMs=138000;phase.update(b);assert.equal(phase.bannerAge(b.gameMs),0);
-  phase.update(b);assert.equal(phase.bannerAge(139199),1199);assert.equal(phase.bannerAge(139200),null);
+  b.gameMs=DECISIVE_START_MS-1;phase.update(b);b.gameMs=DECISIVE_START_MS+18000;phase.update(b);assert.equal(phase.bannerAge(b.gameMs),0);
+  phase.update(b);assert.equal(phase.bannerAge(b.gameMs+1199),1199);assert.equal(phase.bannerAge(b.gameMs+1200),null);
 });
 
 test('decisive edge beacon persists after banner fades and stays static in reduced motion',()=>{

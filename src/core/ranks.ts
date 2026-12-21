@@ -19,6 +19,12 @@ export function rankProgress(wins:number){
     progress:next?(wins-current.wins)/(next.wins-current.wins):1};
 }
 
+export function applyRankOutcome(points:number,won:boolean):number{
+  const {current,next}=rankProgress(points);
+  if(won)return points+1;
+  return next?Math.max(current.wins,points-1):points;
+}
+
 // Promotion changes the rate from the next battle onwards.
 export function battlePay(openingWins:number,won:boolean){
   const {current}=rankProgress(openingWins);

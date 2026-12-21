@@ -92,16 +92,18 @@ for(const topology of [{version:7,template:'pass',seed:202},{version:10,template
   });
 }
 
-test('the arrow keeps its position, freezes its shadow in reduced motion and brightens on press',async()=>{
+test('the arrow keeps its position, freezes its halo in reduced motion and brightens on press without shadowBlur',async()=>{
   await loadArt(()=>{
     const image:ArtImage={width:96,height:96,onload:null,onerror:null,src:''};
     queueMicrotask(()=>image.onload?.(new Event('load')));
     return image;
   });
-  const d=canvasRecorder(),frames:{color:string;blur:number;rect:number[]}[]=[];
+  const d=canvasRecorder(),frames:{color:string;alpha:number;blur:number;rect:number[]}[]=[];
+  let haloColor='',haloAlpha=0;
+  d.ctx.fill=()=>{haloColor=String(d.ctx.fillStyle);haloAlpha=d.ctx.globalAlpha;};
   d.ctx.drawImage=((image:HTMLImageElement,...args:number[])=>{
     assert.equal(image.src,ART_SOURCES['upgrade-arrow']);
-    frames.push({color:d.ctx.shadowColor,blur:d.ctx.shadowBlur,rect:args.slice(-4)});
+    frames.push({color:haloColor,alpha:haloAlpha,blur:typeof d.ctx.shadowBlur==='number'?d.ctx.shadowBlur:0,rect:args.slice(-4)});
   }) as typeof d.ctx.drawImage;
   const arrow=upgradeArrowRect({x:100,y:100});
   for(const reduced of [false,true])for(const clock of [0,450]){
@@ -111,10 +113,10 @@ test('the arrow keeps its position, freezes its shadow in reduced motion and bri
   drawUpgradeArrow(d.ctx,arrow,450,true,true);
   assert.equal(d.depth(),0);
   assert.equal(frames.length,5);
-  for(const frame of frames)assert.deepEqual(frame.rect,[108,74,16,16]);
-  assert.notEqual(frames[0]!.blur,frames[1]!.blur);assert.deepEqual(frames[2],frames[3]);
-  assert.ok(frames.slice(0,4).every(frame=>frame.color===PLAQUE.upgrade));
-  assert.equal(frames[4]!.color,'#FFF6CC');assert.ok(frames[4]!.blur>frames[2]!.blur);
+  for(const frame of frames){assert.deepEqual(frame.rect,[108,74,16,16]);assert.ok(typeof frame.blur!=='number'||frame.blur===0);}
+  assert.notEqual(frames[0]!.alpha,frames[1]!.alpha);assert.deepEqual(frames[2],frames[3]);
+  assert.ok(frames.slice(0,4).every(frame=>frame.color==='#FFE08A'));
+  assert.equal(frames[4]!.color,'#FFF6CC');assert.ok(frames[4]!.alpha>frames[2]!.alpha);
 });
 
 test('legacy double tap preference does not suppress a single upgrade and its cost',async()=>{

@@ -11,7 +11,14 @@ import { terrainPalette } from '../src/render/terrain.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 import { loadPaintedFixture } from './painted-fixture.ts';
 
-const cases=[[2,'A01','terrain-plains'],[1,'A02','terrain-snow'],[4,'A03','terrain-desert']] as const;
+const cases=[
+  [2,'A01','terrain-plains'],
+  [8,'A02','terrain-snow'],
+  [0,'A03','terrain-desert'],
+  [9,'marsh','terrain-marsh'],
+  [7,'autumn','terrain-autumn'],
+  [4,'night','terrain-night'],
+] as const;
 const sides=[2,3,4] as const;
 
 test('pooled terrain is reproducible across sides and pools, while existing maps keep their own art',()=>{

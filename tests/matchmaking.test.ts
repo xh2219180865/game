@@ -46,8 +46,8 @@ test('only missing history is initialized on previous v4 saves, preserving the a
 test('weighted draws cover the supported layouts and all terrains without forcing a rotation',()=>{
   const groups=[
     ['relaxed',[.70,.30,0],['2:7','2:8','3:9']],
-    ['standard',[.30,.40,.30],['2:7','2:8','2:9','3:9','3:10','4:9']],
-    ['challenge',[.10,.45,.45],['2:7','2:8','2:9','3:10','4:9','4:12']],
+    ['standard',[.30,.40,.30],['2:7','2:8','2:9','3:9','3:10','4:9','4:10','4:12']],
+    ['challenge',[.10,.45,.45],['2:7','2:8','2:9','3:9','3:10','4:9','4:10','4:12']],
   ] as const;
   for(const [pool,weights,allowed] of groups){
     const counts=[0,0,0],layouts=new Set<string>(),backgrounds=new Set<string>();
@@ -61,7 +61,7 @@ test('weighted draws cover the supported layouts and all terrains without forcin
     }
     assert.ok(repeats>0);
     assert.deepEqual(layouts,new Set(allowed));
-    assert.equal(backgrounds.size,weights.filter(Boolean).length*3);
+    assert.equal(backgrounds.size,weights.filter(Boolean).length*6);
     for(const [i,weight] of weights.entries())assert.ok(Math.abs(counts[i]!/1024-weight)<.05);
   }
 });

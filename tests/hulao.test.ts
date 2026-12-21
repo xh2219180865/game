@@ -44,7 +44,7 @@ test('fire suppresses gate production and wood, leaves guard armour and expires 
   const b=setup(),gate=camp(b,'E3'),home=camp(b,'P1');
   const rate=(c:typeof gate)=>asNumber(productionRate(b,c,factionOf(b,c.owner),b.gameMs));
   assert.equal(gate.id,GATE_ID);assert.equal(gate.tier,3);assert.equal(gate.ability,'wood');
-  assert.ok(gate.garrison>home.garrison&&rate(gate)>0&&rate(gate)<rate(home));
+  assert.ok(gate.garrison===14&&rate(gate)>0&&rate(gate)<rate(home));
   assert.equal(defenseMultiplier(b,gate,false),(100-WOOD_PERCENT)*(100-ENGAGEMENT_V1.guardReductionPercent));
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'feint',targetId:GATE_ID,faction:'P',sequence:1}).ok);
   assert.equal(rate(gate),0);
