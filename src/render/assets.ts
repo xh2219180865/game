@@ -1,5 +1,4 @@
-import type { CampType, CityAbility, TroopType } from '../core/types.ts';
-import type { SkinId, BannerId } from '../core/cosmetics.ts';
+import type { CampType, CityAbility, } from '../core/types.ts';
 import { BATTLE_SPRITE_CROPS, type BattleSpriteId } from './battle-sprite-regions.ts';
 import { SAMPLE_SPRITE_CROPS, type SampleSpriteId } from './sample-sprite-regions.ts';
 import { TROOP_MOTION_CROPS, type MotionSpriteId } from './troop-motion-regions.ts';
@@ -12,19 +11,17 @@ export const ART_SOURCES = {
   snowCities:'assets/art/cities-snow.png',
   cities:'assets/art/cities.png',
   fleet:'assets/art/fleet.png',
-  legions:'assets/art/legions.png',
-  flags:'assets/art/flags.png',
   court:'assets/art/court.png',
   river:'assets/art/chibi-river.jpg',
   'field-tent':'assets/art/field-tent.jpg',
   'war-table':'assets/art/war-table.jpg',
-  'drill-yard':'assets/art/drill-yard.jpg',
   'order-archive':'assets/art/order-archive.jpg',
   'terrain-plains':'assets/art/field-plains.jpg',
   'terrain-snow':'assets/art/field-snow.jpg',
   'terrain-desert':'assets/art/field-desert.jpg',
   cards:'assets/art/strategy-props.png',
   orders:'assets/art/strategy-orders.png',
+  'daily-buffs':'assets/art/strategy-daily.png',
   battlefield:'assets/art/siege-camps.png',
   sample:'assets/art/warfront-infantry.png',
   motion:'assets/art/warfront-foot.png',
@@ -106,10 +103,6 @@ export const LANDFORM_SPRITE_CROPS={
 export type LandformSpriteId=keyof typeof LANDFORM_SPRITE_CROPS;
 const BRIDGE_ROWS={'bridge-plains':0,'bridge-snow':1,'bridge-desert':2} as const;
 const FLAG_COLUMNS={'flag-P':0,'flag-E':1,'flag-E1':1,'flag-E2':2,'flag-E3':3} as const;
-const RANK_BANNER_SLOTS={
-  'rank-banner-plain':[0,0],'rank-banner-ember':[1,0],'rank-banner-tiger':[2,0],
-  'rank-banner-xuanwu':[0,1],'rank-banner-phoenix':[1,1],'rank-banner-dragon':[2,1],
-} as const;
 const NAV_COLUMNS={'nav-lessons':0,'nav-library':1,'nav-mansion':2} as const;
 type SourceId=keyof typeof sources;
 type CardKind='mobilize'|'march'|'supply'|'feint'|'farming'|'logistics'|'fortification';
@@ -132,7 +125,7 @@ export const CITIES={
   relay:[[621,85,420,201],[599,396,453,246],[585,749,471,279]],
   fort:[[1076,53,352,246],[1058,349,388,310],[1059,714,387,331]]
 } as const;
-type Painting=keyof typeof FLEET|`${'citadel'|'snow'}-${CampType}-${1|2|3}`|`legion-${Exclude<SkinId,'iron'>}-${TroopType}`|`silk-${BannerId}-${0|1|2}`;
+type Painting=keyof typeof FLEET|`${'citadel'|'snow'}-${CampType}-${1|2|3}`|'fx-arrival'|'fx-flame'|'flag-victory'|'flag-promotion'|'flag-defeat';
 const paintings=new Map<string,{source:SourceId;column:number;row:number;columns:number;rows:number}>();
 function register(id:string,source:SourceId,width:number,height:number,[x,y,w,h]:readonly [number,number,number,number]){
   paintings.set(id,{source,column:x/w,row:y/h,columns:width/w,rows:height/h});
@@ -142,29 +135,28 @@ for(const [type,boxes] of Object.entries(CITIES))boxes.forEach((box,i)=>{
   register(`citadel-${type}-${i+1}`,'cities',1448,1086,box);
   register(`snow-${type}-${i+1}`,'snowCities',1448,1086,box);
 });
-['ember','silver','obsidian','dragon'].forEach((skin,row)=>{
-  const edges=[0,300,604,980,1254];
-  ['infantry','archer','cavalry','guard'].forEach((unit,col)=>{
-    const left=edges[col]!;
-    register(`legion-${skin}-${unit}`,'legions',1254,1254,[left,row*313.5+2,edges[col+1]!-left,309]);
-  });
-});
-['plain','ember','tiger','xuanwu','phoenix','dragon'].forEach((flag,row)=>{
-  for(let frame=0;frame<3;frame++)register(`silk-${flag}-${frame}`,'flags',1145,1374,[frame*381+22,row*229+2,356,225]);
-});
-export type ArtId=Painting|keyof typeof COURT|SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|keyof typeof FLAG_COLUMNS|keyof typeof RANK_BANNER_SLOTS|'silk-texture'|'fx-flame';
+// Keep combat cues independent of the strategy illustrations in the first row.
+register('fx-arrival','cards',576,288,[441,180,72,72]);
+register('fx-flame','cards',576,288,[522,198,48,36]);
+register('flag-victory','rank-banners',768,512,[309,260,148,248]);
+register('flag-promotion','rank-banners',768,512,[574,260,134,248]);
+register('flag-defeat','rank-banners',768,512,[56,4,148,248]);
+export type ArtId=Painting|keyof typeof COURT|SourceId|`card-${CardKind}`|keyof typeof ORDER_CROPS|keyof typeof DAILY_BUFF_CROPS|BattleSpriteId|SampleSpriteId|MotionSpriteId|LandformSpriteId|keyof typeof BRIDGE_ROWS|keyof typeof NAV_COLUMNS|keyof typeof FLAG_COLUMNS|`${keyof typeof FLAG_COLUMNS}-${1|2}`|'silk-texture';
 export type ArtImage=Pick<HTMLImageElement,'src'|'width'|'height'|'onload'|'onerror'>;
 export type ArtImageFactory=()=>ArtImage;
 type SourceState={image:ArtImage|null;loading:Promise<void>|null;failed:boolean};
 const states=new Map<SourceId,SourceState>(Object.keys(sources).map(id=>[id as SourceId,{image:null,loading:null,failed:false}]));
 const cardKinds:CardKind[]=['mobilize','march','supply','feint','farming','logistics','fortification'];
-const FLAME_CROP=[520/576,0,48/576,36/288] as const; // Lit fuse above the jar, clear of the rim.
 // Optical bounds in the 320px release sheet, including transparent gutters for interpolation.
 const ORDER_CROPS={
   'card-barrage':[21/320,10/320,136/320,147/320],
   'card-rampart':[162/320,21/320,155/320,130/320],
   'card-recall':[5/320,167/320,147/320,146/320],
   'card-ambush':[161/320,166/320,156/320,144/320],
+} as const;
+const DAILY_BUFF_CROPS={
+  'buff-strike':[0,0,0.5,1],
+  'buff-cooldown':[0.5,0,0.5,1],
 } as const;
 let imageFactory:ArtImageFactory|undefined;
 let artRevision=0;
@@ -330,8 +322,11 @@ function region(id:ArtId):{source:SourceId;column:number;row:number;columns:numb
     return {source:'court',column:x/w,row:y/h,columns:1254/w,rows:1254/h};
   }
   if(states.has(id as SourceId))return {source:id as SourceId,column:0,row:0,columns:1,rows:1};
-  if(Object.prototype.hasOwnProperty.call(FLAG_COLUMNS,id))return {source:'capture-flags',column:FLAG_COLUMNS[id as keyof typeof FLAG_COLUMNS],row:0,columns:4,rows:1};
-  if(Object.prototype.hasOwnProperty.call(RANK_BANNER_SLOTS,id)){const [column,row]=RANK_BANNER_SLOTS[id as keyof typeof RANK_BANNER_SLOTS];return {source:'rank-banners',column,row,columns:3,rows:2};}
+  if(id.startsWith('flag-')){
+    const animated=id.endsWith('-1')||id.endsWith('-2');
+    const column=FLAG_COLUMNS[(animated?id.slice(0,-2):id) as keyof typeof FLAG_COLUMNS];
+    if(column!==undefined)return {source:'capture-flags',column,row:animated?Number(id.slice(-1)):0,columns:4,rows:3};
+  }
   if(Object.prototype.hasOwnProperty.call(NAV_COLUMNS,id))return {source:'home-nav',column:NAV_COLUMNS[id as keyof typeof NAV_COLUMNS],row:0,columns:3,rows:1};
   if(Object.prototype.hasOwnProperty.call(BRIDGE_ROWS,id))return {source:'bridges',column:0,row:BRIDGE_ROWS[id as keyof typeof BRIDGE_ROWS],columns:1,rows:3};
   if(id.startsWith('card-')){
@@ -347,10 +342,11 @@ export function drawArt(ctx:CanvasRenderingContext2D,id:ArtId,x:number,y:number,
   const motion=Object.prototype.hasOwnProperty.call(TROOP_MOTION_CROPS,id)?TROOP_MOTION_CROPS[id as MotionSpriteId]:undefined;
   const landform=Object.prototype.hasOwnProperty.call(LANDFORM_SPRITE_CROPS,id)?LANDFORM_SPRITE_CROPS[id as LandformSpriteId]:undefined;
   const order=Object.prototype.hasOwnProperty.call(ORDER_CROPS,id)?ORDER_CROPS[id as keyof typeof ORDER_CROPS]:undefined;
+  const dailyBuff=Object.prototype.hasOwnProperty.call(DAILY_BUFF_CROPS,id)?DAILY_BUFF_CROPS[id as keyof typeof DAILY_BUFF_CROPS]:undefined;
   // Reuse the unmarked centre of the silk map; no extra bitmap or baked text.
   const silk=id==='silk-texture';
-  const sprite=id==='fx-flame'?FLAME_CROP:silk?[.16,.25,.60,.43]:order??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
-  const crop=sprite?{source:id==='fx-flame'?'cards' as const:silk?'war-table' as const:order?'orders' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
+  const sprite=silk?[.16,.25,.60,.43]:order??dailyBuff??landform??sample??motion??(Object.prototype.hasOwnProperty.call(BATTLE_SPRITE_CROPS,id)?BATTLE_SPRITE_CROPS[id as BattleSpriteId]:undefined);
+  const crop=sprite?{source:silk?'war-table' as const:order?'orders' as const:dailyBuff?'daily-buffs' as const:landform?'landforms' as const:sample?'sample' as const:motion?(id.startsWith('motion-cavalry-')?'cavalry' as const:'motion' as const):'battlefield' as const,column:0,row:0,columns:1,rows:1}:region(id);if(!crop)return false;
   const state=states.get(crop.source),image=state?.image;if(!image)return false;
   let sw=image.width/crop.columns,sh=image.height/crop.rows,sx=crop.column*sw,sy=crop.row*sh;
   if(sprite){[sx,sy,sw,sh]=[sprite[0]*image.width,sprite[1]*image.height,sprite[2]*image.width,sprite[3]*image.height];}

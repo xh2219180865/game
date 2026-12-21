@@ -1,10 +1,11 @@
-import type { SkinId } from '../core/cosmetics.ts';
-import { PLAQUE, chamfer, badgeMetal, plaquePigment, plaqueGradient, capacityRim } from './plaque-material.ts';
-import type { ActiveCardId, CampType, FactionId, CardId, TroopType, PassiveCardId, Point } from '../core/types.ts';
+import { PLAQUE, badgeMetal, plaquePigment, plaqueGradient } from './plaque-material.ts';
+import type { ActiveCardId, CampType, FactionId, TroopType, Point } from '../core/types.ts';
 import { drawCampArchitecture } from './camp-architecture.ts';
 import { drawArt } from './assets.ts';
+import { roadAngle } from './road-curve.ts';
 import { drawStrategyIllustration } from './strategy-illustration.ts';
 import { displayFont } from './typography.ts';
+import { HIT_MS } from './vfx-budget.ts';
 import { FACTION_COLORS, factionColor } from './faction-palette.ts';
 export { factionColor } from './faction-palette.ts';
 
@@ -63,7 +64,7 @@ export function pageOrnament(ctx:CanvasRenderingContext2D,w:number,h:number,arch
   ctx.restore();
 }
 
-export function cardSymbol(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,id:CardId,spread=1):void{
+export function cardSymbol(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,id:ActiveCardId,spread=1):void{
   const r=size*spread;
   if(![x,y,r].every(Number.isFinite)||r<=0)return;
   ctx.save();ctx.translate(x,y);ctx.scale(r/16,r/16);
@@ -71,36 +72,17 @@ export function cardSymbol(ctx:CanvasRenderingContext2D,x:number,y:number,size:n
   ctx.restore();
 }
 
-export function passiveRewardSymbol(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,id:PassiveCardId,progress:number,reduced:boolean):void{
-  const p=reduced?1:Math.max(0,Math.min(1,progress));
-  cardSymbol(ctx,x+(id==='logistics'?(p-1)*4:0),y,size,id,id==='fortification'?.85+.15*p:1);
-}
-
-export function rankBadge(ctx:CanvasRenderingContext2D,x:number,y:number,size:number,points:number):void{
-  const level=Math.floor(points/30),tier=level===0?0:level>=36?8:Math.floor((level-1)/5)+1;
-  ctx.save();ctx.translate(x,y);ctx.scale(size/16,size/16);ctx.fillStyle=COLORS.player;ctx.strokeStyle=COLORS.ink;ctx.lineWidth=1.5;
-  ctx.beginPath();ctx.moveTo(-12,-15);ctx.lineTo(12,-15);ctx.lineTo(12,10);ctx.lineTo(0,16);ctx.lineTo(-12,10);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.strokeStyle='#ECD8A1';ctx.fillStyle='#D7BE83';
-  if(tier===1||tier===2){
-    for(const px of tier===1?[0]:[-5,5]){ctx.beginPath();ctx.arc(px,-4,2.8,0,Math.PI*2);ctx.fill();}
-  }
-  if(tier===3||tier===4)ctx.strokeRect(-8,-11,16,21);
-  if(tier>=5){ctx.fillStyle='#D7BE83';ctx.fillRect(-7,-9,14,14);ctx.strokeStyle=COLORS.ink;ctx.strokeRect(-7,-9,14,14);
-    if(tier===5){ctx.strokeRect(-3,-5,6,6);}
-    if(tier===6){ctx.beginPath();ctx.arc(0,-2,5,0,Math.PI*2);ctx.moveTo(-5,-2);ctx.lineTo(5,-2);ctx.moveTo(0,-7);ctx.lineTo(0,3);ctx.stroke();}
-    if(tier===7){ctx.beginPath();ctx.moveTo(-4,3);ctx.lineTo(-3,-3);ctx.lineTo(1,-6);ctx.lineTo(2,-8);ctx.lineTo(5,-3);ctx.lineTo(3,-1);ctx.lineTo(1,-2);ctx.lineTo(0,3);ctx.closePath();ctx.fillStyle=COLORS.ink;ctx.fill();}
-    if(tier===8){ctx.beginPath();ctx.moveTo(-4,-5);ctx.lineTo(4,-5);ctx.moveTo(0,-5);ctx.lineTo(0,2);ctx.moveTo(-4,2);ctx.lineTo(4,2);ctx.stroke();}
-  }
-  if(tier===4||tier===8){ctx.strokeStyle='#D7BE83';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-13,1);ctx.lineTo(-16,13);if(tier===8){ctx.moveTo(13,1);ctx.lineTo(16,13);}ctx.stroke();}
-  ctx.restore();
-}
-
-/** Decorative arrivals consume already settled state; they never create soldiers. */
 export function arrivalAccent(ctx:CanvasRenderingContext2D,x:number,y:number,from:TroopType,to:TroopType,faction:FactionId,ageMs:number,origin:Point={x:x-1,y}):void{
-  const progress=Math.max(0,Math.min(1,ageMs/160));
-  const angle=Math.atan2(origin.y-y,origin.x-x),radius=42-18*progress;
-  ctx.save();ctx.globalAlpha*=1-progress*.45;
-  soldier(ctx,x+Math.cos(angle)*radius,y+Math.sin(angle)*radius,progress<.5?from:to,faction,.7-.2*progress,0,0,Math.cos(angle)>.1?-1:1);ctx.restore();
+  if(!Number.isFinite(ageMs+x+y+origin.x+origin.y)||ageMs<0||ageMs>=160)return;
+  const progress=ageMs/160,ease=1-(1-progress)**2;
+  const angle=roadAngle({x,y},origin,0),radius=37-18*ease;
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  ctx.save();ctx.globalAlpha*=1-progress*progress;
+  soldier(ctx,x+ux*radius,y+uy*radius,progress<.5?from:to,faction,.74-.24*ease,0,0,ux>.1?-1:1);
+  ctx.globalAlpha*=.7*ease;
+  ctx.strokeStyle='#DFCAA0';ctx.lineWidth=1.6-progress;
+  ctx.beginPath();ctx.ellipse(x+ux*18,y+uy*18+4,6+17*ease,3+8*ease,0,0,Math.PI*2);ctx.stroke();
+  ctx.restore();
 }
 
 /** Short local card feedback; the caller controls lifetime with the game clock. */
@@ -131,7 +113,9 @@ export function cardAccent(ctx:CanvasRenderingContext2D,x:number,y:number,id:Act
 }
 
 /** Retain the measured width for the existing drag and upgrade hit regions. */
-export const CAMP_COUNT_FONT='800 16px Georgia, serif';
+export const CAMP_COUNT_FONT='900 19px Arial, sans-serif';
+const RIMS={P:'#E77155',E:'#7FAEE0',E1:'#7FAEE0',E2:'#83C09C',E3:'#EFC262',neutral:'#C7BBA4'};
+export const campRim=(id:FactionId|null)=>RIMS[id??'neutral'];
 export function campPennantWidth(ctx:CanvasRenderingContext2D,value:number):number{
   ctx.save();ctx.font=CAMP_COUNT_FONT;
   const width=Math.max(36,Math.ceil(ctx.measureText(String(value)).width)+14);
@@ -143,65 +127,64 @@ export function campPennant(ctx:CanvasRenderingContext2D,x:number,y:number,value
   if(![x,y,value,clock].every(Number.isFinite)||!Number.isSafeInteger(value)||value<0)return;
   if(width!==undefined&&(!Number.isFinite(width)||width<=0))return;
   const ratio=capacity===undefined?Number(full):Number.isFinite(capacity)&&capacity>0?Math.min(1,value/capacity):0;
-  const span=Math.max(26,(width??campPennantWidth(ctx,value))-6);
+  const radius=value>=100?18:16;
   const ready=upgradeReady&&id==='P'&&tier!==3;
   ctx.save();ctx.translate(x,y);ctx.setLineDash([]);
-  ctx.shadowColor='#160B07';ctx.shadowBlur=3;ctx.shadowOffsetY=1;
-  chamfer(ctx,-span/2,-10,span,20,4);
+  ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
   ctx.fillStyle=plaqueGradient(ctx,id);ctx.fill();
-  ctx.shadowBlur=0;ctx.shadowOffsetY=0;
-  if(!drawArt(ctx,'bronze-frame',-span/2-3,-12,span+6,24,'stretch')){
-    ctx.lineWidth=1;ctx.strokeStyle=badgeMetal(id);ctx.stroke();
+  ctx.strokeStyle='#2B1A0EE6';ctx.lineWidth=4.2;ctx.stroke();
+  ctx.strokeStyle='#E4CE9F5C';ctx.lineWidth=1.8;ctx.stroke();
+  if(ratio>0){
+    ctx.beginPath();ctx.arc(0,0,radius,-Math.PI/2,Math.PI*(2*ratio-.5));
+    ctx.strokeStyle=campRim(id);ctx.lineWidth=2.7;ctx.stroke();
   }
   if(selected||ready){
-    ctx.save();ctx.globalAlpha*=selected||reduced?1:.75+.24*Math.sin(clock/320);
-    ctx.strokeStyle=selected?PLAQUE.paper:PLAQUE.upgrade;ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
-  }
-  if(id!==null&&ratio>0){
-    ctx.fillStyle=PLAQUE.ink;ctx.fillRect(2-span/2,10,span-4,2);
-    ctx.fillStyle=ratio>=.9?PLAQUE.warmRim:capacityRim(id);ctx.fillRect(2-span/2,10,(span-4)*ratio,2);
+    const pulse=selected||reduced?1:(1+Math.sin(clock/325))*.5;
+    ctx.save();ctx.globalAlpha*=.58+.42*pulse;
+    ctx.beginPath();ctx.arc(0,0,radius+3+pulse,0,Math.PI*2);
+    ctx.strokeStyle=selected?PLAQUE.paper:PLAQUE.upgrade;ctx.lineWidth=1.35;ctx.stroke();ctx.restore();
   }
   if(tier===1||tier===2||tier===3){
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 10px serif';
-    const stars='★'.repeat(tier),starX=ready?-3:0;
-    ctx.strokeStyle=PLAQUE.ink;ctx.lineWidth=2.2;ctx.strokeText(stars,starX,-14);
-    ctx.fillStyle='#F4CB76';ctx.fillText(stars,starX,-14);
+    const stars='★'.repeat(tier),starX=ready?-3:0,strip=tier*8.5;
+    ctx.strokeStyle=PLAQUE.ink;ctx.lineWidth=2.2;ctx.strokeText(stars,starX,-18,strip);
+    ctx.fillStyle=tier===3?'#FFDF81':'#E9CA89';ctx.fillText(stars,starX,-18,strip);
   }
   ctx.font=CAMP_COUNT_FONT;ctx.textAlign='center';ctx.textBaseline='middle';
   const text=String(value);
-  ctx.shadowColor=PLAQUE.ink;ctx.shadowBlur=2;ctx.shadowOffsetX=0;ctx.shadowOffsetY=1;
-  ctx.lineJoin='round';ctx.lineWidth=1.8;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(text,0,0,span-6);
-  ctx.fillStyle='#FFF3D9';ctx.fillText(text,0,0,span-6);
+  ctx.shadowColor=PLAQUE.ink;ctx.shadowBlur=1;ctx.shadowOffsetX=0;ctx.shadowOffsetY=1;
+  ctx.lineJoin='round';ctx.lineWidth=3.2;ctx.strokeStyle=PLAQUE.ink;ctx.strokeText(text,0,0,2*radius-5);
+  ctx.fillStyle='#FFF3D9';ctx.fillText(text,0,0,2*radius-5);
   ctx.restore();
 }
 
 const TROOP_LABELS={infantry:'步',archer:'弓',cavalry:'骑',guard:'铁卫'} as const;
 
 /** World troops are smaller than the city gate; card illustrations use soldier directly. */
-export function marchingSoldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0,skin:SkinId='iron'):void {
-  const cavalry=type==='cavalry',bob=cavalry&&Number.isFinite(step)?Math.abs(step)*1.6:0;
-  soldier(ctx,x,y-bob,type,id,scale*.72,step,bowLift,facing,walkFrame,cavalry,skin);
+export function marchingSoldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0,flash=false):void {
+  soldier(ctx,x,y,type,id,scale*.72,step,bowLift,facing,walkFrame,true,flash);
 }
 
-export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0,mounted=false,skin:SkinId='iron'):void {
+export function soldier(ctx:CanvasRenderingContext2D,x:number,y:number,type:TroopType,id:FactionId,scale=1,step=0,bowLift=0,facing=1,walkFrame=0,marching=false,flash=false):void {
   if(![x,y,scale].every(Number.isFinite)||scale<=0)return;
   const stride=Number.isFinite(step)?Math.max(-1,Math.min(1,step)):0,lift=Number.isFinite(bowLift)?Math.max(0,Math.min(2,bowLift)):0;
   ctx.save();ctx.translate(x,y);ctx.scale(scale*(Number.isFinite(facing)&&facing<0?-1:1),scale);
-  if(mounted&&type==='cavalry')ctx.scale(1.14,1.14);
-  const frame=(Number.isFinite(walkFrame)?Math.max(0,Math.min(5,Math.floor(walkFrame))):0) as 0|1|2|3|4|5;
-  if(id==='P'&&skin!=='iron'){
-    const w=type==='cavalry'?42:30;
-    if(drawArt(ctx,`legion-${skin}-${type}`,-w/2,-27-Math.abs(stride)*1.6-lift,w,36,'bottom')){
-      ctx.restore();return;
-    }
+  // Add white through the original PNG silhouette, with no second sprite or particle.
+  if(flash){
+    ctx.globalCompositeOperation='lighter';ctx.shadowColor='#FFF';ctx.shadowBlur=2;
+    ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
   }
+  const mounted=marching&&type==='cavalry';
+  if(mounted)ctx.scale(1.14,1.14);
+  const frame=(Number.isFinite(walkFrame)?Math.max(0,Math.min(5,Math.floor(walkFrame))):0) as 0|1|2|3|4|5;
   // The static archer is already at full draw. Use that pose during the volley.
   if(type==='archer'&&lift>0&&drawArt(ctx,'unit-archer',-15,-27,30,36,'bottom')){
     ctx.restore();return;
   }
   const width=type==='infantry'?24:type==='cavalry'?38:30,height=type==='cavalry'?39:36;
   const sprite=type==='infantry'?`sample-infantry-${frame}` as const:`motion-${type}-${frame}` as const;
-  if(drawArt(ctx,sprite,-width/2,9-height,width,height,'bottom')){
+  const stepHeight=marching?Math.abs(stride)*(mounted?1.55:.76):0;
+  if(drawArt(ctx,sprite,-width/2,9-height-stepHeight,width,height,'bottom')){
     ctx.restore();return;
   }
   const spriteWidth=type==='cavalry'?38:30,spriteHeight=type==='cavalry'?39:36;
@@ -226,7 +209,7 @@ export function soldierHit(ctx:CanvasRenderingContext2D,x:number,y:number,type:T
     ctx.globalAlpha*=.65*(1-progress);
     // The mounted frame is wider. Keep its rotated corners inside the same 32px effect radius.
     ctx.save();ctx.translate(x-5-progress*7,y+progress*5);ctx.rotate(-progress*.55);
-    soldier(ctx,0,0,type,id,type==='cavalry'?.63:.7);ctx.restore();
+    soldier(ctx,0,0,type,id,type==='cavalry'?.63:.7,0,0,1,0,false,ageMs<HIT_MS);ctx.restore();
     ctx.globalAlpha/=.65; // The short strike remains slightly stronger than the retreating figure.
   }
   ctx.beginPath();ctx.moveTo(x-8,y-10);ctx.lineTo(x-3,y-5);ctx.moveTo(x+1,y-11);ctx.lineTo(x-1,y-7);ctx.stroke();ctx.restore();

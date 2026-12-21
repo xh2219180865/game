@@ -1,19 +1,19 @@
-import { weaponOf, weaponInterval } from '../src/core/city-abilities.ts';
+import {loadFourSideProfile} from './four-side-fixture.ts';
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
+import { weaponInterval } from '../src/core/city-abilities.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyBattleAction, advanceBattle, createBattle, factionOf } from '../src/core/battle.ts';
-import { advanceSimulation } from '../src/core/ai.ts';
 import { orderReady, validStrategyLoadout } from '../src/core/tactics.ts';
 import { movementSpeed } from '../src/core/config.ts';
 import { GameSession } from '../src/app/session.ts';
-import { validateBattle, validateProfile } from '../src/app/validation.ts';
-import { CARD_IDS, observeTime, settleMatch } from '../src/core/progress.ts';
-import type { ActiveCardId } from '../src/core/types.ts';
-const fresh=()=>createBattle('A01',{id:'tactics'});
+import { validateBattle} from '../src/app/validation.ts';
+
+const fresh=()=>createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'tactics'});
 const card=(b:ReturnType<typeof fresh>,id:'mobilize'|'supply'|'feint',targetId='A01-P1',sequence=1)=>applyBattleAction(b,{kind:'card',cardId:id,targetId,faction:'P',sequence});
 
 test('tactics: exact loadout, initial readiness, cooldown boundary and invalid targets',()=>{
-  for(const value of [null,[],['march'],['march','march'],['bad','supply'],['march','supply','feint']])assert.equal(validStrategyLoadout(value),false);
+  for(const value of [null,['march','march'],['bad','supply']])assert.equal(validStrategyLoadout(value),false);
   assert.throws(()=>createBattle('A01',{id:'invalid',strategyLoadout:['march','march']}));
   const b=fresh(),p=factionOf(b,'P')!,city=b.camps.find(c=>c.owner==='P')!;city.garrison=10;
   assert.equal(orderReady(b,p,'mobilize'),true);assert.equal(orderReady(b,p,'march'),true);
@@ -43,7 +43,7 @@ test('tactics: feint pauses production for seven seconds and march changes real 
   assert.ok(b.armies[0]!.arrivalAtMs<normal.armies[0]!.arrivalAtMs);assert.equal(p.orders!.readyAt.march,31000);
 });
 
-test('only six equipped strategies can be used',()=>{
+test('only equipped strategies can be used',()=>{
   const b=fresh(),p=factionOf(b,'P')!;
   assert.equal(p.orders!.equipped.length,6);assert.ok(!orderReady(b,p,'ambush'));
   assert.ok(!('inventory' in p));validateBattle(b);
@@ -52,18 +52,10 @@ test('only six equipped strategies can be used',()=>{
 function harness(){
   const data=new Map<string,string>();let fail=false,now=Date.parse('2026-12-03T10:00:00+08:00');
   const storage={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){if(fail)throw new Error('disk full');data.set(k,v);},async remove(k:string){data.delete(k);}};
-  const make=()=>new GameSession({storage,now:()=>now,random:()=>.2,notify:()=>{},events:()=>{}});
+  const make=()=>new GameSession({storage,now:()=>now,random:()=>.694,notify:()=>{},events:()=>{}});
   return {make,fail:()=>{fail=true;},nextWeek:()=>{now+=7*86400000;return now;}};
 }
-async function ready(){const h=harness(),s=h.make();await s.load();s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.firstDragCompleted=true;return {...h,s};}
-
-test('tactics: formal start, pause/reload, weekly rollover retain cooldown and unlocks',async()=>{
-  const h=await ready(),s=h.s;assert.equal(await s.startFormal(),true);
-  assert.equal(s.match!.battle.ruleRevision,'1.8');assert.equal(await s.action({kind:'card',cardId:'supply',targetId:s.match!.battle.camps.find(c=>c.owner==='P')!.id}),true);
-  const deadline=factionOf(s.match!.battle,'P')!.orders!.readyAt.supply;assert.equal(deadline,24000);await s.pause();
-  const restored=h.make();await restored.load();assert.equal(restored.match!.battle.status,'paused');assert.equal(factionOf(restored.match!.battle,'P')!.orders!.readyAt.supply,deadline);
-  restored.tick(5000);assert.equal(restored.match!.battle.gameMs,0);observeTime(restored.profile!,h.nextWeek());assert.equal(factionOf(restored.match!.battle,'P')!.orders!.readyAt.supply,deadline);validateProfile(restored.profile);
-});
+async function ready(){const h=harness(),s=h.make();await loadFourSideProfile(s);for(const id of BASE_ACTIVE_IDS)s.profile!.strategies[id].charges=10;return {...h,s};}
 
 test('tactics: storage failure rolls back a cast and keeps its cooldown ready',async()=>{
   const h=await ready();await h.s.startFormal();const before=structuredClone(h.s.profile!);before.activeMatch!.battle.status='paused';h.fail();
@@ -76,17 +68,6 @@ for(const id of ['barrage','rampart'] as const)test(`open strategy ${id}: storag
   if(id==='barrage'){target.owner='E1';target.garrison=20;target.nextShotAtMs=weaponInterval('stone',target.tier);}
   const before=structuredClone(h.s.profile!);before.activeMatch!.battle.status='paused';h.fail();
   assert.equal(await h.s.action({kind:'card',cardId:id,targetId:target.id}),false);assert.deepEqual(h.s.profile,before);assert.equal(h.s.page,'recovery');
-});
-
-test('tactics: computers use their own loadouts repeatedly with independent cooldowns',()=>{
-  const b=fresh(),events=advanceSimulation(b,90000),cards=events.filter(e=>e.type==='card'&&e.faction!=='P');
-  assert.ok(cards.some(e=>e.reason==='mobilize'));assert.ok(cards.filter(e=>e.reason==='mobilize').length>=2);
-  for(const e of cards)assert.ok(factionOf(b,e.faction!)!.orders!.equipped.includes(e.reason as ActiveCardId));validateBattle(b);
-});
-
-test('tactics: new champion reward contains only unlocked passive cards',async()=>{
-  const {s}=await ready();await s.startFormal();const b=s.match!.battle;b.hasPlayerDispatch=true;b.status='finished';b.result={reason:'deadline',playerRank:1,independentWinner:'P',ranks:{P:1,E1:2,E2:3,E3:4},stats:[],atMs:0};
-  const result=settleMatch(s.profile!,b.id,s.profile!.maxObservedTime,'natural',()=>.4);assert.equal(result.fixedChoices.length,3);assert.deepEqual(new Set(result.fixedChoices),new Set(['farming','logistics','fortification']));
 });
 
 test('tactics: the same assault fails against an active tower and captures it inside the fire window',()=>{
@@ -103,17 +84,4 @@ test('tactics: the same assault fails against an active tower and captures it in
 test('tactics: malformed cooldown/loadout snapshots are rejected, while cooldown recovery cannot be forged',()=>{
   const b=fresh();validateBattle(b);
   for(const mutate of [(x:typeof b)=>{x.factions[0]!.orders!.readyAt.supply=-1;},(x:typeof b)=>{x.factions[0]!.orders!.readyAt.supply=28001;},(x:typeof b)=>{x.factions[0]!.orders!.readyAt.recall=1;},(x:typeof b)=>{x.factions[0]!.orders!.equipped=['supply','supply'];}]){const copy=structuredClone(b);mutate(copy);assert.throws(()=>validateBattle(copy));}
-});
-
-test('tactics: a committed new-mode victory grants a passive choice and survives claim/reload',async()=>{
-  const h=await ready(),s=h.s;await s.startFormal();const b=s.match!.battle;
-  // Controlled ending position; dispatch, capture, settlement, choice and storage use production paths.
-  for(const c of b.camps){c.owner=c.id==='A01-E1'?'E1':'P';c.garrison=c.id==='A01-E1'?0:40;const weapon=weaponOf(b,c);c.nextShotAtMs=weapon?weaponInterval(weapon,c.tier):null;}
-  for(const f of b.factions)if(f.id==='E2'||f.id==='E3'){f.eliminated=true;f.rank=3;}
-  validateProfile(s.profile);
-  assert.equal(await s.action({kind:'dispatch',sourceId:'A01-N3',targetId:'A01-E1'}),true,s.error);
-  for(let i=0;i<100&&s.page==='battle';i++){s.tick(250);while(s.busy)await new Promise(r=>setImmediate(r));}
-  assert.equal(s.page,'result');assert.equal(s.profile!.latestResult!.qualified,true);assert.deepEqual(new Set(s.profile!.choice!.candidateIds),new Set(['farming','logistics','fortification']));
-  await s.acknowledge('result');await s.claim('farming');assert.equal(s.profile!.choice!.state,'claimed');assert.equal(s.profile!.passiveLevels.farming,1);validateProfile(s.profile);
-  const restored=h.make();await restored.load();assert.equal(restored.profile!.passiveLevels.farming,1);assert.deepEqual(restored.profile!.unlockedActiveManeuvers,s.profile!.unlockedActiveManeuvers);
 });

@@ -1,5 +1,5 @@
-import {asNumber} from './fraction.ts';
-import {ENGAGEMENT_V1, passiveGain, GRAIN_PERCENT, RAMPART, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
+import {ENGAGEMENT_V1, GRAIN_PERCENT, RAMPART, RECALL, SHOT_INTERVAL, TOWER_RANGE} from './config.ts';
+import { dailyBuffBonus } from './daily-buffs.ts';
 import { GATE_ID, mapTheme, OUTPOST_GARRISON, PRESET_SEEDS, riverCrossings, sampleBezier, seededRandom, TEMPLATE_MAPS } from './topology.ts';
 import type { Battle, Camp, CampSeed, CityAbility, MapDefinition, Tier, TopologySpec } from './types.ts';
 
@@ -25,17 +25,18 @@ export const CITY_ABILITIES: Record<CityAbility, { label: string; name: string; 
 };
 export const CITY_ABILITY_IDS = Object.keys(CITY_ABILITIES) as CityAbility[];
 
-/** Basic lessons teach movement and retain only the fort tower. */
 export function cityAbilityLayout(map: MapDefinition, seed = 0, version:TopologySpec['version']=1): Map<string, CityAbility> {
   const result = new Map<string, CityAbility>();
-  if(map.tutorial&&map.id!=='L04'){
-    for(const c of map.camps)if(c.type==='fort')result.set(c.id,'tower');
-    return result;
-  }
   for (const c of map.camps.filter(c=>c.owner)) result.set(c.id,'grain');
-  if(map.id==='L04')result.set('L04-E1','tower');
   const neutral=map.camps.filter(c=>!c.owner);
   if(!neutral.length)return result;
+  if(version===12){
+    // Identical sites on opposing fronts must carry the same facility.
+    const siege=(['tower','stone','fire'] as const)[seed%3]!;
+    for(const c of neutral)result.set(c.id,c.type==='relay'?'drum':c.type==='barracks'?'grain':
+      c.type==='fort'?siege:seed%2?'wood':'tower');
+    return result;
+  }
   if(map.id==='A06'){
     result.set(GATE_ID,'wood');
     for(const c of neutral)result.set(c.id,c.type==='relay'?'drum':c.type==='archery'?'tower':'grain');
@@ -127,21 +128,17 @@ export function garrisonProtection(b:Pick<Battle,'ruleRevision'|'gameMs'|'engage
   if(c.ability==='wood'&&c.feintUntil<=b.gameMs&&WOOD_PERCENT>=guard)return 'wood';
   if(guard)return 'guard';
 }
-type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'|'strategyVersion'|'factions'>;
-export function bulwarkLayers(b:DefenseRules,c:Camp):number{
-  return b.tuningVersion===1&&c.owner==='P'?b.factions.find(f=>f.id==='P')?.passives.bulwark??0:0;
-}
+type DefenseRules=Pick<Battle,'ruleRevision'|'gameMs'|'engagementVersion'|'tuningVersion'|'strategyVersion'|'factions'|'playerBuffs'>;
 /** Damage in basis points. Previewing a wall must not change accumulated rounding credit. */
 export function defenseMultiplier(b:DefenseRules,c:Camp,wall:boolean,defenders=c.garrison,includeInnate=true,includeRecall=true,pierceGuard=false):number {
   if(!c.owner||b.engagementVersion===1&&defenders<=0)return 10000;
   const rule=RAMPART;
   const wood=includeInnate&&c.ability==='wood'&&c.feintUntil<=b.gameMs?WOOD_PERCENT:0;
   const guard=includeInnate&&!pierceGuard?guardReduction(b,c):0;
+  const dailyGuard=includeInnate&&c.owner==='P'?dailyBuffBonus(b.playerBuffs,'guard'):0;
   const rampart=wall?(c.feintUntil>b.gameMs?rule.suppressed:rule.reduction):0;
   const recall=includeRecall&&b.strategyVersion===1&&defenders>0&&(c.recallUntil??0)>b.gameMs?RECALL.reduction:0;
-  const layers=bulwarkLayers(b,c);
-  const passive=layers?asNumber(passiveGain('bulwark',layers,b)):0;
-  return Math.max((100-rule.maximum)*100,Math.round((100-wood)*(100-guard)/100*(100-Math.max(rampart,recall))*(1-passive)));
+  return Math.max((100-rule.maximum)*100,Math.round((100-wood)*(100-guard)/100*(100-dailyGuard)/100*(100-Math.max(rampart,recall))));
 }
 /** Accumulate fractional damage so splitting a hit cannot manufacture extra protection. */
 export function defendedDamage(b:DefenseRules, c:Camp, raw:number, defenders=c.garrison,pierceGuard=false):number {

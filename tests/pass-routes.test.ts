@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {validateBattle} from '../src/app/validation.ts';
-import {advanceSimulation,chooseAiAction} from '../src/core/ai.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
-import {campaignFromBattle,encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {weaponInterval} from '../src/core/city-abilities.ts';
 import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import {distance} from '../src/core/geometry.ts';
 import {battleMap,neighbors} from '../src/core/maps.ts';
 import {generateTopology,riverCrossings,riverDistance,roadId,roadKind,sampleBezier,segmentDistance,validTopology} from '../src/core/topology.ts';
-import type {Battle,BattleAction,BattleEvent} from '../src/core/types.ts';
+import type {Battle,} from '../src/core/types.ts';
 import {planBattlefieldLandforms} from '../src/render/battlefield-landforms.ts';
 import {dispatchPreview} from '../src/render/battle-presentation.ts';
 
@@ -17,16 +15,15 @@ const topology={version:7,template:'pass',seed:202} as const;
 const id=(name:string)=>'A02-'+name;
 const site=(b:Battle,name:string)=>b.camps.find(c=>c.id===id(name))!;
 const bridge=roadId(id('N2'),id('N5'));
-function setup(difficulty:'beginner'|'normal'='normal'){
-  return createBattle('A02',{id:'pass',topology,pace:{version:1,durationMs:180000},ai:{version:2,difficulty},strategyLoadout:BASE_ACTIVE_IDS});
+function setup(){
+  return createBattle('A02',{id:'pass',topology,strategyLoadout:BASE_ACTIVE_IDS});
 }
 
-test('only fixed pass accepts v7 and its code reproduces the three crossings',()=>{
-  const b=setup(),campaign=campaignFromBattle(b)!;
-  assert.deepEqual(parseCampaign(encodeCampaign(campaign)),campaign);
+test('only fixed pass accepts v7 and reproduces the three crossings',()=>{
+  const b=setup();
   for(const bad of [{...topology,seed:203},{...topology,template:'radial' as const},{...topology,affixIds:[1]}]){
     assert.equal(validTopology(bad),false);
-    assert.throws(()=>generateTopology(bad));assert.throws(()=>encodeCampaign({...campaign,topology:bad}));
+    assert.throws(()=>generateTopology(bad));
   }
   const before=structuredClone(b);
   assert.equal(applyBattleAction(b,{kind:'dispatch',sourceId:id('P1'),targetId:id('N5'),faction:'P',sequence:1}).ok,false);
@@ -111,48 +108,3 @@ for(const [a,z,normal,rush] of [
     if(a==='N6'||a==='N8')assert.equal(target.owner,'P');
   }
 });
-
-for(const difficulty of ['beginner','normal'] as const)for(const center of [true,false]){
-  test(difficulty+' pass: '+(center?'secure the flank then storm the towers':'cross upstream and flank the towers'),()=>{
-    const b=setup(difficulty),events:BattleEvent[]=[];
-    function play(action:BattleAction){
-      const result=applyBattleAction(b,action);assert.ok(result.ok,JSON.stringify(action));
-      events.push(...result.events);
-    }
-    function at(seconds:number){
-      events.push(...advanceSimulation(b,Math.round(seconds*1000)));
-      return {faction:'P' as const,sequence:factionOf(b,'P')!.lastActionSequence+1};
-    }
-    function send(s:number,from:string,to:string,march=false){
-      play({...at(s),kind:'dispatch',sourceId:id(from),targetId:id(to),march});
-    }
-    const first=center?'N4':'N6',second=center?'N2':'N7';
-    send(0,'P1',first);
-    play({...at(1),kind:'card',cardId:'mobilize',targetId:id('P1')});
-    send(4,'P1','N6');
-    play({...at(6),kind:'card',cardId:'supply',targetId:id(first)});
-    play({...at(8),kind:'card',cardId:'feint',targetId:id(center?'E3':'E2')});
-    send(10,'P1',first);
-    play({...at(12),kind:'card',cardId:'rampart',targetId:id(first)});
-    send(16,first,second,true);send(18,'P1',first);
-    if(center)send(19,'N6','N2');
-    send(20,first,second);send(24,first,second);send(26,'P1','N4');
-    if(center){
-      play({...at(27),kind:'card',cardId:'supply',targetId:id('N2')});
-      play({...at(28),kind:'card',cardId:'mobilize',targetId:id('N2')});
-      for(const s of [30,32,34])send(s,'N2','N5');
-    }
-    for(let s=center?36:28;s<180&&b.status==='running';s+=0.75){
-      at(s);if(b.result)break;
-      const action=chooseAiAction(b,'P');if(action)play(action);
-    }
-    if(b.status==='running')at(180);
-    const captures=events.filter(e=>e.type==='capture'&&e.faction==='P');
-    assert.equal(captures[0]!.targetId,id(first));
-    assert.ok(captures.some(e=>e.targetId===id(center?'N5':'N7')));
-    assert.ok(events.some(e=>e.type==='tower-shot'&&e.faction==='P'));
-    assert.ok(b.result);
-    const result=parseCampaign(encodeCampaign(campaignFromBattle(b)!))!;
-    assert.deepEqual(result.topology,topology);assert.ok(result.score);
-  });
-}

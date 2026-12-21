@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import {BattleFeedback,feedbackPort,silentFeedback} from '../src/platform/feedback.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { eventSound, GameAudio, type AudioContextPort } from '../src/platform/au
 import type { BattleEvent } from '../src/core/types.ts';
 import { advanceBattle, applyBattleAction, createBattle } from '../src/core/battle.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
-import { decisiveStart } from '../src/core/pace.ts';
+import { DECISIVE_START_MS } from '../src/core/pace.ts';
 import { transformSync } from 'esbuild';
 
 function harness(){
@@ -41,6 +42,12 @@ test('decoded SFX share the music loader, failed clips fall back individually, s
   audio.play([{...event(3,'card'),combo:'firestorm'}],true,'clips');
   assert.equal(nodes.length,4,'combo and arrow samples are both mixed');
   assert.deepEqual(oscillators.map(o=>o.hz),[650,587.33],'the rising tone is synthesized with decoded samples');
+  const supply={...event(1,'card','supply'),faction:'P' as const};
+  audio.play([supply],true,'player');
+  audio.play([supply],true,'player');
+  assert.equal(nodes.length,5);
+  assert.equal(oscillators.length,3);
+  assert.equal(oscillators.at(-1)!.hz,740+494*.55);
   audio.suspend();assert.ok(nodes.every(n=>n.stopped));
 });
 test('U16: categories coalesce within 100 ms but a result is not suppressed by a recent dispatch',()=>{
@@ -60,16 +67,16 @@ test('U16: four-voice ceiling preempts a less important voice and releases audio
   assert.equal(oscillators.filter(o=>!o.disconnected).length,4);audio.play([event(5,'capture')],true,'game');assert.equal(oscillators.filter(o=>!o.disconnected).length,4);assert.equal(oscillators.filter(o=>o.stopped).length,1);
   audio.suspend();assert.equal(oscillators.filter(o=>!o.disconnected).length,0);
 });
-for(const platform of ['browser','wechat'])test(`U16: ${platform} vibration requests share the 500 ms boundary and disabled requests are never queued`,()=>{
+for(const platform of ['browser','wechat'])test(`U16: ${platform} vibration requests share the 120 ms boundary and disabled requests are never queued`,()=>{
   const source=readFileSync(new URL(`../src/platform/${platform}.ts`,import.meta.url),'utf8'),start=source.indexOf('const feedback='),end=source.indexOf(platform==='browser'?'\nconst session=':'\nsession=',start);assert.ok(start>=0&&end>start);
   const code=transformSync(source.slice(start,end),{loader:'ts',target:'es2022'}).code;
   let now=1000;const calls:{at:number;payload:unknown}[]=[],session={profile:{settings:{vibration:true}}};
   const send=(payload:unknown)=>calls.push({at:now,payload});
   const vibrate=new Function('session','Date','navigator','wx','document','hidden','feedbackPort','BattleFeedback',`${code};return vibrate;`)(session,{now:()=>now},{vibrate:send},{vibrateShort:send},{hidden:false},false,feedbackPort,BattleFeedback) as ()=>void;
-  vibrate();vibrate();now=1499;vibrate();assert.equal(calls.length,1);
-  now=1500;vibrate();assert.equal(calls.length,2);session.profile.settings.vibration=false;now=2500;vibrate();now=3000;vibrate();assert.equal(calls.length,2);
-  session.profile.settings.vibration=true;assert.equal(calls.length,2);vibrate();now=3499;vibrate();assert.equal(calls.length,3);now=3500;vibrate();
-  assert.deepEqual(calls.map(c=>c.at),[1000,1500,3000,3500]);assert.ok(calls.slice(1).every((c,i)=>c.at-calls[i]!.at>=500));
+  vibrate();vibrate();now=1119;vibrate();assert.equal(calls.length,1);
+  now=1120;vibrate();assert.equal(calls.length,2);session.profile.settings.vibration=false;now=2500;vibrate();now=3000;vibrate();assert.equal(calls.length,2);
+  session.profile.settings.vibration=true;assert.equal(calls.length,2);vibrate();now=3119;vibrate();assert.equal(calls.length,3);now=3120;vibrate();
+  assert.deepEqual(calls.map(c=>c.at),[1000,1120,3000,3120]);assert.ok(calls.slice(1).every((c,i)=>c.at-calls[i]!.at>=120));
   assert.ok(calls.every(c=>platform==='browser'?c.payload===15:JSON.stringify(c.payload)==='{"type":"light"}'));
 });
 test('U15: muted or replayed committed events never play later on resume',()=>{
@@ -126,7 +133,7 @@ test('H03 H04 H05: troop arrival, commands and win/loss have distinct sound vari
 });
 test('H11: settled overflow and equal opposing arrivals produce one arrival sound without a capture command',()=>{
   for(const initial of [48,50,'clash'] as const){
-    const {audio,oscillators}=harness(),b=createBattle('A01',{id:`arrival-${initial}`,ruleRevision:'1.8'});
+    const {audio,oscillators}=harness(),b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:`arrival-${initial}`,ruleRevision:'1.8'});
     const left=b.camps.find(c=>c.id==='A01-N2')!,right=b.camps.find(c=>c.id==='A01-N3')!,target=b.camps.find(c=>c.id==='A01-N5')!;
     left.x=target.x+50;left.y=target.y;right.x=target.x-50;right.y=target.y;    left.owner='P';left.garrison=20;target.owner=initial==='clash'?'E1':'P';target.garrison=initial==='clash'?0:initial;target.nextShotAtMs=2000;
     assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sourceId:left.id,targetId:target.id,sequence:1}).ok);
@@ -196,7 +203,7 @@ test('Audio resume: a resolved promise without running state reports failure and
 test('Battle audio resume: committed dispatch waits for native resume and cannot replay',async()=>{
   const h=harness();h.ctx.state='suspended';let complete!:()=>void;
   h.ctx.resume=()=>new Promise<void>(resolve=>{complete=()=>{h.ctx.state='running';resolve();};});
-  const b=createBattle('L01',123,1000),from=b.camps.find(c=>c.owner==='P')!,to=b.camps.find(c=>c.owner===null)!;
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'audio'}),from=b.camps.find(c=>c.owner==='P')!,to=b.camps.find(c=>c.id==='A01-N2')!;
   const result=applyBattleAction(b,{kind:'dispatch',faction:'P',sourceId:from.id,targetId:to.id,sequence:1});assert.ok(result.ok);
   const dispatched=result.events.filter(e=>e.type==='dispatch');assert.equal(dispatched.length,1);
   h.audio.unlock();h.audio.play(dispatched,true,b.id);h.audio.play(dispatched,true,b.id);assert.equal(h.oscillators.length,0);
@@ -275,14 +282,13 @@ test('FX-09: real blocks, charge, ambush and burn require evidence and yield to 
   time(1100);audio.play([{...charge,id:8},event(9,'card','supply')],true,'busy');
   time(1200);audio.play([event(10,'card','feint'),event(11,'capture')],true,'busy');
   time(1300);audio.play([{...event(13,'result'),faction:'P'},event(12,'capture')],true,'busy');
-  assert.deepEqual(oscillators.map(o=>o.hz),[1470,330,392,523]);
+  assert.deepEqual(oscillators.map(o=>o.hz),[1470,494,392,523]);
 });
 
-for(const [durationMs,affix] of [[180000,false],[240000,false],[180000,true]] as const)
-test(`FX-09: decisive entry and final seconds follow the real clock, duration=${durationMs} daily=${affix}`,()=>{
+test(`FX-09: decisive entry follows the elapsed clock`,()=>{
   const {audio,oscillators,event,ctx,time}=harness();
-  const b=createBattle('A01',{id:'clock',pace:{version:1,durationMs},dailyAffix:affix?'decisive':undefined});
-  const start=decisiveStart(b)!;
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'clock'});
+  const start=DECISIVE_START_MS;
   let now=1000;
   function tick(at:number,enabled=true,version=0,events:BattleEvent[]=[]){
     now+=250;time(now);ctx.currentTime=now/1000;b.gameMs=at;
@@ -290,31 +296,8 @@ test(`FX-09: decisive entry and final seconds follow the real clock, duration=${
   }
   tick(start-1);tick(start);tick(start);tick(start+1);
   assert.deepEqual(oscillators.map(o=>o.hz),[210]);
-  tick(durationMs-10001);tick(durationMs-10000);tick(durationMs-9999);
-  audio.suspend();audio.unlock();tick(durationMs-9999);
-  tick(durationMs-9000,false);tick(durationMs-9000);
-  tick(durationMs-8000,true,1);tick(durationMs-8000,true,1);
-  assert.deepEqual(oscillators.map(o=>o.hz),[210,145]);
-  tick(durationMs-7000,true,1,[event(1,'dispatch')]);
-  tick(durationMs-3000,true,1);tick(durationMs-2999,true,1);
-  b.status='paused';tick(durationMs-2000,true,1);
-  b.status='running';tick(durationMs-2000,true,1);tick(durationMs-1000,true,1);
-  tick(durationMs,true,1);
-  assert.deepEqual(oscillators.map(o=>o.hz),[210,145,220,190,190]);
+  tick(240000);assert.equal(oscillators.length,1);
 });
-
-test('FX-09: no clock cue on loading a late save or in an untimed lesson, and a new match clears old cooldowns',()=>{
-  const {audio,oscillators,event}=harness();
-  const b=createBattle('A01',{id:'late',pace:{version:1,durationMs:180000}});
-  b.gameMs=179000;audio.play([],true,b.id,0,b);
-  const lesson=createBattle('L01',{id:'lesson'});
-  audio.play([],true,lesson.id,0,lesson);lesson.gameMs=179000;
-  audio.play([],true,lesson.id,0,lesson);assert.equal(oscillators.length,0);
-  audio.play([event(1,'dispatch')],true,lesson.id);
-  audio.play([event(1,'dispatch')],true,'next');
-  assert.equal(oscillators.length,2);assert.ok(oscillators[0]!.stopped);
-});
-
 test('FX-09: browser hidden result is consumed even if native suspension failed',()=>{
   const {audio,oscillators,event}=harness(),page={hidden:true};
   const source=readFileSync(new URL('../src/platform/browser.ts',import.meta.url),'utf8');
@@ -327,10 +310,10 @@ test('FX-09: browser hidden result is consumed even if native suspension failed'
 
 test('FX-09: sound with mute and pause preserves committed event batches and the final battle',t=>{
   const {audio,ctx,oscillators,time}=harness();
-  const b=createBattle('A01',{id:'sound',ruleRevision:'1.8',tuningVersion:1,engagementVersion:1,pace:{version:1,durationMs:180000}});
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'sound',ruleRevision:'1.8'});
   const control=structuredClone(b);
   let count=0;
-  for(let at=250;at<=b.deadlineMs!&&control.status==='running';at+=250){
+  for(let at=250;at<=300000&&control.status==='running';at+=250){
     const events=advanceSimulation(b,at),expected=advanceSimulation(control,at);
     time(1000+at);ctx.currentTime=at/1000;
     if(at===30000){audio.suspend();audio.unlock();}
@@ -363,7 +346,7 @@ test('BGM: procedural camp and battle loops respect independent music/sfx mute, 
   audio.play([event(1,'capture')],false,'bgm-check');
   assert.ok(oscillators.some(o=>!o.disconnected),'muting SFX keeps BGM running');
   // Switching to battle mode resets phrase with war-drum beat; pausing immediately disconnects all BGM voices.
-  const b=createBattle('A01',{id:'bgm',ruleRevision:'1.8',pace:{version:1,durationMs:180000}});
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'bgm',ruleRevision:'1.8'});
   time(3000);ctx.currentTime=2;audio.musicTick(true,'battle',b);
   assert.ok(oscillators.length>=5);
   audio.musicTick(true,'pause',b);

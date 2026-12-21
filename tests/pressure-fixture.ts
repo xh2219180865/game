@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import {weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
 import { applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
 import { fraction } from '../src/core/fraction.ts';
@@ -5,7 +6,7 @@ import type { BattleAction, BattleEvent, FactionId } from '../src/core/types.ts'
 
 // Disposable pressure data: replenish source troops only during setup; all actions use production rules.
 export function createStatePressure(id='state-pressure'){
-  const battle=createBattle('A01',{id,firstDragCompleted:true,ruleRevision:'1.8'}),events:BattleEvent[]=[];
+  const battle=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id,ruleRevision:'1.8'}),events:BattleEvent[]=[];
   const act=(action:Omit<Extract<BattleAction,{kind:'card'}>,'sequence'>|Omit<Extract<BattleAction,{kind:'dispatch'}>,'sequence'>)=>{
     const result=applyBattleAction(battle,{...action,sequence:factionOf(battle,action.faction)!.lastActionSequence+1});
     if(!result.ok)throw new Error(result.reason);events.push(...result.events);

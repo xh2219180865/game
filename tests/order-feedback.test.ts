@@ -50,11 +50,11 @@ test('rampart keeps its own dome and deadline while suppression is active',()=>{
   const camp=createBattle('A01',{id:'window',ruleRevision:'1.8'}).camps[0]!;camp.rampartUntil=6000;camp.mobilizeUntil=12000;
   const d=drawing();drawTacticWindow(d.ctx,{x:100,y:200},camp,3000,true);d.balanced();
   const arcs=d.calls as [string,number[],Record<string,unknown>][];
-  const active=arcs.find(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#69C9FC')!;assert.ok(active);assert.deepEqual(active[1].slice(2,4),[30,16]);
+  const active=arcs.find(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#D3B273')!;assert.ok(active);assert.deepEqual(active[1].slice(2,4),[30,16]);
   assert.ok(!arcs.some(([,args])=>args.some(v=>typeof v==='number'&&!Number.isFinite(v))));
   camp.feintUntil=5000;const suppressed=drawing();drawTacticWindow(suppressed.ctx,{x:100,y:200},camp,3000,true);suppressed.balanced();
-  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#FF6929'));
-  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#69C9FC'));
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#BF5D39'));
+  assert.ok((suppressed.calls as [string,unknown[],Record<string,unknown>][]).some(([op,,state])=>op==='ellipse'&&state.strokeStyle==='#D3B273'));
   camp.mobilizeUntil=0;camp.feintUntil=0;const expired=drawing();drawTacticWindow(expired.ctx,{x:100,y:200},camp,6000,false);assert.equal(expired.calls.length,0);
 });
 

@@ -1,3 +1,5 @@
+import { seededRandom } from '../core/topology.ts';
+import type { Battle, MapId } from '../core/types.ts';
 import { UI } from './ui-theme.ts';
 import { drawArt } from './assets.ts';
 import {drawBattlefieldScenery,type SceneryRoute} from './battlefield-scenery.ts';
@@ -5,7 +7,15 @@ import {drawBattlefieldScenery,type SceneryRoute} from './battlefield-scenery.ts
 type CampCenter=Readonly<{x:number;y:number}>;
 
 /** Environment is presentation only: map positions and routes stay authoritative. */
-const TERRAIN_BY_MAP={L01:'terrain-plains',A01:'terrain-plains',L02:'terrain-snow',A02:'terrain-snow',L03:'terrain-desert',A03:'terrain-desert'} as const;
+const TERRAIN_BY_MAP={A01:'terrain-plains',A02:'terrain-snow',A03:'terrain-desert'} as const;
+const PALETTES=['A01','A02','A03'] as const;
+/** These are art keys only. Keep the map ID and the layout's random stream intact. */
+export function terrainPalette(b:Pick<Battle,'mapId'|'topology'>):MapId {
+  const spec=b.topology;
+  if(spec?.version!==12||spec.pool===undefined)return b.mapId;
+  return PALETTES[Math.floor(seededRandom(spec.seed^0x6fa23b95)()*PALETTES.length)]!;
+}
+export const terrainArt=(mapId:string)=>TERRAIN_BY_MAP[mapId as keyof typeof TERRAIN_BY_MAP]??'terrain-plains';
 const GROUND={
   'terrain-plains':['#D6D1BE','#C8CBB7','#DEDACE','#CDD0BE','#D8D6C6','#9DA991','#B1B7A1'],
   'terrain-snow':['#DCDFD8','#CFD7D2','#E5E8E1','#D2DBD5','#DCE2DB','#A3B2AC','#B8C4BC'],
@@ -23,7 +33,7 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
   let seed=0;for(let i=0;i<mapId.length;i++)seed=(seed*31+mapId.charCodeAt(i))>>>0;
   const scale=Math.min(1,width/375,height/400);
   ctx.save();ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
-  const artwork=TERRAIN_BY_MAP[mapId as keyof typeof TERRAIN_BY_MAP]??'terrain-plains';
+  const artwork=terrainArt(mapId);
   const ground=GROUND[artwork];
   ctx.fillStyle=ground[0];ctx.fillRect(0,0,width,height);
   const painted=drawArt(ctx,artwork,0,0,width,height,'cover');
@@ -31,15 +41,15 @@ export function drawTerrain(ctx:CanvasRenderingContext2D,width:number,height:num
     const light=ctx.createLinearGradient(0,height*.12,width,height*.84);
     const mapWashStart=mapId==='A04'?'#D9943E2E':mapId==='A06'?'#A63A242E':UI.field.sun[artwork];
     const mapWashEnd=mapId==='A04'?'#42240D3A':mapId==='A06'?'#26100C42':artwork==='terrain-plains'?'#2D3F1A34':'#47251228';
-    light.addColorStop(0,mapWashStart);light.addColorStop(.5,'#F6D06908');
+    light.addColorStop(0,mapWashStart);light.addColorStop(.5,'#D7C3A026');
     light.addColorStop(1,mapWashEnd);
     ctx.fillStyle=light;ctx.fillRect(0,0,width,height);
     if(painted){
-      // Soft edge vignette keeps our sunlit cliffs vivid while framing the central clash.
+      ctx.fillStyle='#27272324';ctx.fillRect(0,0,width,height);
       ctx.save();
       ctx.translate(width/2,height*.48);ctx.scale(width*.68,height*.62);
       const v=ctx.createRadialGradient(0,0,.42,0,0,1);
-      v.addColorStop(0,'#120A0500');v.addColorStop(.75,'#120A0514');v.addColorStop(1,'#0D070446');
+      v.addColorStop(0,'#120A0500');v.addColorStop(.75,'#231E1721');v.addColorStop(1,'#17151258');
       ctx.fillStyle=v;ctx.fillRect(-1,-1,2,2);
       ctx.restore();
     }

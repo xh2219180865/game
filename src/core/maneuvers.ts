@@ -1,9 +1,9 @@
-import type { Army, Battle, FactionId, MotionSegment, Point } from './types.ts';
+import type { Army, Battle, Camp, Faction, FactionId, MotionSegment, Point } from './types.ts';
 import { FIRE_OIL } from './city-abilities.ts';
 import { armyPosition, distance } from './geometry.ts';
 import { roadId } from './topology.ts';
 import { battleMap } from './maps.ts';
-import { AMBUSH, RECALL, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS } from './config.ts';
+import { AMBUSH, RECALL, CAMP_RADIUS, VOLLEY_RANGE, VOLLEY_PREPARATION_MS, movementSpeed } from './config.ts';
 
 export {roadId};
 export function roadEndpoints(b:Battle,id:string):readonly [string,string]|undefined{return battleMap(b).roads.find(([a,z])=>roadId(a,z)===id);}
@@ -43,6 +43,19 @@ export function planMovement(b:Battle,a:Army,start:Point,returning=false):void{
  }
 }
 export const recallSpeed=(speed:number)=>Math.min(RECALL.speedLimit,speed*RECALL.multiplier);
+// A through column keeps the origin's troop type and departure phase on every road.
+export function armyRoadSpeed(b:Battle,a:Army,actor:Faction,march:boolean):number{
+ const returning=a.maneuver?.returning;
+ const from=returning?a.targetId:a.sourceId,to=returning?a.sourceId:a.targetId;
+ const origin=b.camps.find(c=>c.id===(a.route?.ids[0]??from))!;
+ return movementSpeed({...b,gameMs:a.route?.startedAtMs??a.departedAtMs},origin,actor,march,to,from);
+}
+/** Recall reverses the road and clears charging. Its locked speed survives replans and saves.
+ * Ordinary recalls cannot hit the speed cap, so the two departure modes remain distinct. */
+export function recalledFromMarch(b:Battle,a:Army,home:Camp,actor:Faction):boolean{
+ if(!a.maneuver?.returning||a.maneuver.homeId!==home.id)return false;
+ return a.speed===recallSpeed(armyRoadSpeed(b,a,actor,true));
+}
 export function recallArmy(b:Battle,a:Army):void{
  const p=armyPosition(a,b.gameMs),home=a.sourceId;a.sourceId=a.targetId;a.targetId=home;
  const from=a.from;a.from=a.to;a.to=from;
@@ -83,12 +96,11 @@ export function nextAmbush(b:Battle):number{
 }
 /** Save validation stays in core with the movement rules; old snapshots may not carry these fields. */
 export function validManeuverState(b:Battle):boolean{
- if(b.mapId.startsWith('L'))return b.maneuverVersion===undefined&&b.ambushes===undefined&&b.armies.every(a=>a.maneuver===undefined&&a.oilUntil===undefined);
  if(b.maneuverVersion!==1||!b.mapId.startsWith('A')||!Array.isArray(b.ambushes))return false;
  if(b.ambushes.length>battleMap(b).roads.length*b.factions.length)return false;
  const keys=new Set<string>();for(const z of b.ambushes){if(!z||z.triggered!==undefined&&(z.triggered!==true||b.tuningVersion!==1)||!roadEndpoints(b,z.roadId)||!b.factions.some(f=>f.id===z.faction)||!Number.isSafeInteger(z.untilMs)||z.untilMs<0||keys.has(z.roadId+z.faction))return false;keys.add(z.roadId+z.faction);}
  for(const a of b.armies){const m=a.maneuver;
-   if(a.oilUntil!==undefined&&(!m||!Number.isSafeInteger(a.oilUntil)||a.oilUntil<a.departedAtMs+FIRE_OIL.slowMs||a.oilUntil>b.gameMs+FIRE_OIL.slowMs))return false;
+   if(a.oilUntil!==undefined&&(!m||!Number.isSafeInteger(a.oilUntil)||a.oilUntil<(a.route?.startedAtMs??a.departedAtMs)+FIRE_OIL.slowMs||a.oilUntil>b.gameMs+FIRE_OIL.slowMs))return false;
    if(!m)continue;
    if(!m||typeof m.returning!=='boolean'||!b.camps.some(c=>c.id===m.homeId)||m.homeId!==(m.returning?a.targetId:a.sourceId)||!Array.isArray(m.segments)||!m.segments.length||m.segments.length>20)return false;
    const length=distance(a.from,a.to),ux=(a.to.x-a.from.x)/length,uy=(a.to.y-a.from.y)/length;

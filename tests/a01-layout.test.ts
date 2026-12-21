@@ -1,17 +1,14 @@
-import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyBattleAction, createBattle } from '../src/core/battle.ts';
-import { advanceSimulation } from '../src/core/ai.ts';
+import { createBattle } from '../src/core/battle.ts';
 import { CAMP_RADIUS, TOWER_RANGE } from '../src/core/config.ts';
 import { armyPosition, distance, travelTime } from '../src/core/geometry.ts';
 import { MAPS, neighbors } from '../src/core/maps.ts';
-import { freshProfile } from '../src/core/progress.ts';
 import type { Army, Point } from '../src/core/types.ts';
 import { validateBattle } from '../src/app/validation.ts';
-import { SaveStore } from '../src/app/storage.ts';
 
-const NOW=Date.parse('2026-09-13T09:00:00+08:00');
+
+
 const map=MAPS.A01;
 const coordinates:Record<string,[number,number]>={P1:[75,430],E1:[285,430],E2:[75,110],E3:[285,110],N1:[180,120],N2:[75,270],N3:[285,270],N4:[180,420],N5:[180,270]};
 const oldCamp=(id:string)=>{const [x,y]=coordinates[id.slice(4)]!;return {...newCamp(id),x,y};};
@@ -68,30 +65,6 @@ test('A01 layout: central tower retains camp coverage and the complete march cor
     assert.ok(distance(from,to)>2*CAMP_RADIUS);
   }
 });
-
-{const revision='1.8',layout='diagonal';
-  test(`A01 layout: ${revision} ${layout} active army restores exact coordinates, ETA and continuation`,async()=>{
-    const data=new Map<string,string>();
-    const port={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){data.set(k,v);},async remove(k:string){data.delete(k);}};
-    const profile=freshProfile(NOW,`a01-${revision}-${layout}`);
-    profile.firstDragCompleted=true;
-    const b=createBattle('A01',{id:`a01-${revision}-${layout}`,ruleRevision:revision});
-    assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'A01-P1',targetId:'A01-N2'}).ok);
-    advanceSimulation(b,500);
-    assert.equal(b.armies.length,1);
-    assert.doesNotThrow(()=>validateBattle(b));
-    profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:NOW,startWeekId:profile.weekId};
-    const store=new SaveStore(port);await store.load();await store.save(profile,NOW);
-    const bytes=[...data];
-    const loaded=await new SaveStore(port).load();assert.equal(loaded.kind,'ready');
-    if(loaded.kind!=='ready')throw new Error('Expected restorable A01 battle');
-    assert.deepEqual([...data],bytes);
-    assert.deepEqual(loaded.envelope.data,profile);
-    const restored=loaded.envelope.data.activeMatch!.battle;
-    assert.deepEqual(advanceSimulation(restored,7000),advanceSimulation(b,7000));
-    assert.deepEqual(restored,b);
-  });
-}
 
 test('A01 layout: validation accepts only one complete layout and rejects mixed, shifted or invented coordinates',()=>{
   const fresh=createBattle('A01',{id:'strict-layout'});

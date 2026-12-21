@@ -1,8 +1,7 @@
 import {BattleFeedback,feedbackPort} from './feedback.ts';
 import { loadBrowserFont } from './fonts.ts';
-import {browserSharing} from './browser-sharing.ts';
-import {MockAdService,REWARD_CONFIG} from './ads.ts';
 import { GameSession } from '../app/session.ts';
+import {shareBattleResult} from './browser-sharing.ts';
 import type { StoragePort } from '../app/storage.ts';
 import { GameView } from '../render/game.ts';
 import { GameAudio } from './audio.ts';
@@ -31,7 +30,7 @@ const feedback=feedbackPort({enabled:()=>!document.hidden&&!!session.profile?.se
 }});
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
-const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:REWARD_CONFIG.enabled,boonsEnabled:true,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),present:event=>view.present(event),events:events=>{
+const session=new GameSession({storage,shareResult:shareBattleResult,now:()=>Date.now(),random:()=>Math.random(),notify:text=>view.notify(text),events:events=>{
   view.events(events);
   const battle=session.match?.battle,match=battle?.id??session.profile?.latestResult?.matchId??'';
   // The terminal tick precedes the saved result. Reserve its sound and vibration for that receipt.
@@ -41,7 +40,6 @@ const session=new GameSession({storage,ads:new MockAdService(),rewardsEnabled:RE
 }});
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
 view.soundPreview=()=>audio.preview();
-view.sharing=browserSharing();
 view.createTerrainCanvas=()=>document.createElement('canvas');
 function resize():void{
   const rect=canvas.getBoundingClientRect(),ratio=Math.min(window.devicePixelRatio||1,3);
@@ -58,28 +56,59 @@ canvas.addEventListener('pointerup',e=>{const p=point(e);view.up(e.pointerId,p.x
 canvas.addEventListener('pointercancel',e=>view.cancel(e.pointerId));
 canvas.addEventListener('wheel',e=>{e.preventDefault();view.wheel(e.deltaY);},{passive:false});
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){view.cancel();audio.suspend();void session.suspend();}else{void retryArt().then(reportArt);}last=performance.now();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){view.cancel();audio.suspend();void session.suspend();}else{last=performance.now();requestAnimationFrame(frame);void retryArt().then(reportArt);}});
 window.addEventListener('pagehide',()=>{view.cancel();audio.suspend();void session.suspend();});
-window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();session.recoveryKind='read';void session.pause('recovery');session.error='其他窗口修改了本地记录，请重新读取后继续。';}});
+window.addEventListener('storage',e=>{if(e.key?.startsWith('territory-conquest:')){view.cancel();session.enterRecovery('read','其他窗口修改了本地记录，请重新读取后继续。');}});
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!e.repeat){e.preventDefault();view.escape();}
+  if(session.sharePending)return;
+  if(e.key==='Escape'&&!e.repeat){
+    e.preventDefault();
+    if(!view.modal&&session.page==='home'&&controls.contains(document.activeElement)){
+      (document.activeElement as HTMLElement).blur();
+    }else view.escape();
+  }
   if((e.key==='PageDown'||e.key==='PageUp')&&view.viewportUsable&&
-    (view.modal||['settings','atlas','prepare','result','ranks','library','pause'].includes(session.page))){
+    (view.modal||session.page==='recovery'||session.page==='guide'||session.page==='shop')){
     e.preventDefault();
     const step=Math.floor(view.viewport.height*.4);
     view.wheel(e.key==='PageDown'?step:-step);
   }
 });
 const controls=document.querySelector<HTMLElement>('#controls')!;
-let controlSignature='';
+let controlSignature='',controlPage:GameSession['page']|null=null;
 let controlModal:GameView['modal']=null,returnFocusAction:string|undefined;
+// Button positions follow the Canvas in CSS pixels, including moving order cards.
+function locate(button:HTMLButtonElement,region:GameView['regions'][number]){
+  const {x,y,w,h}=region;
+  const geometry=`left:${x}px;top:${y-view.viewport.top}px;width:${w}px;height:${h}px`;
+  if(button.dataset.geometry!==geometry){
+    button.style.cssText=geometry;
+    button.dataset.geometry=geometry;
+  }
+}
 function accessibleControls():void{
-  const signature=view.regions.map(r=>r.id+':'+r.label).join('|'),modalChanged=controlModal!==view.modal;
-  if(signature===controlSignature&&!modalChanged)return;controlSignature=signature;
+  const signature=view.regions.map(r=>r.id+':'+r.label+':'+r.pressed).join('|');
+  const modalChanged=controlModal!==view.modal,pageChanged=controlPage!==session.page;
+  if(signature===controlSignature&&!modalChanged&&!pageChanged){
+    view.regions.forEach((r,i)=>locate(controls.children[i] as HTMLButtonElement,r));
+    return;
+  }
+  controlSignature=signature;controlPage=session.page;
+  // Keep existing controls live across transient targeting hints and label changes.
+  // Never reuse handlers from another page or a previous confirmation.
+  const existing=new Map<string,HTMLButtonElement>();
+  if(!modalChanged&&!pageChanged)for(const button of Array.from(controls.children) as HTMLButtonElement[]){
+    existing.set(button.dataset.action!,button);
+  }
   const focused=controls.contains(document.activeElement)?(document.activeElement as HTMLButtonElement).dataset.action:undefined,previousModal=controlModal;
   if(!previousModal&&view.modal)returnFocusAction=focused;controlModal=view.modal;
   const buttons=view.regions.map(r=>{
-    const button=document.createElement('button');button.textContent=r.label;button.dataset.action=r.id;
+    const button=existing.get(r.id)??document.createElement('button');
+    if(button.textContent!==r.label)button.textContent=r.label;
+    button.dataset.action=r.id;button.dataset.actionLabel=r.label;
+    locate(button,r);
+    if(r.pressed!==undefined)button.setAttribute('aria-pressed',String(r.pressed));
+    else if(button.hasAttribute('aria-pressed'))button.removeAttribute('aria-pressed');
     if(r.toggle){
       button.setAttribute('role','switch');
       button.setAttribute('aria-label',r.toggle.name);
@@ -88,7 +117,11 @@ function accessibleControls():void{
     button.onclick=()=>{if(!controls.contains(button))return;audio.unlock();audio.click(session.profile?.settings.sound??false);view.regions.find(current=>current.id===r.id)?.run();};
     return button;
   });
-  controls.replaceChildren(...buttons);
+  const live=new Set(buttons);
+  for(const old of Array.from(controls.children))if(!live.has(old as HTMLButtonElement))controls.removeChild(old);
+  buttons.forEach((button,index)=>{
+    if(controls.children[index]!==button)controls.insertBefore(button,controls.children[index]??null);
+  });
   if(focused){
     const target=view.modal?(modalChanged?'modal-cancel':focused):previousModal?returnFocusAction:focused;
     (buttons.find(button=>button.dataset.action===target)??buttons[0])?.focus({preventScroll:true});
@@ -97,6 +130,7 @@ function accessibleControls():void{
 }
 let last=performance.now(),remainder=0,previousPage:GameSession['page']|null=session.page;
 function frame(now:number):void{
+  if(now===last&&last>0)return;
   const delta=Math.min(250,Math.max(0,now-last))+remainder;remainder=delta-Math.floor(delta);last=now;
   if(!view.viewportUsable){if(session.page==='battle')void session.suspend();}else if(!document.hidden)session.tick(Math.floor(delta),view.aiming);
   if(!session.profile?.settings.sound){if(audio.stopEffects)audio.stopEffects();else audio.stop();}
@@ -105,6 +139,6 @@ function frame(now:number):void{
   const page=view.viewportUsable?session.page:null;
   if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();
   previousPage=page;
-  view.draw(now);accessibleControls();requestAnimationFrame(frame);
+  view.draw(now);accessibleControls();if(!document.hidden)requestAnimationFrame(frame);
 }
-resize();document.querySelector('#boot')?.remove();void session.load().then(()=>{const code=new URLSearchParams(window.location.search).get('campaign');if(code!==null)session.receiveChallenge(code);});requestAnimationFrame(frame);
+resize();document.querySelector('#boot')?.remove();void session.load();requestAnimationFrame(frame);

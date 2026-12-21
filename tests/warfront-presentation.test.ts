@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import { CITY_FEET_Y } from '../src/render/field-city.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,8 +27,8 @@ async function harness(width=375,height=812){
     };
   },set(_t,key,value){state[String(key)]=value;return true;}}) as CanvasRenderingContext2D;
   const now=Date.parse('2026-11-03T12:00:00+08:00'),session=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
-  session.profile=freshProfile(now,'warfront-audit');session.profile.firstDragCompleted=true;
-  session.profile.activeMatch={battle:createBattle('A01',{id:'warfront',firstDragCompleted:true}),modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:session.profile.weekId};session.page='battle';
+  session.profile=freshProfile(now,'warfront-audit');
+  session.profile.activeMatch={battle:createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'warfront'}),firstBattle:false};session.page='battle';
   const view=new GameView(ctx,session);view.viewport={width,height,top:16,bottom:12};
   return {session,view,paints,stack,ctx};
 }
@@ -76,7 +77,8 @@ test('forty ordinary armies and a real fire order respect the shared particle bu
   const before=JSON.stringify(s.profile);
   for(const time of [300,9999]){
     dust=smoke=embers=0;v.draw(time);
-    assert.deepEqual({dust,smoke,embers},{dust:27,smoke:1,embers:1},'nine three-dot trails and one fire tick, unchanged while paused');
+    const burst=(v as unknown as {comboCinematic:{castSlots(t:number):number}}).comboCinematic.castSlots(b.gameMs);
+    assert.deepEqual({dust,burst,smoke,embers},{dust:21,burst:6,smoke:1,embers:1},'seven trails, flame burst and fire tick stay inside the original budget while paused');
   }
   assert.equal(b.armies.length,40);assert.equal(JSON.stringify(s.profile),before);
 });

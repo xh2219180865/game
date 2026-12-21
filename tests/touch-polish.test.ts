@@ -1,10 +1,10 @@
+import {loadFourSideProfile} from './four-side-fixture.ts';
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
 import {GameView} from '../src/render/game.ts';
-import {CARD_IDS} from '../src/core/progress.ts';
-import {createBattle,applyBattleAction,factionOf} from '../src/core/battle.ts';
-import {firstLessonCue} from '../src/render/lesson-guidance.ts';
+import {factionOf} from '../src/core/battle.ts';
 import {weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 
@@ -12,8 +12,8 @@ const A='A01-P1',B='A01-N4',C='A01-E1';
 async function idle(s:GameSession){for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));assert.equal(s.busy,0);}
 async function harness(width=375,height=812,bottom=34){
   const data=new Map<string,string>();let fail=false;
-  const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected save failure');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});
-  await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await s.startFormal();
+  const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected save failure');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.694,notify:()=>{},events:()=>{}});
+  await loadFourSideProfile(s);for(const id of BASE_ACTIVE_IDS)s.profile!.strategies[id].charges=10;await s.startFormal();
   const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width,height,top:44,bottom};
   const city=(id=A)=>s.match!.battle.camps.find(c=>c.id===id)!;
   const point=(id=A)=>(v as any).point(city(id)) as {x:number;y:number};
@@ -24,53 +24,82 @@ async function harness(width=375,height=812,bottom=34){
   return {s,v,d,city,point,draw,tap,region,fail:()=>{fail=true;}};
 }
 
-for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`touch ${width}: single tap queries, double tap upgrades exactly once, safe strategy rack`,async()=>{
-  const h=await harness(width,height);h.tap();assert.equal(h.city().tier,1);assert.equal(h.v.selected,A);
-  h.tap(A,200);await idle(h.s);assert.equal(h.city().tier,2);assert.equal(h.city().garrison,30);assert.equal(h.s.match!.battle.armies.length,0);
-  h.v.up(1,h.point().x,h.point().y);await idle(h.s);assert.equal(h.city().garrison,30);
+for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`touch ${width}: single tap upgrades exactly once, safe strategy rack`,async()=>{
+  const h=await harness(width,height);h.tap();h.draw(80);assert.equal(h.v.selected,null);
+  assert.ok(!h.d.texts.some(t=>/保存中|双击|拖动己城派兵/.test(t.text)));await idle(h.s);assert.equal(h.city().tier,2);assert.equal(h.city().garrison,32);assert.equal(h.s.match!.battle.armies.length,0);
+  h.v.up(1,h.point().x,h.point().y);await idle(h.s);assert.equal(h.city().garrison,32);
   h.draw(240);const cards=h.v.regions.filter(r=>r.id.startsWith('card-'));assert.equal(cards.length,6);
   for(const r of cards)assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=height!-34-8);
 });
-for(const gap of [300,301])test(`double tap window ${gap} ms uses the exact boundary`,async()=>{
-  const h=await harness();h.tap();h.tap(A,gap);await idle(h.s);assert.equal(h.city().tier,gap===300?2:1);
+test('an ability badge allows a tap but cancels upgrade after a short swipe',async()=>{
+  for(const offset of [0,6,9,11]){
+    const h=await harness(),p=h.region('ability-'+A);
+    h.v.down(1,p.x,p.y);h.v.move(1,p.x+offset,p.y);
+    h.v.up(1,p.x,p.y);await idle(h.s);
+    assert.deepEqual([h.city().tier,h.city().garrison],offset<9?[2,32]:[1,40]);
+    assert.equal(h.s.match!.battle.armies.length,0);
+  }
 });
-for(const mode of ['drag','cancel','other-city','long-press','owner','tier','threshold','viewport','page','card'] as const)test(`double tap interrupted by ${mode} never upgrades`,async()=>{
-  const h=await harness();h.tap();h.draw(100);const p=h.point();
-  if(mode==='drag'){h.v.down(1,p.x,p.y);h.v.move(1,p.x+15,p.y);h.v.up(1,p.x,p.y);}
+test('short swipes cannot spend troops even when they return to the same city',async()=>{
+  for(const offset of [6,9,11]){
+    const h=await harness(),p=h.point();
+    h.v.down(1,p.x,p.y);
+    if(offset===9)h.v.move(1,p.x+offset,p.y);
+    h.v.up(1,offset===9?p.x:p.x+offset,p.y);await idle(h.s);
+    assert.equal(h.city().tier,offset===6?2:1);
+    assert.equal(h.s.match!.battle.armies.length,0);
+  }
+});
+for(const duration of [349,350,4200])test(`stationary press for ${duration} ms separates upgrade from inspection`,async()=>{
+  const h=await harness(),p=h.point(),q=h.point(B);
+  h.v.down(1,p.x,p.y);h.draw(duration);
+  const held=duration>=350;
+  assert.equal(h.v.selected,held?A:null);
+  if(held)h.v.move(1,q.x,q.y);
+  h.v.up(1,held?q.x:p.x,held?q.y:p.y);await idle(h.s);
+  assert.deepEqual([h.city().tier,h.city().garrison,h.s.match!.battle.armies.length],held?[1,40,0]:[2,32,0]);
+});
+for(const mode of ['drag','cancel','other-city','owner','tier','threshold','newly-ready','viewport','page'] as const)test(`tap interrupted by ${mode} never upgrades`,async()=>{
+  const h=await harness(),p=h.point();
+  if(mode==='newly-ready')h.city().garrison=24;
+  h.v.down(1,p.x,p.y);
+  if(mode==='drag')h.v.move(1,p.x+15,p.y);
   if(mode==='cancel')h.v.cancel();
-  if(mode==='other-city')h.tap(B,100);
-  if(mode==='long-press'){h.v.down(1,p.x,p.y);h.draw(350);h.v.up(1,p.x,p.y);h.draw(350);}
+  if(mode==='other-city'){h.v.cancel();h.tap(B,100);assert.equal(h.v.selected,null);}
   if(mode==='owner')h.city().owner='E1';
   if(mode==='tier')h.city().tier=2;
-  if(mode==='threshold')h.city().garrison=29;
+  if(mode==='threshold')h.city().garrison=24;
+  if(mode==='newly-ready')h.city().garrison=25;
   if(mode==='viewport')h.v.viewport={...h.v.viewport};
   if(mode==='page'){h.s.page='pause';h.draw(110);h.s.page='battle';h.draw(120);}
-  if(mode==='card'){const r=h.region('card-rampart');h.v.down(1,r.x,r.y);h.v.up(1,r.x,r.y);h.v.cancel();}
-  const before=structuredClone(h.s.match!.battle);h.tap(A,mode==='long-press'?360:200);await idle(h.s);
+  const before=structuredClone(h.s.match!.battle);h.v.up(1,p.x,p.y);await idle(h.s);
   assert.deepEqual(h.s.match!.battle,before);
 });
-test('tap then drag sends half; dragging back does not become a double tap',async()=>{
-  const h=await harness();h.tap();h.draw(100);const p=h.point(),q=h.point(B);
+test('a drag without intermediate moves sends half instead of upgrading',async()=>{
+  const h=await harness(),p=h.point(),q=h.point(B);
   h.v.down(1,p.x,p.y);h.v.up(1,q.x,q.y);await idle(h.s);
   assert.equal(h.city().tier,1);assert.equal(h.city().garrison,20);assert.equal(h.s.match!.battle.armies.length,1);
 });
-test('double tap saves atomically and failed save leaves tier and soldiers unchanged',async()=>{
-  const h=await harness();h.tap();h.fail();h.tap(A,150);await idle(h.s);
+test('single tap saves atomically and failed save leaves tier and soldiers unchanged',async()=>{
+  const h=await harness();h.fail();h.tap(A,150);await idle(h.s);
   assert.equal(h.city().tier,1);assert.equal(h.city().garrison,40);assert.equal(h.s.match!.battle.status,'paused');
 });
 test('a second finger cannot complete the first finger tap',async()=>{
-  const h=await harness();h.tap();h.draw(100);const p=h.point();h.v.down(1,p.x,p.y);h.v.up(2,p.x,p.y);await idle(h.s);assert.equal(h.city().tier,1);h.v.cancel(1);h.tap(A,200);await idle(h.s);assert.equal(h.city().tier,1);
+  const h=await harness(),p=h.point();h.v.down(1,p.x,p.y);h.v.up(2,p.x,p.y);await idle(h.s);
+  assert.equal(h.city().tier,1);h.v.cancel(1);h.v.up(1,p.x,p.y);await idle(h.s);assert.equal(h.city().tier,1);
 });
-test('strategy drag to an eligible city casts its order instead of upgrading or dispatching',async()=>{
-  const h=await harness();h.tap();h.draw(150);const r=h.region('card-rampart'),p=h.point();
-  h.v.down(1,r.x,r.y);h.v.up(1,p.x,p.y);await idle(h.s);
+for(const drag of [true,false])test(`casting on an eligible city takes precedence over upgrades (drag=${drag})`,async()=>{
+  const h=await harness(),r=h.region('card-rampart'),p=h.point();
+  h.v.down(1,r.x,r.y);
+  if(!drag){h.v.up(1,r.x,r.y);h.draw(100);h.v.down(1,p.x,p.y);h.draw(500);assert.equal(h.v.selected,null);}
+  h.v.up(1,p.x,p.y);await idle(h.s);
   assert.equal(h.city().tier,1);assert.equal(h.city().garrison,40);assert.equal(h.s.match!.battle.armies.length,0);assert.ok(factionOf(h.s.match!.battle,'P')!.orders!.readyAt.rampart>0);
-  h.tap(A,250);await idle(h.s);assert.equal(h.city().tier,1);
 });
-test('accessible strategy buttons also clear a preceding city tap when toggled off',async()=>{
-  const h=await harness();h.tap();h.draw(50);h.v.regions.find(r=>r.id==='card-march')!.run();assert.equal(h.v.card,'march');
-  h.draw(100);h.v.regions.find(r=>r.id==='card-march')!.run();
-  assert.equal(h.v.card,null);h.tap(A,200);await idle(h.s);assert.equal(h.city().tier,1);
+test('accessible strategy buttons close inspection and restore single taps when toggled off',async()=>{
+  const h=await harness(),p=h.point();h.v.down(1,p.x,p.y);h.draw(350);h.v.up(1,p.x,p.y);assert.equal(h.v.selected,A);
+  h.v.regions.find(r=>r.id==='card-march')!.run();assert.equal(h.v.card,'march');assert.equal(h.v.selected,null);
+  h.draw(400);h.v.regions.find(r=>r.id==='card-march')!.run();
+  assert.equal(h.v.card,null);h.tap(A,500);await idle(h.s);assert.equal(h.city().tier,2);
 });
 test('a card cooling at touch start cannot become armed halfway through a drag',async()=>{
   const h=await harness(),actor=factionOf(h.s.match!.battle,'P')!;actor.orders!.readyAt.rampart=1000;h.draw(0);
@@ -96,23 +125,12 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])for(const m
 test('relay dwell resets when leaving B and cannot arm on a quick return',async()=>{
   const h=await harness();h.city(B).owner='P';h.draw(0);const a=h.point(),b=h.point(B),c=h.point(C);
   h.v.down(1,a.x,a.y);h.v.move(1,b.x,b.y);h.draw(180);h.v.move(1,1,300);h.draw(200);h.v.move(1,b.x,b.y);h.draw(419);
-  assert.equal((h.v as any).gesture.relayVia,undefined);h.v.up(1,c.x,c.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,0);
-});
-test('L01 cues follow actual first dispatch, expansion, defence and finishing attack without changing battle state',()=>{
-  const b=createBattle('L01',{id:'lesson',ruleRevision:'1.8'}),hint=()=>{const before=structuredClone(b),cue=firstLessonCue(b);assert.deepEqual(b,before);return cue!;};
-  assert.match(hint().message,/出兵 12，留守 12/);
-  assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:'L01-P1',targetId:'L01-N1'}).ok);assert.equal(hint().id,'march');
-  b.camps[1]!.owner='P';assert.equal(hint().id,'expand');
-  b.camps[2]!.garrison=20;assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'E',sequence:1,sourceId:'L01-E1',targetId:'L01-N1'}).ok);assert.equal(hint().id,'defend');
-  b.armies=[];b.camps[0]!.garrison=30;assert.equal(hint().id,'expand');assert.match(hint().message,/金环/);
-  b.camps[1]!.garrison=24;b.camps[2]!.garrison=2;
-  assert.equal(hint().id,'attack');assert.equal(hint().target,b.camps[2]);
-  b.camps[1]!.owner='E';assert.equal(hint().id,'recover');
-  b.camps[0]!.garrison=1;assert.equal(hint().id,'wait');
-  for(const id of ['L02','L03','A01'] as const)assert.equal(firstLessonCue(createBattle(id,{id:'other'})),null);
-});
-test('L01 keeps teaching guidance without pausing or adding strategy controls',async()=>{
-  const h=await harness(280,508);await h.s.start('L01');h.s.match!.battle.awaitingFirstDispatch=false;h.s.match!.battle.camps[1]!.owner='P';h.draw(0);
-  assert.ok(h.d.texts.some(t=>t.text.includes('夺城成功')));assert.ok(!h.v.regions.some(r=>r.id.startsWith('card-')));
-  h.s.match!.battle.gameMs=6001;h.draw(6001);assert.ok(h.d.texts.some(t=>t.text.includes('夺城成功')));assert.equal(h.s.match!.battle.status,'running');
+  assert.equal((h.v as any).gesture.relayVia,undefined);
+  const before=h.city(B).garrison;
+  h.v.up(1,c.x,c.y);await idle(h.s);
+  const armies=h.s.match!.battle.armies;
+  assert.equal(armies.length,1);
+  assert.equal(armies[0]!.relayTargetId,undefined);
+  assert.deepEqual(armies[0]!.route?.ids,[A,B,C]);
+  assert.equal(h.city(B).garrison,before);
 });

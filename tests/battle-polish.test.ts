@@ -2,7 +2,7 @@ import {PLAQUE} from '../src/render/plaque-material.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { captureScale, drawCampGlow, drawStrategyTarget, drawCaptureWave, drawTacticalRoute, impactFrame, TroopGains, marchFormation, drawIncomingFront, drawCaptureGlow } from '../src/render/battle-polish.ts';
-import { factionColor, campPennant } from '../src/render/art.ts';
+import { campRim, factionColor, campPennant } from '../src/render/art.ts';
 import { drawFieldHeader } from '../src/render/battlefield-ui.ts';
 import type { BattleEvent } from '../src/core/types.ts';
 
@@ -16,7 +16,7 @@ function canvas(){
 }
 
 test('ownership palette is shared by all five factions and legacy enemy',()=>{
-  assert.deepEqual(['P','E1','E2','E3',null].map(id=>factionColor(id as 'P')),['#D93829','#2463D4','#36A85B','#E9B936','#858B96']);
+  assert.deepEqual(['P','E1','E2','E3',null].map(id=>factionColor(id as 'P')),['#BB4734','#3C6596','#428368','#CE9A39','#8E8779']);
   assert.equal(factionColor('E'),factionColor('E1'));
 });
 
@@ -30,8 +30,8 @@ test('impact is bounded to ±2px and 150ms, damage text expires at 450ms, quiet 
 });
 
 test('capture bounce follows its four keyframes, bounds and reduced motion',()=>{
-  for(const [age,value]of [[0,1],[60,1.07],[130,.97],[200,1],[-1,1],[NaN,1],[Infinity,1]])assert.equal(captureScale(age!),value);
-  for(let age=0;age<800;age++){assert.ok(captureScale(age)>=.97&&captureScale(age)<=1.07);assert.equal(captureScale(age,true),1);}
+  for(const [age,value]of [[0,1],[60,1.025],[130,.99],[200,1],[-1,1],[NaN,1],[Infinity,1]])assert.equal(captureScale(age!),value);
+  for(let age=0;age<800;age++){assert.ok(captureScale(age)>=.99&&captureScale(age)<=1.025);assert.equal(captureScale(age,true),1);}
 });
 test('ground rings and routes use deterministic game time, static reduction and balanced Canvas state',()=>{
   for(const render of [
@@ -41,12 +41,13 @@ test('ground rings and routes use deterministic game time, static reduction and 
     assert.notDeepEqual(traces[0],traces[1]);assert.deepEqual(traces[2],traces[3]);
   }
 });
-test('city grounding is static earth rather than a rotating ownership ring',()=>{
+test('all cities have a static ownership ring and grounded shadow',()=>{
   const d=canvas(),traces=[0,500].map(t=>{d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},3,'P',t,false);d.balanced();return [...d.calls];});
   assert.deepEqual(traces[0],traces[1]);assert.ok(!traces[0]!.some(c=>c.op==='rotate'));
   for(const owner of ['P','E1','E2','E3',null] as const)for(const tier of [1,2,3]){
     d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},tier,owner,500,true);d.balanced();
-    assert.ok(!d.calls.some(c=>c.op==='ellipse'||c.op==='stroke'));
+    assert.equal(d.calls.filter(c=>c.op==='ellipse').length,1);
+    assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle===campRim(owner)));
     const radius=27+3*tier;
     assert.deepEqual(d.calls.filter(c=>c.op==='scale').at(-1)?.args,[radius,radius*.5]);
     assert.equal(d.calls.filter(c=>c.op==='fillRect'&&c.state.fillStyle==='gradient').length,owner?2:1);
@@ -101,7 +102,7 @@ test('a bridge narrows only the decorative ranks while keeping the actual head a
 test('power bar uses owned camps, omits neutral and redistributes after a capture; zero totals stay finite',()=>{
   for(const counts of [[1,1,1,1],[3,1,0,0],[0,0,0,0]]){
     const d=canvas(),ids=['P','E1','E2','E3'] as const;
-    drawFieldHeader(d.ctx,375,16,'04:00','1城','地图',false,ids.map((faction,i)=>({faction,camps:counts[i]!})));
+    drawFieldHeader(d.ctx,375,16,false,ids.map((faction,i)=>({faction,camps:counts[i]!})),null);
     d.balanced();const spans=d.calls.filter(c=>c.op==='fillRect'&&c.args[1]===51&&c.args[3]===4);
     assert.equal(spans.length,counts.filter(Boolean).length);
     for(const span of spans){const id=ids.find(id=>factionColor(id)===span.state.fillStyle)!;assert.equal(span.args[2],347*counts[ids.indexOf(id)]!/counts.reduce((a,b)=>a+b,0));}
@@ -112,11 +113,11 @@ test('power bar uses owned camps, omits neutral and redistributes after a captur
   }
 });
 
-test('upgrade rim pulses only when eligible; capacity remains a static full bar',()=>{
+test('upgrade rim pulses only when eligible; capacity remains a static full circle',()=>{
   const draw=(clock:number,reduced=false,ready=true,tier=1,owner:'P'|'E2'='P')=>{const d=canvas();campPennant(d.ctx,80,120,140,owner,false,tier,true,clock,reduced,ready,140);d.balanced();return d.calls;};
   assert.deepEqual(draw(0,false,false),draw(300,false,false));assert.deepEqual(draw(0),draw(0));assert.notDeepEqual(draw(0),draw(300));assert.deepEqual(draw(0,true),draw(300,true));
   for(const ops of [draw(0,false,false),draw(0,false,true,3),draw(0,false,true,1,'E2')])assert.ok(!ops.some(c=>c.state.strokeStyle===PLAQUE.upgrade||c.state.fillStyle===PLAQUE.upgrade));
-  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.equal(ops.filter(c=>c.op==='fillRect'&&c.args[3]===2).length,2);assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText'&&c.args[0]==='140')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['★','140']);}
+  for(const ops of [draw(0),draw(300,true)]){assert.ok(ops.some(c=>c.op==='stroke'&&c.state.strokeStyle===PLAQUE.upgrade));assert.ok(ops.some(c=>c.op==='arc'&&c.args[3]===-Math.PI/2&&c.args[4]===1.5*Math.PI));assert.ok(ops.filter(c=>c.op==='stroke').every(c=>!c.state.shadowBlur));assert.equal(ops.find(c=>c.op==='fillText'&&c.args[0]==='140')!.state.shadowOffsetY,1);assert.deepEqual(ops.filter(c=>c.op==='fillText').map(c=>c.args[0]),['★','140']);}
 });
 
 test('threat rings animate only on a fresh alert, reduce to a static ring and preserve Canvas state',async()=>{
@@ -125,7 +126,7 @@ test('threat rings animate only on a fresh alert, reduce to a static ring and pr
   assert.notDeepEqual(draw(0,false),draw(300,false));assert.deepEqual(draw(0,true),draw(300,true));assert.deepEqual(draw(0,false,false),draw(300,false,false));
 });
 
-test('ground pigments fade to transparent, cache per context and never colour neutral or invalid camps',()=>{
+test('ground pigments fade to transparent, cache per context and use a grey outline for neutral camps',()=>{
   const d=canvas(),stops:{offset:number;color:string}[][]=[];
   d.ctx.save();d.ctx.createRadialGradient=()=>{const colors:typeof stops[number]=[];stops.push(colors);return {addColorStop(offset:number,color:string){colors.push({offset,color});}} as CanvasGradient;};
   for(const owner of ['P','E1','E2','E3'] as const){
@@ -134,7 +135,7 @@ test('ground pigments fade to transparent, cache per context and never colour ne
   assert.equal(stops.length,5,'one gradient per pigment, independent of city position, tier and time');
   assert.equal(new Set(stops.map(s=>s[0]!.color)).size,5);
   for(const s of stops){assert.ok(parseInt(s[0]!.color.slice(-2),16)/255>=.25&&parseInt(s[0]!.color.slice(-2),16)/255<=.35);assert.equal(s.at(-1)!.offset,1);assert.equal(s.at(-1)!.color.slice(-2),'00');}
-  d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},1,null,0,false);assert.equal(stops.length,5);assert.equal(d.calls.filter(c=>c.op==='fillRect').length,1);assert.ok(!d.calls.some(c=>c.op==='stroke'));
+  d.calls.length=0;drawCampGlow(d.ctx,{x:50,y:70},1,null,0,false);assert.equal(stops.length,5);assert.equal(d.calls.filter(c=>c.op==='fillRect').length,1);assert.ok(d.calls.some(c=>c.op==='stroke'&&c.state.strokeStyle===campRim(null)));
   d.calls.length=0;for(const scale of [0,-1,NaN,Infinity])drawCampGlow(d.ctx,{x:50,y:70},1,'P',0,false,scale);assert.equal(d.calls.length,0);d.ctx.restore();d.balanced();
 });
 
@@ -162,8 +163,17 @@ test('single high contrast count beneath tier stars for every faction',()=>{
     const d=canvas();campPennant(d.ctx,80,120,value,owner,false,tier);d.balanced();
     const labels=d.calls.filter(c=>c.op==='fillText');
     assert.deepEqual(labels.map(c=>c.args[0]),['★'.repeat(tier),String(value)]);
-    assert.match(String(labels[1]!.state.font),/^800 16px/);assert.equal(labels[1]!.state.fillStyle,'#FFF3D9');
+    assert.match(String(labels[1]!.state.font),/^900 19px/);assert.equal(labels[1]!.state.fillStyle,'#FFF3D9');
     assert.ok(d.calls.some(c=>c.op==='strokeText'&&c.args[0]===String(value)&&c.state.strokeStyle===PLAQUE.ink));
-    assert.ok(!d.calls.some(c=>c.op==='arc'||c.op==='strokeRect'));
+    assert.ok(d.calls.some(c=>c.op==='arc'));assert.ok(d.calls.some(c=>c.op==='strokeText'&&c.args[0]===String(value)&&Number(c.state.lineWidth)>=3));
+  }
+});
+
+test('capacity sweep uses the real garrison and clamps recruitment overflow for every owner',()=>{
+  for(const owner of [null,'P','E1','E2','E3'] as const)for(const value of [0,20,50,60]){
+    const d=canvas();campPennant(d.ctx,80,120,value,owner,false,1,false,0,false,false,50);d.balanced();
+    const arc=d.calls.find(c=>c.op==='arc'&&c.args[3]===-Math.PI/2);
+    assert.equal(!!arc,value>0);
+    if(arc)assert.equal(arc.args[4],Math.PI*(Math.min(value/50,1)*2-.5));
   }
 });

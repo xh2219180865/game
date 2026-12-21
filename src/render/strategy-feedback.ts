@@ -1,15 +1,23 @@
 import type { FieldProjection } from './field-projection.ts';
 import type { ActiveCardId, Battle, BattleEvent } from '../core/types.ts';
-import { ALL_ACTIVE_IDS, equippedOrders } from '../core/tactics.ts';
+import { ALL_ACTIVE_IDS, MAX_STRATEGIES, equippedOrders } from '../core/tactics.ts';
 
 import { validSupply } from './tactic-impact.ts';
 import { VFX_LIMITS } from './vfx-budget.ts';
 import { rampartHit } from './combat-feedback.ts';
+import { cooldownCenter, cooldownRadius } from './order-card.ts';
 
 type Kind='ring'|'spark'|'smoke'|'supply'|'hit'|'refund';
 type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;life:number;slot:number;seed:number;refundMs:number;trails?:number};
 export const STRATEGY_PARTICLE_LIMIT=VFX_LIMITS.strategy;
-const REFUND_START=STRATEGY_PARTICLE_LIMIT-ALL_ACTIVE_IDS.length;
+// Even the narrowest supported viewport fits six 44px targets plus the side margins.
+export const orderColumns=(count:number)=>count>6?4:count;
+export const orderWidth=(width:number,count:number)=>Math.min(96,(width-16)/Math.max(1,orderColumns(count)));
+export function orderCenterX(width:number,count:number,index:number){
+  const columns=orderColumns(count);
+  const rowSize=index<columns?columns:count-columns;
+  return width/2+(index%columns+.5-rowSize/2)*orderWidth(width,count);
+}
 const FLIGHT_MS=350,RECEIPT_MS=850;
 
 /** Presentation-only, bounded storage. All lifetimes use the pausable battle clock. */
@@ -34,8 +42,11 @@ export class StrategyFeedback {
     const camp=b.camps.find(c=>c.id===e.targetId);
     return !!camp&&camp.feintUntil<=e.atMs&&Math.max(camp.mobilizeUntil,this.drumEnds.get(camp.id)??0)>=e.atMs;
   }
+  // Keep the base slots stable when a temporary card is appended mid-battle.
+  private get refundStart(){return STRATEGY_PARTICLE_LIMIT-Math.max(ALL_ACTIVE_IDS.length,this.ids.length);}
   private spawn(kind:Exclude<Kind,'refund'>,city:string,owner:string|null,at:number,life:number,slot=0,seed=0,delay=0):void{
-    for(let i=0;i<REFUND_START;i++){
+    const limit=this.refundStart;
+    for(let i=0;i<limit;i++){
       const p=this.pool[i]!;
       if(p.active&&p.at+p.life>at)continue;
       p.active=true;p.kind=kind;p.city=city;p.owner=owner;p.at=at+delay;p.life=life;p.slot=slot;p.seed=seed;return;
@@ -57,8 +68,8 @@ export class StrategyFeedback {
           // Each card owns one reserved slot. Sum same-tick awards and flights
           // that have yet to display their first receipt, never a prior receipt.
           this.lastRefund=e.id;
-          const p=this.pool[REFUND_START+slot]!;
-          const pending=p.active&&(p.at===e.atMs||p.seed===0&&e.atMs<p.at+FLIGHT_MS);
+          const p=this.pool[this.refundStart+slot]!;
+          const pending=p.active&&p.kind==='refund'&&(p.at===e.atMs||p.seed===0&&e.atMs<p.at+FLIGHT_MS);
           p.trails=recipients.length===1?2:recipients.indexOf(id)<3?1:0;
           p.refundMs=refund+(pending?p.refundMs:0);
           p.active=true;p.kind='refund';p.city=city.id;p.owner=e.faction;p.slot=slot;
@@ -119,42 +130,42 @@ export class StrategyFeedback {
       if(p.kind==='spark'&&city.feintUntil<=now||p.kind==='ring'&&city.feintUntil>now||p.kind==='hit'&&(city.rampartUntil??0)<=now){p.active=false;continue;}
       const center=project?.(city.x,city.y);
       const x=center?.x??bx+city.x*k,y=center?.y??by+city.y*k,t=age/p.life;
-      c.save();c.globalAlpha*=1-t;c.strokeStyle='#E8BF69';c.fillStyle='#FFE2A0';c.lineWidth=1.8;
+      c.save();c.globalAlpha*=1-t;c.strokeStyle='#CEAD76';c.fillStyle='#E6CB92';c.lineWidth=1.4;
       if(p.kind==='refund'){
         if(!reduced&&p.seed===0&&age<FLIGHT_MS){
-          const u=age/FLIGHT_MS,step=(width-16)/Math.max(3,this.ids.length);
-          const ex=width/2+(p.slot+.5-this.ids.length/2)*step,ey=slotY;
+          const u=age/FLIGHT_MS,alpha=c.globalAlpha;
+          const ex=orderCenterX(width,this.ids.length,p.slot),ey=slotY;
           for(let i=0;i<(p.trails??0);i++){
             const bend=p.trails===2?(i?38:-38):(p.slot-2.5)*14;
             const cx=x+(ex-x)*.35+bend,cy=Math.max(clipTop,Math.min(y,ey)-72);
-            c.shadowColor='#FFB334';c.shadowBlur=6;
-            for(let j=0;j<9;j++){
+            for(let j=0;j<5;j++){
               const v=Math.max(0,u-j*.017),tail=Math.max(0,v-.018);
-              c.globalAlpha=1-j/9;c.lineWidth=2.5-j*.23;c.strokeStyle='#FFE689';
+              c.globalAlpha=alpha*(1-j/5);c.lineWidth=1.8-j*.25;c.strokeStyle='#EAD099';
               c.beginPath();
               c.moveTo((1-v)**2*x+2*(1-v)*v*cx+v*v*ex,(1-v)**2*y+2*(1-v)*v*cy+v*v*ey);
               c.lineTo((1-tail)**2*x+2*(1-tail)*tail*cx+tail*tail*ex,(1-tail)**2*y+2*(1-tail)*tail*cy+tail*tail*ey);
               c.stroke();
             }
-            c.globalAlpha=1;c.fillStyle='#FFF5BF';c.beginPath();
-            c.arc((1-u)**2*x+2*(1-u)*u*cx+u*u*ex,(1-u)**2*y+2*(1-u)*u*cy+u*u*ey,2.8,0,Math.PI*2);c.fill();
+            c.globalAlpha=alpha;c.fillStyle='#F8DDAA';c.beginPath();
+            c.arc((1-u)**2*x+2*(1-u)*u*cx+u*u*ex,(1-u)**2*y+2*(1-u)*u*cy+u*u*ey,2,0,Math.PI*2);c.fill();
           }
         }
       }else if(p.kind==='supply'){
-        const angle=p.seed*Math.PI/3+t*.65,r=(44-37*t)*k;
-        c.fillStyle='#e3ffac';c.shadowColor='#94ed63';c.shadowBlur=6;
-        c.beginPath();c.arc(x+Math.cos(angle)*r,y+8*k+Math.sin(angle)*r*.57,2.6-t,0,Math.PI*2);c.fill();
+        const angle=p.seed*Math.PI/3+.3,r=(43-36*t)*k;
+        const dx=Math.cos(angle),dy=Math.sin(angle)*.48;
+        c.lineCap='round';c.strokeStyle='#E6C27E';c.lineWidth=1.8-t;
+        c.beginPath();c.moveTo(x+dx*(r+8*k),y+8*k+dy*(r+8*k));c.lineTo(x+dx*r,y+8*k+dy*r);c.stroke();
       }else if(p.kind==='smoke'){
-        c.globalAlpha*=.28;c.fillStyle='#302722';c.shadowColor='#36251db0';c.shadowBlur=6*k;c.beginPath();
-        c.ellipse(x+(t*14+Math.sin(t*4+p.seed)*6)*k,y-(20+t*44)*k,(4+t*9)*k,(6+t*10)*k,-.24,0,Math.PI*2);c.fill();
+        c.globalAlpha*=.3;c.fillStyle='#302722';c.beginPath();
+        c.ellipse(x+((p.seed%2?17:-17)+t*12+Math.sin(t*4+p.seed)*4)*k,y-(20+t*37)*k,(5+t*7)*k,(6+t*9)*k,-.24,0,Math.PI*2);c.fill();
       }else if(p.kind==='spark'){
-        const dx=(p.seed-1)*9+Math.sin(t*7+p.seed)*5;
-        c.fillStyle='#FFA237';c.beginPath();c.arc(x+dx*k,y-(18+t*46)*k,1.9-t,0,Math.PI*2);c.fill();
+        const dx=(p.seed%2?20:-20)+Math.sin(t*7+p.seed)*4;
+        c.globalAlpha*=.84;c.fillStyle='#FFA237';c.beginPath();c.arc(x+dx*k,y-(18+t*40)*k,1.35-t,0,Math.PI*2);c.fill();
       }else if(p.kind==='hit'){
         const scale=Math.max(.75,Math.min(1.12,k));
         c.translate(x,y);c.scale(scale*p.slot,scale);
         c.translate(32+16*t,-19+18*p.seed*t+9*t*t);c.rotate(p.seed*.95+t*.4);
-        c.strokeStyle='#fff1ba';c.shadowColor='#ed9b31';c.shadowBlur=4;
+        c.strokeStyle='#E6BE7D';
         c.beginPath();c.moveTo(0,0);c.lineTo(11*(1-t),0);c.stroke();
       }else{
         const r=22+23*t;c.beginPath();c.ellipse(x,y+14,r*k,r*.4*k,0,0,Math.PI*2);c.stroke();
@@ -164,26 +175,40 @@ export class StrategyFeedback {
   }
 
   digitScale(id:ActiveCardId,now:number,reduced:boolean):number{
-    const slot=this.ids.indexOf(id),p=this.pool[REFUND_START+slot];
-    if(reduced||slot<0||!p?.active||p.seed)return 1;
+    const slot=this.ids.indexOf(id),p=this.pool[this.refundStart+slot];
+    if(reduced||slot<0||!p?.active||p.kind!=='refund'||p.seed)return 1;
     const progress=(now-p.at-FLIGHT_MS)/260;
-    return progress>0&&progress<1?1+.35*Math.sin(progress*Math.PI):1;
+    return progress>0&&progress<1?1+.08*Math.sin(progress*Math.PI):1;
   }
 
-  /** The order rack has a bottom gutter even on the shortest usable board. */
-  drawSlot(c:CanvasRenderingContext2D,id:ActiveCardId,now:number,x:number,y:number,w:number,h:number,reduced:boolean):void{
+  /** Highlight the arc actually gained, leaving the authoritative countdown visible. */
+  drawSlot(c:CanvasRenderingContext2D,id:ActiveCardId,now:number,x:number,y:number,w:number,h:number,reduced:boolean,left=0,total=0):void{
     const slot=this.ids.indexOf(id);
-    if(slot<0||slot>=ALL_ACTIVE_IDS.length)return;
-    const p=this.pool[REFUND_START+slot]!;
-    if(!p.active)return;
+    if(slot<0||slot>=MAX_STRATEGIES)return;
+    const p=this.pool[this.refundStart+slot]!;
+    if(!p.active||p.kind!=='refund')return;
     const age=now-p.at-(reduced||p.seed===1?0:FLIGHT_MS);
     if(age<0||age>=RECEIPT_MS)return;
-    const text=`-${p.refundMs/1000}s`,yy=y+14;
-    c.save();c.globalAlpha*=reduced?1:Math.min(1,(RECEIPT_MS-age)/200);
-    if(!reduced){c.shadowColor='#FFB330';c.shadowBlur=10*Math.max(0,1-age/350);}
-    c.strokeStyle='#FFE1A0';c.lineWidth=reduced?1:2;c.strokeRect(x+3,y+2,w-6,h-4);
-    c.shadowBlur=0;c.fillStyle='#241207';c.fillRect(x+4,y+4,w-8,19);c.font='700 15px sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.strokeStyle='#241208';c.lineWidth=1.5;c.strokeText(text,x+w/2,yy,w-2);
-    c.fillStyle='#FFE1A0';c.fillText(text,x+w/2,yy,w-2);c.restore();
+    const text=`-${p.refundMs/1000}s`,wide=w>=76;
+    const cx=x+w/2,yy=y+h-9,band=w-6;
+    const still=reduced||p.seed===1,flash=still?0:Math.max(0,1-age/430);
+    c.save();c.setLineDash([]);c.globalAlpha*=still?1:Math.min(1,(RECEIPT_MS-age)/200);
+    c.strokeStyle='#6AF5AE';c.lineWidth=1.5+flash;
+    if(flash){c.shadowColor='#40F99A';c.shadowBlur=8*flash;}
+    c.strokeRect(x+2,y+1,w-4,h-2);
+    if(!still&&total>0&&left>=0&&left<total){
+      const end=Math.PI*(1.5-2*left/total),gain=Math.PI*2*Math.min(p.refundMs,total-left)/total;
+      const sweep=1-Math.max(0,1-age/280)**3;
+      c.lineCap='round';c.strokeStyle='#FFE795';c.lineWidth=2.5+flash;
+      c.beginPath();c.arc(cx,cooldownCenter(y,h),cooldownRadius(w,h),end-gain,end-gain*(1-sweep));c.stroke();
+    }
+    c.shadowBlur=0;c.fillStyle='#092D20';c.fillRect(cx-band/2,yy-7,band,14);
+    c.textAlign='center';c.textBaseline='middle';
+    if(wide){
+      c.font='600 12px sans-serif';c.fillStyle='#FFF0B2';c.fillText('冷却',cx-band/2+15,yy);
+    }
+    const space=band-(wide?32:3);
+    c.font='800 '+Math.min(12,space/(text.length*.57))+'px Arial, sans-serif';
+    c.fillStyle='#8DFFBA';c.fillText(text,cx+(wide?13:0),yy,space);c.restore();
   }
 }

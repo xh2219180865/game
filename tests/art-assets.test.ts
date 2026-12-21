@@ -22,8 +22,9 @@ test('art: current source manifest adds the polished atlas without reviving reti
   const art=await fresh(),images:ArtImage[]=[];await art.loadArt(imageFactory(images,'success'));
   assert.deepEqual(images.map(image=>image.src),[
     'assets/art/warfront-home.jpg','assets/art/cities-snow.png','assets/art/cities.png','assets/art/fleet.png',
-    'assets/art/legions.png','assets/art/flags.png','assets/art/court.png','assets/art/chibi-river.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/drill-yard.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/strategy-orders.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
-    'assets/art/upgrade-arrow.png','assets/art/warfront-bridges.png','assets/art/home-nav.png','assets/art/capture-flags.png','assets/art/rank-banners.png',
+    'assets/art/court.png','assets/art/chibi-river.jpg','assets/art/field-tent.jpg','assets/art/war-table.jpg','assets/art/order-archive.jpg','assets/art/field-plains.jpg','assets/art/field-snow.jpg','assets/art/field-desert.jpg','assets/art/strategy-props.png','assets/art/strategy-orders.png','assets/art/strategy-daily.png','assets/art/siege-camps.png','assets/art/warfront-infantry.png','assets/art/warfront-foot.png','assets/art/warfront-cavalry.png','assets/art/warfront-landforms.png','assets/art/plaque-frame.png','assets/art/panel-frame.png',
+    'assets/art/upgrade-arrow.png','assets/art/warfront-bridges.png','assets/art/home-nav.png','assets/art/capture-flags.png',
+    'assets/art/rank-banners.png',
   ]);
   let draws=0;const ctx={drawImage(){draws++;}} as unknown as CanvasRenderingContext2D;
   for(const id of ['buildings','troops','building-barracks-1','building-archery-2','building-relay-3','building-fort-3','troop-infantry-0','troop-archer-1','troop-cavalry-0','troop-guard-1']){
@@ -83,6 +84,24 @@ test('art: the gold upgrade arrow has a solid centre and transparent corners',as
   assert.equal(width,height);assert.ok(width>=36);
   for(const i of [0,width-1,width*(height-1),width*height-1])assert.equal(data[i*4+3],0);
   assert.ok(data[4*(Math.floor(height/2)*width+Math.floor(width/2))+3]!>240);
+});
+
+test('art: arrival and flame use separate painted regions outside the seven card cells',async()=>{
+  const {width,height,data}=PNG.sync.read(await readFile(new URL('../'+ART_SOURCES.cards,import.meta.url)));
+  const art=await fresh(),factory=imageFactory([],'success');
+  await art.loadArt(()=>Object.assign(factory(),{width,height}));
+  const boxes:[number,number,number,number][]=[];
+  const ctx={drawImage(image:ArtImage,x:number,y:number,w:number,h:number){
+    assert.equal(image.src,ART_SOURCES.cards);
+    assert.ok(x>=width*.75&&y>=height*.5&&x+w<=width&&y+h<=height);
+    for(const [left,top,right,bottom] of boxes)assert.ok(x>=right||x+w<=left||y>=bottom||y+h<=top);
+    boxes.push([x,y,x+w,y+h]);
+    let visible=0;
+    for(let v=y;v<y+h;v++)for(let u=x;u<x+w;u++)if(data[4*(v*width+u)+3]!>64)visible++;
+    assert.ok(visible>w*h*.1&&visible<w*h*.9);
+  }} as unknown as CanvasRenderingContext2D;
+  for(const id of ['fx-arrival','fx-flame'] as const)assert.ok(art.drawArt(ctx,id,0,0,20,20));
+  assert.equal(boxes.length,2);
 });
 
 test('art: the four new orders retain all visible pixels and transparent gutters inside their own cells',async()=>{
@@ -282,22 +301,54 @@ test('city previews invalidate only changed slots, reject stale decodes and reco
   assert.equal(await art.refreshCityArt({}),false);
 });
 
-test('capture standards share the original silhouette, use four distinct cloth palettes and map the lesson opponent to blue',async()=>{
+test('forked standards retain the three cloth silhouettes and four distinct palettes',async()=>{
   const art=await fresh(),atlas=PNG.sync.read(await readFile(ART_SOURCES['capture-flags']));
-  const source=PNG.sync.read(await readFile(ART_SOURCES['home-nav'])),size=source.height/2;
-  assert.equal(atlas.height,size);assert.equal(atlas.width,4*size);
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const p=(2*y*source.width+2*source.height+2*x)*4+3,row=source.width*4;
-    const alpha=Math.round((source.data[p]+source.data[p+4]+source.data[p+row]+source.data[p+row+4])/4);
-    for(let i=0;i<4;i++)assert.equal(atlas.data[(y*atlas.width+i*size+x)*4+3],alpha);
+  const size=atlas.width/4,height=atlas.height/3;
+  assert.deepEqual([size,height],[80,56]);
+  const poses=new Set<string>();
+  for(let row=0;row<3;row++){
+    const masks:string[]=[],cloth=[0,0,0,0];
+    for(let column=0;column<4;column++){
+      let mask='',rim=0;
+      for(let y=0;y<height;y++)for(let x=0;x<size;x++){
+        const i=4*((row*height+y)*atlas.width+column*size+x);
+        const [r,g,b,a]=atlas.data.subarray(i,i+4);
+        if(!x||!y||x===size-1||y===height-1)assert.equal(a,0);
+        mask+=a!>128?'1':'0';
+        if(a!<200)continue;
+        if(Math.max(r!,g!,b!)<40)rim++;
+        if([r!>g!*3,b!>r!*3,g!>r!*3,r!>g!&&g!>b!*3][column])cloth[column]!++;
+      }
+      assert.ok(rim>100&&cloth[column]!>800);
+      // At least two notches in the flying end, preserving the forked pennant.
+      assert.ok(Array.from({length:12},(_,dx)=>Array.from({length:height},(_,y)=>mask[y*size+60+dx]).join('')).some(s=>(s.match(/01/g)?.length??0)>=3));
+      masks.push(mask);
+    }
+    assert.equal(new Set(masks).size,1);poses.add(masks[0]!);
   }
-  const sample=(slot:number)=>Array.from(atlas.data.subarray((23*atlas.width+slot*size+23)*4,(23*atlas.width+slot*size+23)*4+3));
-  const [red,blue,green,gold]=[0,1,2,3].map(sample);
-  assert.ok(red![0]!>red![1]! && blue![2]!>blue![0]! && green![1]!>green![0]! && gold![0]!>gold![1]! && gold![1]!>gold![2]!);
+  assert.equal(poses.size,3);
   const factory=imageFactory([],'success');
   await art.loadArt(()=>Object.assign(factory(),{width:atlas.width,height:atlas.height}));
   const columns:number[]=[];
   const ctx={drawImage(_image:unknown,sx:number){columns.push(sx/size);}} as unknown as CanvasRenderingContext2D;
   for(const id of ['flag-P','flag-E1','flag-E2','flag-E3','flag-E'] as const)assert.ok(art.drawArt(ctx,id,0,0,24,24));
   assert.deepEqual(columns,[0,1,2,3,1]);
+});
+
+test('the same simulation time freezes wind, quiet mode always uses the first pose',async()=>{
+  const {loadArt}=await import('../src/render/assets.ts');
+  const {drawCaptureFlag}=await import('../src/render/battle-polish.ts');
+  const factory=imageFactory([],'success');
+  await loadArt(()=>Object.assign(factory(),{width:320,height:168}));
+  const frame=(age:number,quiet=false)=>{
+    let row=-1;
+    const ctx=new Proxy({drawImage(_image:unknown,sx:number,sy:number,sw:number,sh:number){
+      assert.equal(sx/sw,1);row=sy/sh;
+    }},{get:(obj,key)=>Reflect.get(obj,key)??(()=>{})}) as unknown as CanvasRenderingContext2D;
+    drawCaptureFlag(ctx,0,30,'E',{previous:null,last:false},age,quiet,1);
+    return row;
+  };
+  const times=[1440,1620,1620,1800,1980,2160];
+  assert.deepEqual(times.map(t=>frame(t)),[0,1,1,2,1,0]);
+  assert.deepEqual(times.map(t=>frame(t,true)),[0,0,0,0,0,0]);
 });

@@ -1,3 +1,15 @@
+const hazeGradientCache=new WeakMap<CanvasRenderingContext2D,Map<string,CanvasGradient>>();
+function cachedHazeGradient(ctx:CanvasRenderingContext2D,color:string):CanvasGradient{
+  let byColor=hazeGradientCache.get(ctx);
+  if(!byColor){byColor=new Map();hazeGradientCache.set(ctx,byColor);}
+  let light=byColor.get(color);
+  if(!light){
+    light=ctx.createRadialGradient(0,0,.12,0,0,1);
+    light.addColorStop(0,color);light.addColorStop(.45,color);light.addColorStop(1,'#FFFFFF00');
+    byColor.set(color,light);
+  }
+  return light;
+}
 /** Scene-only motion: mountain mist, two braziers and three leaves, beneath all home controls. */
 export function drawHomeAtmosphere(ctx:CanvasRenderingContext2D,w:number,h:number,time:number,reduced:boolean):void{
   if(![w,h,time].every(Number.isFinite)||w<=0||h<=0)return;
@@ -5,8 +17,7 @@ export function drawHomeAtmosphere(ctx:CanvasRenderingContext2D,w:number,h:numbe
   const t=reduced?0:Math.max(0,time),scale=Math.max(w/700,h/1400),ox=(w-700*scale)/2,oy=(h-1400*scale)/2;
   const haze=(x:number,y:number,rx:number,ry:number,color:string,opacity:number)=>{
     ctx.save();ctx.translate(x,y);ctx.scale(rx,ry);
-    const light=ctx.createRadialGradient(0,0,.12,0,0,1);light.addColorStop(0,color);light.addColorStop(.45,color);light.addColorStop(1,'#FFFFFF00');
-    ctx.globalAlpha*=opacity;ctx.fillStyle=light;ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.fill();ctx.restore();
+    ctx.globalAlpha*=opacity;ctx.fillStyle=cachedHazeGradient(ctx,color);ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.fill();ctx.restore();
   };
   ctx.save();ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
   // Broad, soft banks move across the mountain line rather than over the title or ground controls.

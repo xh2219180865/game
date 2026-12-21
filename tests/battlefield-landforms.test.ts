@@ -14,7 +14,7 @@ function distance(p:SceneryPoint,a:SceneryPoint,b:SceneryPoint):number {
   return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
 }
 function geometry(id:keyof typeof MAPS,width:number,height:number,top=16,bottom=16){
-  const b=createBattle(id,{id:'geography',firstDragCompleted:true}),k=Math.min((width-16)/360,(height-top-bottom-124)/540);
+  const b=createBattle(id,{id:'geography'}),k=Math.min((width-16)/360,(height-top-bottom-124)/540);
   const boardTop=top+52,boardHeight=height-bottom-72-boardTop;
   const camps=b.camps.map(c=>({x:(width-360*k)/2+c.x*k,y:boardTop+(boardHeight-540*k)/2+c.y*k}));
   const routes=MAPS[id].roads.map(([a,z])=>({from:camps[b.camps.findIndex(c=>c.id===a)]!,to:camps[b.camps.findIndex(c=>c.id===z)]!}));
@@ -132,7 +132,7 @@ test('ambient pockets stay bounded, reproducible and outside camps, roads, bridg
 
 test('bridges reuse one atlas draw per crossing, with screen-space shadows and an unobstructed fallback',async()=>{
   await loadPaintedFixture();
-  for(const [row,ids] of [['A01','L01'],['A02','L02'],['A03','L03']].entries())for(const id of ids)for(const dpr of [2,3]){
+  for(const [row,ids] of [['A01'],['A02'],['A03']].entries())for(const id of ids)for(const dpr of [2,3]){
     const plan=crossingPlan({x:60,y:100},{x:300,y:400},id),deck=plan.bridges[0]!;
     const {ctx,depth}=canvasRecorder(),draws:number[][]=[],angles:number[]=[];
     ctx.shadowBlur=0;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;

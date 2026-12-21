@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CHIBI_SEED,chibiLayout,linkedShips,validChibiLinks} from '../src/core/chibi.ts';
-import {encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
-import {MAIN_ROUTE} from '../src/core/conquest.ts';
 import {MAPS} from '../src/core/maps.ts';
 import {generateTopology,randomTopology,riverDistance,sampleBezier,segmentDistance,SITE_BOUNDS,SITE_GAP,validTopology} from '../src/core/topology.ts';
 
@@ -19,21 +17,16 @@ test('Chibi preview is reproducible and mutations cannot leak across reloads',()
   for(const seed of [504,506,NaN,Infinity,-1,505.5,'505',null,undefined])assert.throws(()=>chibiLayout(seed),RangeError);
 });
 
-test('only the fixed fifth stage can reproduce the preview and its map code',()=>{
-  assert.equal(MAIN_ROUTE[4],'chibi');
+test('the archived fleet descriptor reproduces its preview',()=>{
   const spec={template:'chibi',version:10,seed:CHIBI_SEED} as const;
   assert.equal(validTopology(spec),true);
   assert.deepEqual(generateTopology(spec),MAPS.A05);
   for(const key of ['camps','roads','river'] as const)assert.deepEqual(MAPS.A05[key],map[key]);
   assert.throws(()=>randomTopology('chibi',CHIBI_SEED),RangeError);
-  const campaign={topology:spec,tuningVersion:1,engagementVersion:1,durationMs:180000,
-    difficulty:'normal',aiVersion:2,passives:{farming:0,logistics:0,fortification:0}} as const;
-  assert.deepEqual(parseCampaign(encodeCampaign(campaign)),campaign);
   for(const bad of [{seed:504},{version:9},{version:5},{template:'guandu'},{themeId:1},{links:map.links}]){
     const topology={...spec,...bad};
     assert.equal(validTopology(topology),false);
     assert.throws(()=>generateTopology(topology),RangeError);
-    assert.throws(()=>encodeCampaign({...campaign,topology}),/Invalid campaign/);
   }
 });
 

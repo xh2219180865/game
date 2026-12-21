@@ -74,7 +74,7 @@ test('new descriptors reject invalid versions, extra fields, invalid seeds and t
 
 for(const version of [3,4] as const)for(const template of ['radial','pass','poisson'] as const)test(`v${version} ${template} graph: real dispatch, simulation, serialization and ability validation share one seed`,()=>{
   for(const seed of [0,37,0xffffffff]){
-    const spec={version,template,seed},b=createBattle(TEMPLATE_MAPS[template],{id:'v2',topology:spec,ruleRevision:'1.8',ai:{version:1,difficulty:seed===37?'normal':'beginner'}});validateBattle(b);
+    const spec={version,template,seed},b=createBattle(TEMPLATE_MAPS[template],{id:'v2',topology:spec,ruleRevision:'1.8'});validateBattle(b);
     const source=b.camps[0]!,target=b.camps.find(c=>c.id===`${b.mapId}-N1`)!;
     const invalid=b.camps.find(c=>c!==source&&!neighbors(b,source.id).includes(c.id))!,snapshot=JSON.stringify(b);
     assert.equal(applyBattleAction(b,{kind:'dispatch',sourceId:source.id,targetId:invalid.id,faction:'P',sequence:1}).ok,false);assert.equal(JSON.stringify(b),snapshot);

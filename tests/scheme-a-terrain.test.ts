@@ -35,7 +35,7 @@ test('scheme A terrain: three original portrait PNGs are local production assets
 
 test('courtyard terrain: missing-art fallback keeps three light climates and leaves central grass marks clear',()=>{
   const fills=new Set<string>();
-  for(const [lesson,formal] of [['L01','A01'],['L02','A02'],['L03','A03']]){
+  for(const formal of ['A01','A02','A03']){
     for(const width of [320,375,430]){
       const camps=Object.freeze([Object.freeze({x:width*.25,y:400}),Object.freeze({x:width*.75,y:110})]);
       const before=JSON.stringify(camps),p=canvas();drawTerrain(p.ctx,width,540,camps,formal!);p.check();
@@ -44,8 +44,6 @@ test('courtyard terrain: missing-art fallback keeps three light climates and lea
       assert.equal(JSON.stringify(camps),before);
       assert.ok(p.commands.filter(c=>['fillRect','fill','stroke','drawImage'].includes(c.op)).every(c=>c.clipped));
       assert.ok(p.commands.every(c=>c.args.filter(a=>typeof a==='number').every(Number.isFinite)));
-      const l=canvas();drawTerrain(l.ctx,width,540,camps,lesson!);l.check();
-      assert.equal(l.commands.find(c=>c.op==='fillRect')!.fill,base);
       // Identify the original grass brush by its palette and exact three-segment path;
       // pine branches and river ripples now have their own independent local paths.
       for(let i=0;i<p.commands.length;i++)if(p.commands[i]!.op==='stroke'){

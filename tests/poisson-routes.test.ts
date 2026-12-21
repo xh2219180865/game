@@ -1,32 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {validateBattle} from '../src/app/validation.ts';
-import {advanceSimulation,chooseAiAction} from '../src/core/ai.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
-import {campaignFromBattle,encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import {travelTime} from '../src/core/geometry.ts';
 import {battleMap,neighbors} from '../src/core/maps.ts';
 import {generateTopology,riverCrossings,roadId,sampleBezier,segmentDistance,validTopology} from '../src/core/topology.ts';
-import type {Battle,BattleAction,BattleEvent} from '../src/core/types.ts';
+import type {Battle,} from '../src/core/types.ts';
 import {dispatchPreview} from '../src/render/battle-presentation.ts';
 
 const topology={version:8,template:'poisson',seed:303} as const;
 const id=(name:string)=>'A03-'+name;
 const site=(b:Battle,name:string)=>b.camps.find(c=>c.id===id(name))!;
-function setup(difficulty:'beginner'|'normal'='normal'){
-  return createBattle('A03',{id:'linked',topology,pace:{version:1,durationMs:180000},ai:{version:2,difficulty},strategyLoadout:BASE_ACTIVE_IDS});
+function setup(){
+  return createBattle('A03',{id:'linked',topology,strategyLoadout:BASE_ACTIVE_IDS});
 }
 
 test('linked camps are exclusive to fixed seed 303 and leave the previous layout intact',()=>{
-  const b=setup(),campaign=campaignFromBattle(b)!;
-  assert.deepEqual(parseCampaign(encodeCampaign(campaign)),campaign);
+  const b=setup();
   for(const bad of [{...topology,seed:304},{...topology,template:'pass' as const,seed:202},{...topology,themeId:1},{...topology,affixIds:[2]}]){
     assert.equal(validTopology(bad),false);
     assert.throws(()=>generateTopology(bad));
-    assert.throws(()=>encodeCampaign({...campaign,topology:bad}));
   }
-  const old=createBattle('A03',{id:'old',topology:{...topology,version:4}});
+  const old=createBattle('A03',{strategyLoadout:BASE_ACTIVE_IDS,id:'old',topology:{...topology,version:4}});
   assert.deepEqual(neighbors(old,id('P1')),[id('N1')]);
   assert.ok(!old.camps.some(c=>c.type==='relay'));
   const map=battleMap(b),water=sampleBezier(map.river!);
@@ -71,7 +67,7 @@ test('all four homes can capture either exit and bypass a single ambushed road',
 for(const [home,via,goal] of [['P1','N2','N3'],['E2','N7','N4']] as const){
   test(via+' relay re-arms as inspired cavalry and survives a save on either leg',()=>{
     const b=setup(),source=site(b,home),relay=site(b,via),target=site(b,goal);
-    for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // isolate relay physics
+    for(const f of b.factions)f.nextAiAtMs=Number.MAX_SAFE_INTEGER; // isolate relay physics
     assert.deepEqual([relay.type,relay.ability,target.ability],['relay','drum','stone']);
     if(home==='E2'){source.owner='P';site(b,'P1').owner='E2';}
     const action={kind:'dispatch',sourceId:source.id,targetId:relay.id,relayTargetId:target.id,faction:'P',sequence:1} as const;
@@ -119,48 +115,3 @@ for(const [left,tower,right,stone] of [['P1','N1','E3','N3'],['E2','N6','E1','N4
 }
 
 // Identical timing, both exits secured. The first camp leads the attack.
-for(const difficulty of ['beginner','normal'] as const)for(const cavalry of [false,true]){
-  test(difficulty+' linked camps: '+(cavalry?'rush the eastern base':'use the tower to take the catapult'),()=>{
-    const b=setup(difficulty),events:BattleEvent[]=[];
-    const first=cavalry?'N2':'N1',other=cavalry?'N1':'N2',goal=cavalry?'E3':'N3';
-    function at(seconds:number){
-      events.push(...advanceSimulation(b,seconds*1000));
-      return {faction:'P' as const,sequence:factionOf(b,'P')!.lastActionSequence+1};
-    }
-    function play(action:BattleAction){
-      const result=applyBattleAction(b,action);
-      assert.ok(result.ok,JSON.stringify(action));events.push(...result.events);
-    }
-    function send(seconds:number,from:string,to:string,march=false){
-      play({...at(seconds),kind:'dispatch',sourceId:id(from),targetId:id(to),march});
-    }
-    send(0,'P1',first);
-    play({...at(1),kind:'card',cardId:'mobilize',targetId:id('P1')});
-    send(4,'P1',other);
-    play({...at(6),kind:'card',cardId:'supply',targetId:id(first)});
-    play({...at(8),kind:'card',cardId:'feint',targetId:id('E3')});
-    send(10,'P1',first);
-    play({...at(12),kind:'card',cardId:'rampart',targetId:id(first)});
-    send(16,first,goal,true);send(18,'P1',first);
-    send(20,first,goal);send(24,first,goal);send(26,'P1',other);
-    for(let s=28;s<=180&&b.status==='running';s+=2){
-      at(s);if(b.result)break;
-      const action=chooseAiAction(b,'P');if(action)play(action);
-    }
-    const captures=events.filter(e=>e.type==='capture'&&e.faction==='P');
-    assert.deepEqual(captures.slice(0,2).map(e=>e.targetId),[id(first),id(other)]);
-    assert.equal(captures.find(e=>e.targetId===id(goal))?.atMs,
-      cavalry?(difficulty==='normal'?37265:18041):18941);
-    assert.ok(events.some(e=>e.faction==='P'&&e.type==='dispatch'&&e.atMs===16000&&
-      e.sourceId===id(first)&&e.targetId===id(goal)&&e.ability===(cavalry?'drum':undefined)));
-    if(!cavalry){
-      // The earlier normal opening leaves the catapult undefended by the first volley.
-      const early=events.some(e=>e.faction==='P'&&e.type==='volley'&&e.targetId===id(goal)&&e.atMs<19000);
-      assert.equal(early,difficulty==='beginner');
-      if(difficulty==='normal')assert.ok(events.some(e=>e.faction==='P'&&e.type==='volley'&&e.targetId===id('N5')&&e.atMs===33297));
-    }
-    assert.equal(b.result?.independentWinner,'P');
-    const result=parseCampaign(encodeCampaign(campaignFromBattle(b)!))!;
-    assert.deepEqual(result.topology,topology);assert.equal(result.score?.rank,1);
-  });
-}

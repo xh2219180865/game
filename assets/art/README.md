@@ -10,8 +10,9 @@
 | --- | --- | --- |
 | 城池与静态兵种 | `siege-camps.png` | 656×656，前 3 行是 4 种营地 × 3 级，第 4 行是步、弓、骑、守。母版为 `siege-camps-master.png`，768×768 |
 | 行军动画 | `warfront-infantry.png`、`warfront-foot.png`、`warfront-cavalry.png` | 四兵种各 6 帧。步兵图集另有三级步营样图 |
-| 《兵法录》七策 | `strategy-props.png` | 576×288，征兵、兼行、乡勇、火袭、屯田、神速、扩营和空格。母版 640×320 |
-| 《兵法录》四令 | `strategy-orders.png` | 320×320，箭雨、坚壁、收兵、伏兵。母版 1254×1254 |
+| 策略与每日加成 | `strategy-props.png` | 576×288，上排为厉兵秣马、兵贵神速、奇兵天降、火烧连营。下排为休养生息、长驱直入、以逸待劳和战场特效。母版 640×320 |
+| 主动策略 | `strategy-orders.png` | 320×320，上排为万箭齐发、固若金汤，下排为鸣金收兵、十面埋伏。母版 1254×1254 |
+| 每日加成 | `strategy-daily.png` | 320×160，左为破釜沉舟，右为运筹帷幄 |
 | 框体 | `plaque-frame.png`、`panel-frame.png` | 徽章复用前者的三段式纹理，面板使用后者 |
 | 升级徽章 | [upgrade-arrow.png](upgrade-arrow.png) | 54×54 透明 PNG，战场和玩法说明共用 |
 | 地表与地貌 | `field-plains.jpg`、`field-snow.jpg`、`field-desert.jpg`、`warfront-landforms.png`、`warfront-bridges.png` | 草地、雪地、沙地、地貌与桥梁图集 |
@@ -75,6 +76,25 @@
 运行 `npm run visual`，在浏览器打开 [72 组合图鉴](http://127.0.0.1:4174/city-matrix) 或 [390×844 开局预览](http://127.0.0.1:4174/?screen=battle&scene=readability-live&motion=reduced)。开局预览沿用地图原始兵种、等级、驻军与策略冷却。浏览器设为 390×844。图鉴可切换地表、阵营、容量、火袭、动态及缩放。选择「实战尺寸」核对文字，点城池放大检查。
 
 本地 `npm run dev`、图鉴和战场样板在前台约每 1.2 秒检查一次文件变动。新增、替换、撤下单张图片均可直接预览。离线导出的 HTML 为导出时的快照。微信小游戏和浏览器发布包需重新运行 `npm run build`。未安装的 PNG 不发起请求，已安装但解码失败的文件回退到文字或空挂件。用 `npm run check` 复核测试与项目的微信包体限制。
+
+## 2026-12-20 策略卡插画
+
+兵贵神速用扬尘的战靴表示加速突击，奇兵天降用落地的三顶战盔表示即时补兵，火烧连营用燃烧的火油罐表示持续灼烧。内置 imagegen 生成透明三联图后，逐格按预乘 Alpha 等比缩放，放入 `strategy-props-master.png` 和 `strategy-props.png` 的上排第 2～4 格。右下格独立保留部队抵达时的盾矛和战场火焰，取图位置见 `assets.ts` 的 `fx-arrival` 与 `fx-flame`。
+
+<details>
+<summary>生成提示词（依次参考 strategy-props-master.png 调整前版本和 strategy-orders.png）</summary>
+
+> Edit the first reference sprite sheet for the Chinese Three Kingdoms strategy game. Deliver ONLY its revised three adjacent top-row icons (march, reinforcements, fire), arranged as a single horizontal strip of exactly THREE evenly spaced square cells, aspect ratio 3:1, genuine transparent RGBA. The second sheet is for matching the existing painted style and scale.
+>
+> Left third: 兵贵神速 rapid charge. Make the original boots into one large running military boot in profile, toe to the right and heel raised, old dark brown leather wrapped in tawny bindings, bronze shin guard, a long muted teal fabric tie fluttering horizontally backwards off the calf to the left, small streak of windblown dust under heel. Dynamic diagonal forward motion. No wings or luggage.
+>
+> Middle third: 奇兵天降 instant reinforcements. Replace shield with a clearly readable compact formation of THREE ancient Chinese infantry helmets arriving together, one large burnished bronze Han lamellar helmet with a flowing vermilion horsehair plume in front, two slightly smaller matching helmets behind left and right. No bodies or faces. Behind them a few short vertical golden shafts of sunlight falling on them from above, a small puff of pale dust on landing beneath. They read as a group of new soldiers, no shields, no grass.
+>
+> Right third: 火烧连营 sustained fire attack. Retain original dark earthenware oil jar with frayed cloth and rope, now the open neck is ablaze with a broad vigorous golden orange flame bending to upper right, occupying the upper half of the cell. No other objects.
+>
+> Preserve the original dark warm brown historical realism, upper-left natural light, weathered, detailed painterly miniature game props, strong distinct silhouettes against dark wood when tiny. No text, no badges, frames, outlines, backgrounds, ground planes, shadows, watermark, cartoon styling or neon effects. Each group fully visible and centered at 1/6, 1/2 and 5/6 of width. Wide clear transparent gaps between groups.
+
+</details>
 
 ## 2026-12-12 补充四张军令器物
 

@@ -35,23 +35,26 @@ export function drawCitySelection(c:CanvasRenderingContext2D,p:Point):void{
   c.strokeStyle='#E5D3ACD9';c.lineWidth=1;c.setLineDash([3,3]);c.stroke();c.restore();
 }
 const cityShadows=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
-/** The guard uses the painted tower at its natural aspect ratio. In 1.8 ability cues are separate. */
-export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,withAbilities:boolean,aim?:number,mapId?:string):void{
-  if(![x,y,size].every(Number.isFinite)||size<=0)return;
+/** Reuse a unit shadow for walls, gatehouses and the smaller fittings at their feet. */
+export function drawGarrisonShadow(c:CanvasRenderingContext2D,x:number,y:number,radius:number):void{
   let shadow=cityShadows.get(c);
   if(!shadow){
     shadow=c.createRadialGradient(0,0,0,0,0,1);
     shadow.addColorStop(0,'#000000A6');shadow.addColorStop(.54,'#00000068');shadow.addColorStop(1,'#00000000');
     cityShadows.set(c,shadow);
   }
-  const radius=CAMP_ART_BOX[camp.tier].width*size/52;
-  c.save();c.translate(x,y+size*.66);c.scale(radius,radius*.38);
+  c.save();c.translate(x,y);c.scale(radius,radius*.28);
   c.fillStyle=shadow;c.fillRect(-1,-1,2,2);c.restore();
+}
+export function drawBattleBuilding(c:CanvasRenderingContext2D,x:number,y:number,size:number,camp:Pick<Camp,'type'|'tier'|'owner'>,withAbilities:boolean,aim?:number,mapId?:string):void{
+  if(![x,y,size].every(Number.isFinite)||size<=0)return;
+  const footprint=camp.type==='archery'?.66:camp.type==='relay'?1.13:1;
+  drawGarrisonShadow(c,x,y+size*.74,CAMP_ART_BOX[camp.tier].width*size/52*footprint);
   // Use the transparent roofline as the mask, with no extra sprite pass.
   c.save();
-  const cold=mapId==='A02'||mapId==='L02',sand=mapId==='A03'||mapId==='L03';
+  const cold=mapId==='A02',sand=mapId==='A03';
   c.shadowColor=cold?'#35475A99':sand?'#975D27A8':UI.field.shadow;
-  c.shadowOffsetX=size*.06;c.shadowOffsetY=size*.09;c.shadowBlur=size*.1;
+  c.shadowOffsetX=size*.05;c.shadowOffsetY=size*.055;c.shadowBlur=size*.07;
   drawCampArchitecture(c,x,y,size,camp.type,camp.tier,camp.owner,withAbilities?undefined:aim,withAbilities?'field':'lesson',mapId);
   c.restore();
 }
@@ -78,11 +81,11 @@ function facilityEffect(b:Battle,camp:Camp,full:boolean):string{
   if(depotName(camp))return state+`其他己城自然产兵 +${DEPOT_PERCENT}%`+(full?'，受火攻时断供':'');
   if(kind==='grain')return state+`本城自然产兵 ×${1+GRAIN_PERCENT/100}`;
   if(kind==='wood')return state+`本城驻军受伤减少 ${WOOD_PERCENT}%`;
-  if(kind==='drum')return state+`本城出征攻城伤害提高 ${DRUM_PERCENT}%`;
   if(isStrategicCity(b,camp)){
-    if(!full&&camp.feintUntil>b.gameMs)return state+'停产停射';
+    if(!full&&kind!=='drum'&&camp.feintUntil>b.gameMs)return state+'停产停射';
     state+=`本城产兵 ×${CENTER_PRODUCTION} · `;
   }
+  if(kind==='drum')return state+`本城出征攻城伤害提高 ${DRUM_PERCENT}%`;
   if(camp.owner&&!camp.garrison&&camp.feintUntil<=b.gameMs)state+='需驻军 · ';
   const range=state+`射程 ${weaponRange(kind)} · `;
   if(kind==='fire')return range+`灼伤 ${FIRE_OIL.percent}% · 减速 ${FIRE_OIL.slowPercent}%`+(full?`\n最多 ${FIRE_OIL.targets} 队，急行额外损失 ${FIRE_OIL.charge} 兵`:'');
@@ -133,7 +136,7 @@ export function upgradeTapRect({x,y,scale=1}:Point&{scale?:number}):Rect{
 export function drawUpgradeArrow(c:CanvasRenderingContext2D,{x,y,w,h}:Rect,clock:number,reduced:boolean,pressed=false):void{
   c.save();
   c.shadowColor=pressed?'#FFF6CC':PLAQUE.upgrade;
-  c.shadowBlur=pressed?6:reduced?4:3.5+1.5*Math.sin(clock/320);
+  c.shadowBlur=pressed?3.5:reduced?2:2+.65*Math.sin(clock/420);
   c.shadowOffsetX=0;c.shadowOffsetY=0;
   if(!drawArt(c,'upgrade-arrow',x,y,w,h)){
     c.font=`bold ${h}px sans-serif`;c.textAlign='center';c.textBaseline='middle';

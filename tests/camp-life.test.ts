@@ -20,7 +20,7 @@ test('granary fire follows the actual deadline, freezes, reduces motion and neve
   const render=(clock:number,reduced=false,crowded=false)=>{const d=drawing();drawCampActivity(d.ctx,{x:100,y:200},camp,clock,1,reduced,crowded);d.check();return d.calls;};
   assert.deepEqual(render(400),render(400));assert.notDeepEqual(render(400),render(900));
   assert.deepEqual(render(400,true),render(900,true));
-  for(const clock of [0,600,3999])assert.deepEqual(render(clock).filter(c=>c.op==='fillText').map(c=>c.args[0]),['火攻']);
+  for(const clock of [0,600,3999])assert.deepEqual(render(clock).filter(c=>c.op==='fillText').map(c=>c.args[0]),['火烧连营']);
   assert.ok(!render(0).some(c=>['bezierCurveTo','fill','stroke'].includes(c.op)));
   assert.deepEqual(render(4000),[]);assert.deepEqual(render(NaN),[]);
   for(const calls of [render(400,true),render(400,false,true)])assert.equal(calls.filter(c=>c.fill==='#3A3430').length,0);

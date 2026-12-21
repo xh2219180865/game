@@ -20,3 +20,13 @@ test('a defensive combo on an enemy arrival takes precedence over same-batch ord
  f.consume(events,'defence',0);f.consume(events,'defence',0);
  assert.deepEqual(calls,['heavy']);
 });
+
+test('a capture following a player cast can pulse after 90 ms without stacking vibrations',()=>{
+  let now=0;
+  const calls:string[]=[];
+  const f=feedbackPort({enabled:()=>true,now:()=>now,vibrate:t=>calls.push(t)});
+  f.playFeedback('tactic');now=89;f.playFeedback('capture');
+  assert.deepEqual(calls,['light']);
+  now=90;f.playFeedback('capture');now=209;f.playFeedback('capture');
+  assert.deepEqual(calls,['light','medium']);
+});

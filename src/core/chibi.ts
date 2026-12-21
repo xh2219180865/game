@@ -45,8 +45,7 @@ export function chibiLayout(seed:number){
 }
 
 export function spreadTargets(b:Battle,source:Camp):Camp[]{
-  if(b.mapId!=='A05'||!source.owner||source.feintUntil>b.gameMs||
-    b.gameMs+SPREAD.delayMs>=(b.deadlineMs??Infinity))return [];
+  if(b.mapId!=='A05'||!source.owner||source.feintUntil>b.gameMs)return [];
   return linkedShips(source.id).flatMap(id=>{
     const target=b.camps.find(c=>c.id===id);
     return target&&target.owner===source.owner&&target.feintUntil<=b.gameMs?[target]:[];

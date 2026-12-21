@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateBattle} from '../src/app/validation.ts';
@@ -10,8 +11,8 @@ import type {Battle,FactionId} from '../src/core/types.ts';
 const id=(n:number)=>'A05-N'+n;
 const ship=(b:Battle,n:number)=>b.camps.find(c=>c.id===id(n))!;
 function fleet(){
-  const b=createBattle('A05',{id:'fleet',ai:{version:2,difficulty:'normal'},pace:{version:1,durationMs:180000}});
-  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // physics-only fleet
+  const b=createBattle('A05',{strategyLoadout:BASE_ACTIVE_IDS,id:'fleet'});
+  for(const f of b.factions){f.nextAiAtMs=Number.MAX_SAFE_INTEGER;f.orders!.equipped=[...BASE_ACTIVE_IDS];} // physics-only fleet
   for(const n of [5,6,7,8])ship(b,n).owner='E1';
   return b;
 }
@@ -118,18 +119,6 @@ test('a dead source leaves a second source eligible and loss of just one neighbo
   assert.deepEqual(z.fireWarnings?.map(w=>w.targetId),[id(5)]);
 });
 
-test('a deadline clips the last burn and prevents a warning that cannot resolve before settlement',()=>{
-  for(const left of [1999,2000,2001,3000]){
-    const b=fleet();b.gameMs=b.deadlineMs!-left;
-    fire(b,6);assert.equal(!!b.fireWarnings,left>2000);
-    const events=advanceBattle(b,190000);assert.equal(events.at(-1)?.type,'result');
-    assert.equal(events.filter(e=>e.type==='fire-spread').length,left>2000?2:0);
-    assert.equal(b.strategyStats!.burned,left===3000?5:Math.floor(left/1000));
-    assert.equal(b.gameMs,b.deadlineMs);assert.equal(b.fireWarnings,undefined);
-    assert.deepEqual(advanceBattle(b,190000),[]);validateBattle(b);
-  }
-});
-
 test('one-shot simulation matches paused JSON reloads at every warning, tick and expiry boundary',()=>{
   const b=fleet();advanceBattle(b,123);fire(b,6);
   let replay=structuredClone(b);const events=advanceSimulation(b,12000),actual=[];
@@ -148,16 +137,16 @@ test('invalid warnings, cross-map state, fake links, expired and malformed secon
     [{...w,sourceId:id(3)}],[{...w,atMs:500}],[{...w,atMs:2001}],[{...w,atMs:2000.1}],[w,z,w,z]]){
     assert.throws(()=>validateBattle({...b,fireWarnings:bad}),/连船/);
   }
-  assert.throws(()=>validateBattle({...createBattle('A04',{id:'other'}),fireWarnings:[w]}),/连船/);
+  assert.throws(()=>validateBattle({...createBattle('A04',{strategyLoadout:BASE_ACTIVE_IDS,id:'other'}),fireWarnings:[w]}),/连船/);
   advanceBattle(b,2000);validateBattle(b);
   for(const bad of [null,0,2000,4999,5001,5000.5]){
     const copy=structuredClone(b);ship(copy,5).spreadUntil=bad;assert.throws(()=>validateBattle(copy),/连船/);
   }
 });
 
-test('both AI levels prefer two real neighbors, avoid broken links and respect cooldown',()=>{
-  for(const difficulty of ['beginner','normal'] as const){
-    const b=fleet();b.ai!.difficulty=difficulty;b.gameMs=30000;
+test('AI prefers two real neighbors, avoid broken links and respect cooldown',()=>{
+  {
+    const b=fleet();b.gameMs=30000;
     const before=JSON.stringify(b),action=chooseAiAction(b,'E2');
     assert.equal(JSON.stringify(b),before);
     assert.deepEqual(action,{kind:'card',cardId:'feint',targetId:id(6),faction:'E2',sequence:1});

@@ -1,23 +1,20 @@
+import {BASE_ACTIVE_IDS,MOVEMENT,RECALL} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
-import {newBattleReview,observeReview,validReview} from '../src/core/battle-review.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import {advanceBattle,applyBattleAction,factionOf} from '../src/core/battle.ts';
 import {weaponInterval,weaponOf} from '../src/core/city-abilities.ts';
 import {COMBOS,type ComboId} from '../src/core/strategy-combos.ts';
-import {roadId} from '../src/core/maneuvers.ts';
+import {placeAmbush,recallSpeed,roadId} from '../src/core/maneuvers.ts';
 import type {ActiveCardId,Battle,BattleEvent,FactionId} from '../src/core/types.ts';
-import {validateBattle,validateProfile} from '../src/app/validation.ts';
-import {decodeEnvelope,envelopeFor} from '../src/app/storage.ts';
-import {freshProfile,settleMatch,syncUnlocks} from '../src/core/progress.ts';
-import {GameSession} from '../src/app/session.ts';
-import {GameView} from '../src/render/game.ts';
-import {canvasRecorder} from './canvas-recorder.ts';
+import {validateBattle} from '../src/app/validation.ts';
+
 
 const target='A01-N5',road=roadId('A01-N3',target);
 const camp=(b:Battle,id=target)=>b.camps.find(c=>c.id===id)!;
 function field(defending=false,garrison=25,extra?:'ambush'|'recall'){
   const b=createBattle('A01',{id:'combos',topology:{version:4,template:'radial',seed:101},
-    pace:{version:1,durationMs:180000},strategyLoadout:extra?[extra,'march','supply','feint','barrage','rampart']:undefined});
+    strategyLoadout:extra?[extra,'march','supply','feint','barrage','rampart']:BASE_ACTIVE_IDS});
   for(const [n,owner,count] of [[5,defending?'P':'E1',garrison],[4,'P',40],[3,'E1',36]] as const){
     const c=camp(b,'A01-N'+n),weapon=weaponOf(b,c);
     Object.assign(c,{owner,garrison:count,nextShotAtMs:weapon?weaponInterval(weapon,c.tier):null});
@@ -35,6 +32,28 @@ function send(b:Battle,n:number,march=false,targetId=target){
   assert.ok(r.ok,JSON.stringify(r));return b.armies.at(-1)!;
 }
 const hits=(events:BattleEvent[])=>events.flatMap(e=>e.combo?[e.combo]:[]);
+
+test('recall remembers a forced march through a road replan and a save without restoring the charge',()=>{
+  assert.ok(recallSpeed(MOVEMENT.speedLimit)<RECALL.speedLimit,'normal and forced recalls must remain distinguishable');
+  for(const march of [false,true]){
+    const b=field(true,50,'recall'),a=send(b,5,march,'A01-N4');
+    advanceBattle(b,900);
+    assert.deepEqual(hits(cast(b,'recall',a.id)),march?['return']:[]);
+    assert.equal(a.charging,undefined);
+    assert.equal(factionOf(b,'P')!.orders!.readyAt.recall-b.gameMs,march?20000:24000);
+    advanceBattle(b,1000);
+    placeAmbush(b,roadId(a.sourceId,a.targetId),'E1');
+    assert.equal(a.maneuver!.segments[0]!.atMs,1000);
+    b.status='paused';
+    const restored:Battle=JSON.parse(JSON.stringify(b));validateBattle(restored);
+    restored.status='running';
+    const until=a.arrivalAtMs+(march?5000:3000);
+    advanceBattle(restored,a.arrivalAtMs);validateBattle(restored);
+    assert.equal(camp(restored).recallUntil,until);
+    advanceBattle(restored,until-1);assert.equal(camp(restored).recallUntil,until);
+    advanceBattle(restored,until);assert.equal(camp(restored).recallUntil,undefined);
+  }
+});
 
 function scenario(id:ComboId,miss=false){
   if(id==='raid'){
@@ -81,18 +100,14 @@ function scenario(id:ComboId,miss=false){
 }
 
 // Compare uninterrupted resolution with a cold reload just before the event.
-// Replay each batch twice to exercise the same cursor as GameSession.
-for(const id of Object.keys(COMBOS) as ComboId[])test(id+' uses actual outcomes and survives pause and duplicate delivery',()=>{
+
+for(const id of Object.keys(COMBOS) as ComboId[])test(id+' uses actual outcomes and survives pause',()=>{
   for(const miss of [false,true]){
     const sc=scenario(id,miss) as {b:Battle;at:number;castNow?:()=>BattleEvent[]};
     const {b,at,castNow}=sc;
-    const review=newBattleReview(b),owners=new Map(b.camps.map(c=>[c.id,c.owner]));
     if(castNow){
       const events=castNow();validateBattle(b);
       assert.deepEqual(hits(events),miss?[]:[id]);
-      observeReview(review,owners,events);const copy=structuredClone(review);
-      observeReview(review,owners,events);assert.deepEqual(review,copy);assert.ok(validReview(review,b.gameMs));
-      assert.deepEqual(review.combos??[],miss?[]:[{id,atMs:b.gameMs,eventId:events.find(e=>e.combo)!.id,targetId:target}]);
       continue;
     }
     const ref=structuredClone(b),expected=advanceBattle(ref,at);
@@ -102,9 +117,6 @@ for(const id of Object.keys(COMBOS) as ComboId[])test(id+' uses actual outcomes 
     restored.status='running';events.push(...advanceBattle(restored,at));validateBattle(restored);
     assert.deepEqual(events,expected);assert.deepEqual(restored,ref);
     assert.deepEqual(hits(events),miss?[]:[id]);
-    observeReview(review,owners,events);const copy=structuredClone(review);
-    observeReview(review,owners,events);assert.deepEqual(review,copy);assert.ok(validReview(review,at));
-    assert.deepEqual(review.combos??[],miss?[]:[{id,atMs:at,eventId:events.find(e=>e.combo)!.id,targetId:target}]);
     if(id!=='firestorm')assert.equal(camp(restored).owner,'P');
   }
 });
@@ -188,58 +200,9 @@ test('cutoff declines a dead column or a contested slowdown, raid takes priority
   }
 });
 
-test('tampered pending evidence and invalid or duplicate review records fail validation',()=>{
+test('tampered pending evidence  fail validation',()=>{
   const {b}=scenario('fortress');b.armies[0]!.suppliedAgainst=b.nextEventId;
   assert.throws(()=>validateBattle(b),/援军组合/);
   const {b:fire}=scenario('firestorm');advanceBattle(fire,1000);camp(fire).fireHit!.kind='both';
   assert.throws(()=>validateBattle(fire),/火攻组合/);
-  const review=newBattleReview(fire),item={id:'raid',eventId:1,targetId:target,atMs:1};
-  for(const combos of [[item,item],[{...item,count:-1}],[{...item,count:2}],[{...item,id:'constructor'}],[{...item,eventId:999}],[{...item,atMs:2}],[null]]){
-    assert.equal(validReview({...review,combos},1),false);
-  }
-});
-
-test('the saved battle notice, report and review agree without changing any career award',()=>{
-  const now=Date.parse('2026-12-15T12:00:00+08:00'),{b,at}=scenario('raid');
-  const p=freshProfile(now,'combo');p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];syncUnlocks(p);
-  const review=newBattleReview(b),owners=new Map(b.camps.map(c=>[c.id,c.owner]));
-  p.activeMatch={battle:b,review,modeId:'arena-four',rankedCommitment:true,realStartedAt:now,startWeekId:p.weekId};
-  const events=advanceBattle(b,at);observeReview(review,owners,events);
-  const reload=()=>decodeEnvelope(JSON.stringify(envelopeFor(p,1,now))).data;
-  const session=new GameSession({now:()=>now,random:()=>.2,notify(){},events(){},storage:{
-    async read(){return null;},async write(){assert.fail('rendering must not save');},async remove(){assert.fail();}}});
-  const d=canvasRecorder(),v=new GameView(d.ctx,session);
-  const draw=(ms:number)=>{d.texts.length=0;v.draw(ms);return d.texts.filter(t=>t.visible).map(t=>t.text).join('');};
-  session.profile=reload();session.page='battle';
-  for(const [width,height] of [[390,844],[280,508]] as const){
-    v.viewport={width,height,top:0,bottom:0};session.profile.settings.reducedMotion=width===280;
-    assert.match(draw(0),/烈焰奇袭/);
-    assert.match(draw(5000),/烈焰奇袭/);
-  }
-  session.match!.battle.gameMs+=1800;
-  assert.doesNotMatch(draw(5001),/烈焰奇袭/);
-  b.hasPlayerDispatch=true;b.status='finished';
-  b.result={reason:'last-camp',atMs:at,playerRank:1,independentWinner:'P',ranks:{P:1,E1:2},
-    stats:[{faction:'P',camps:3,troops:40,rank:1},{faction:'E1',camps:0,troops:0,rank:2}]};
-  const control=structuredClone(p);delete control.activeMatch!.review!.combos;
-  settleMatch(control,b.id,now,'natural',()=>.2);
-  const r=settleMatch(p,b.id,now,'natural',()=>.2);
-  assert.equal(settleMatch(p,b.id,now,'natural',()=>.5),r);
-  assert.deepEqual(p.comboCounts,{raid:1});assert.equal(p.lastHighlightAt?.sweep,now);
-  const invalid=reload();invalid.comboCounts!.raid=-1;assert.throws(()=>validateProfile(invalid),/连携次数/);
-  assert.equal(p.rankPoints,control.rankPoints+5);assert.equal(p.medals.includes('sweep'),true);assert.equal(p.highlightCounts.sweep,1);
-  session.profile=reload();session.page='result';v.viewport={width:390,height:844,top:44,bottom:34};
-  assert.match(draw(6000),/烈焰奇袭/);v.regions.find(r=>r.id==='result-details')!.run();
-  assert.match(draw(6100),/烈焰奇袭/);
-  r.review!.combos![0]!.atMs=at+1;
-  assert.throws(()=>validateProfile(p),/战报过程/);
-});
-
-test('repeat combos keep their last timestamp, count each committed event once',()=>{
-  const {b}=scenario('raid'),review=newBattleReview(b);
-  const first=review.lastEventId+1;
-  const events:BattleEvent[]=[0,1].map(i=>({type:'card',combo:'raid',faction:'P',id:first+i,targetId:target,atMs:10+i}));
-  observeReview(review,new Map(),events);observeReview(review,new Map(),events);
-  assert.deepEqual(review.combos,[{id:'raid',count:2,eventId:first+1,targetId:target,atMs:11}]);
-  assert.ok(validReview(review,12));
 });

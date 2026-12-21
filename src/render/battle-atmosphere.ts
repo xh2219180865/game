@@ -2,7 +2,7 @@ import type { FieldProjection } from './field-projection.ts';
 import {factionColor} from './faction-palette.ts';
 import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
-import { DECISIVE_PRODUCTION, DECISIVE_SPEED, decisiveStart, isDecisive } from '../core/pace.ts';
+import { DECISIVE_PRODUCTION, DECISIVE_SPEED, DECISIVE_START_MS, isDecisive } from '../core/pace.ts';
 
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
 
@@ -21,14 +21,14 @@ export class BattleParticles {
     for(let i=0;i<count;i++){
       const p=this.pool[this.cursor]!;this.cursor=(this.cursor+1)%CAPACITY;
       const angle=(seed%37)*.31+i*2.39996,speed=(spark?18:10)+(i*7+seed)%24;
-      p.x=x;p.y=y;p.start=at;p.life=smoke?1100:650+(i%3)*100;p.radius=smoke?3: .8+(i%3)*.4;p.kind=kind;p.color=color;
+      p.x=x;p.y=y;p.start=at;p.life=smoke?820:650+(i%3)*100;p.radius=smoke?3: .8+(i%3)*.4;p.kind=kind;p.color=color;
       p.vx=Math.cos(angle)*speed;p.vy=smoke?-14-i*2:spark?Math.sin(angle)*speed-5:Math.sin(angle)*speed*.45-20;
       if(kind==='dust'){
         p.life=300+i%3*50;p.radius=2+i%3;
         p.vx=Math.cos(angle)*speed*2;p.vy=Math.sin(angle)*speed*.9;
       }
       if(kind==='ember'){p.vx*=1.45;p.vy=-24-(i%4)*9;p.life=450+(i%3)*95;}
-      if(kind==='stone'){p.vx*=1.4;p.vy-=12;p.life=430+(i%3)*80;}
+      if(kind==='stone'){p.vx*=1.35;p.vy*=.72;p.life=460+(i%3)*75;}
     }
   }
   consume(b:Readonly<Battle>,events:readonly Readonly<BattleEvent>[],reduced:boolean):void{
@@ -39,13 +39,15 @@ export class BattleParticles {
       if(e.type==='upgrade'){
         this.burst(p.x,p.y,e.atMs,5,e.id,'#CEA264','dust');
       }else if(e.type==='fire-spread'||e.type==='card'&&e.reason==='feint'){
-        for(const side of [-1,1])this.burst(p.x+side*23,p.y-14,e.atMs,4,e.id,'#FFB449','ember');
+        for(let side=-1;side<=1;side+=2)this.burst(p.x+side*23,p.y-14,e.atMs,2,e.id,'#D38542','ember');
       }else if(e.type==='arrival'&&e.reason==='enemy'){
         const from=b.camps.find(c=>c.id===e.sourceId);
         const angle=from?Math.atan2(from.y-p.y,from.x-p.x):0;
-        this.burst(p.x+Math.cos(angle)*39,p.y+Math.sin(angle)*39,e.atMs,6,e.id,'#FFD574','spark');
+        const x=p.x+Math.cos(angle)*32,y=p.y+Math.sin(angle)*32;
+        this.burst(x,y,e.atMs,4,e.id,'#DBAD63','spark');
+        this.burst(x,y,e.atMs,2,e.id,'#B69B77','smoke');
       }else if((e.type==='army-loss'||e.type==='garrison-loss')&&e.reason==='barrage'&&(e.amount??0)>0){
-        this.burst(p.x,e.type==='army-loss'?p.y:p.y-8,e.atMs+BARRAGE_FLIGHT_MS,5,e.id,'#FFCD58','spark');
+        this.burst(p.x,e.type==='army-loss'?p.y:p.y-8,e.atMs+BARRAGE_FLIGHT_MS,5,e.id,'#C79A59','spark');
       }else if(e.type==='army-loss'&&e.reason==='ambush'&&e.position&&(e.amount??0)>0){
         this.burst(p.x,p.y,e.atMs,8,e.id,'#E8CF9F','dust');
       }else if(e.type==='capture'&&camp&&e.faction){
@@ -57,10 +59,10 @@ export class BattleParticles {
         if(e.splash)continue;
         if(e.ability==='fire'){
           this.burst(p.x,p.y-5,e.atMs,2,e.id,'#473b32','smoke');
-          this.burst(p.x,p.y,e.atMs,9,e.id,'#FF8B36','ember');
+          this.burst(p.x,p.y,e.atMs,4,e.id,'#C26A3D','ember');
         }else if(e.ability==='stone')this.burst(p.x,p.y,e.atMs+CITY_FLIGHT_MS.stone,7,e.id,'#D6BD94','stone');
-        else if(e.ability==='tower')this.burst(p.x,p.y,e.atMs+CITY_FLIGHT_MS.tower,5,e.id,'#FFDA78','spark');
-        else this.burst(p.x,p.y,e.atMs+(e.type==='volley'?CITY_FLIGHT_MS.volley:380),6,e.id,'#efad57');
+        else if(e.ability==='tower')this.burst(p.x,p.y,e.atMs+CITY_FLIGHT_MS.tower,5,e.id,'#D1A860','spark');
+        else this.burst(p.x,p.y,e.atMs+(e.type==='volley'?CITY_FLIGHT_MS.volley:380),6,e.id,'#BB904E');
       }
     }
   }
@@ -73,24 +75,23 @@ export class BattleParticles {
       const px=origin?.x??ox+p.x*k,py=origin?.y??oy+p.y*k;
       if(p.kind==='dust'){
         const u=1-fade,r=1+u*2;
-        c.globalAlpha=opacity*fade*.64;c.fillStyle='#E8CF9F';c.beginPath();
+        c.globalAlpha=opacity*fade*.36;c.fillStyle=p.vx>0?'#D8BD90':'#AD936F';c.beginPath();
         c.ellipse(px+p.vx*(.48+t)*k,py+(8+p.vy*(.48+t)-u*10)*k,p.radius*r*k,p.radius*r*k*.6,0,0,Math.PI*2);c.fill();continue;
       }
       if(p.kind==='spark'){
         const u=age/p.life,x=px+p.vx*t*1.6*k,y=py+(p.vy*t*1.8+29*t*t)*k;
-        c.globalAlpha=opacity*fade*fade;c.strokeStyle=p.color;c.lineWidth=2.6-u*1.5;c.lineCap='round';
-        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.25*k,y+p.vy*.25*k);c.stroke();continue;
+        c.globalAlpha=opacity*fade*fade;c.strokeStyle=p.color;c.lineWidth=1.9-u;c.lineCap='round';
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.17*k,y+p.vy*.17*k);c.stroke();continue;
       }
       c.globalAlpha=opacity*fade*(p.kind==='smoke'?.22:.75);c.fillStyle=p.color;
       if(p.kind==='stone'){
-        const x=px+p.vx*t*k,y=py+(p.vy*t+78*t*t)*k;
-        c.fillStyle='#483529';c.fillRect(x,y,3.6*k,3*k);c.fillStyle=p.color;c.fillRect(x,y,2.8*k,1.6*k);continue;
+        const x=px+p.vx*t*k,y=py+(p.vy*t+8*t*t)*k,r=(3+12*t)*k;
+        c.globalAlpha*=.45;c.beginPath();c.ellipse(x,y,r,r*.55,0,0,Math.PI*2);c.fill();continue;
       }
       if(p.kind==='ember'){
         const x=px+p.vx*t*k,y=py+(p.vy*t)*k;
-        c.lineCap='round';c.strokeStyle=p.color;c.lineWidth=4*fade*k;
-        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.05*k,y-8*fade*k);c.stroke();
-        c.strokeStyle='#FFE47E';c.lineWidth=1.5*fade*k;c.stroke();continue;
+        c.lineCap='round';c.strokeStyle=p.color;c.lineWidth=2.3*fade*k;
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+p.vx*.04*k,y-4*fade*k);c.stroke();continue;
       }
       c.beginPath();c.arc(px+p.vx*t*k,py+(p.vy*t+(p.kind==='smoke'?0:10*t*t))*k,p.radius*(p.kind==='smoke'?1+t*2:1)*Math.max(.6,k),0,Math.PI*2);c.fill();
     }c.restore();
@@ -115,8 +116,8 @@ export class DecisiveAtmosphere {
   private previous:number|null=null;private entered:number|null=null;
   reset():void{this.previous=null;this.entered=null;}
   update(b:Readonly<Battle>):void{
-    const start=decisiveStart(b);
-    if(this.previous!==null&&start!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=b.gameMs;
+    const start=DECISIVE_START_MS;
+    if(this.previous!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=b.gameMs;
     this.previous=b.gameMs;
   }
   bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<1200?clock-this.entered:null;}
@@ -138,7 +139,7 @@ export class DecisiveAtmosphere {
     const fade=reduced?1:Math.min(1,(1200-age)/220),{y:offset,height}=BANNER;
     const y=top+offset;
     c.save();c.globalAlpha*=fade;c.fillStyle='#582019DB';c.fillRect(24,y,w-48,height);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战时刻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战总攻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED}`,w/2,y+height/2);c.restore();
   }
 }
 

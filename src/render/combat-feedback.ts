@@ -1,7 +1,5 @@
-import {BANNERS,type BannerId} from '../core/cosmetics.ts';
+import {drawArt} from './assets.ts';
 import type { Battle, BattleEvent, FactionId, Point } from '../core/types.ts';
-import { factionColor } from './faction-palette.ts';
-import { drawRankBannerArt } from './cosmetics.ts';
 import { chargeImpact } from './battle-presentation.ts';
 import { HIT_MS } from './vfx-budget.ts';
 
@@ -16,9 +14,10 @@ export function combatCaption(e:BattleEvent,b:Battle,events:readonly BattleEvent
   if(e.type==='capture'&&e.cooldownRefundMs){
     const varied=e.orderRefunds&&Object.values(e.orderRefunds).some(ms=>ms!==e.cooldownRefundMs);
     const seconds=e.cooldownRefundMs/1000;
+    const secText=Number.isInteger(seconds)?String(seconds):seconds.toFixed(1);
     const count=e.orderRefunds&&Object.keys(e.orderRefunds).length;
-    if(b.strategyVersion===1&&count)return `破城 · ${count} 张${varied?'最多':count>1?'各':''}减 ${seconds} 秒`;
-    return `破城赏赐 · ${varied?'最多减 ':'冷却 −'}${seconds<.1?seconds:seconds.toFixed(1)} 秒`;
+    if(b.strategyVersion===1&&count)return `破城 冷却-${secText}s`;
+    return `破城 冷却${varied?'最多':''}-${secText}s`;
   }
   if(e.type==='dispatch'&&e.ability==='drum')return '战鼓加成';
   if(chargeImpact(e))return e.defenderLoss?`${e.flaming?'烈焰':''}突击 -${e.defenderLoss}`:null;
@@ -33,47 +32,28 @@ export function combatCaption(e:BattleEvent,b:Battle,events:readonly BattleEvent
       if(!hit.amount||!Number.isSafeInteger(hit.amount)||hit.amount<0)return null;
       total+=hit.amount;sites++;next=hit.id;
     }
-    return sites>1&&Number.isSafeInteger(total)?`箭雨共损 ${total} 兵`:null;
+    return sites>1&&Number.isSafeInteger(total)?`箭雨 -${total}兵`:null;
   }
   if(e.reason==='feint'||e.reason==='barrage')return null;
   if(e.type==='arrival'&&events.some(x=>x.type==='capture'&&x.targetId===e.targetId&&x.atMs===e.atMs))return null;
   if(e.type==='garrison-loss'&&e.reason==='volley'&&Number.isSafeInteger(e.amount)&&e.amount!>0)return `齐射 -${e.amount}`;
-  if(e.ability==='wood'&&(e.type==='garrison-loss'||e.type==='arrival'))return '拒马木垒格挡';
+  if(e.ability==='wood'&&(e.type==='garrison-loss'||e.type==='arrival'))return '拒马格挡';
   return null;
 }
 export function hitScale(age:number|undefined,reduced:boolean):number{
   if(reduced||age===undefined||!Number.isFinite(age)||age<0||age>=HIT_MS)return 1;
-  return 1-.1*Math.sin(age/HIT_MS*Math.PI);
+  return 1-.035*Math.sin(age/HIT_MS*Math.PI);
 }
 export function armyScale(count:number):0|1|2{return count>=45?2:count>=15?1:0;}
-export function drawBanner(c:CanvasRenderingContext2D,faction:FactionId,banner:BannerId,size:number,wave:number,clock=0,reduced=true):void{
-  if(faction==='P'){
-    const h=26+4*size,w=h;
-    if(drawRankBannerArt(c,-w/2,-h+3,w,h,banner,clock,reduced,'bottom'))return;
-  }
-  const meta=BANNERS.find(b=>b.id===banner)??BANNERS[0];
-  c.save();c.lineJoin='round';
-  c.beginPath();c.moveTo(0,2);c.lineTo(0,-24);c.strokeStyle='#473222';c.lineWidth=2.6;c.stroke();
-  c.strokeStyle='#F1CC86';c.lineWidth=1;c.stroke();
-  const end=13+2*size;
-  c.beginPath();c.moveTo(0,-23);c.quadraticCurveTo(6,-25-wave,end,-22+wave);
-  c.lineTo(end-3,-18+wave);c.lineTo(end,-13+wave);c.quadraticCurveTo(6,-15-wave,0,-13);c.closePath();
-  c.fillStyle=faction==='P'&&banner!=='plain'?meta.color:factionColor(faction);c.fill();c.strokeStyle='#24180E';c.lineWidth=3;c.stroke();
-  c.strokeStyle='#FFE3A0';c.lineWidth=1;c.stroke();
-  c.strokeStyle=faction==='E3'?'#382509':'#FFF6D7';c.lineWidth=1.55;c.lineCap='round';c.beginPath();
-  if(faction==='E3'){c.moveTo(4,-20);c.lineTo(8,-16);c.moveTo(8,-20);c.lineTo(4,-16);}
-  else if(faction==='E2'){c.moveTo(3,-18);c.lineTo(8,-18);}
-  else if(faction==='P'){c.moveTo(6,-20.5);c.lineTo(6,-15.5);}
-  else for(const x of [4,7]){c.moveTo(x,-20.5);c.lineTo(x,-15.5);}
-  c.stroke();
-  c.restore();
-}
-export function drawArmyScale(c:CanvasRenderingContext2D,p:Point,count:number,faction:FactionId,inspired:boolean,march:boolean,clock:number,reduced:boolean,banner:BannerId='plain',status=''):void{
+export function drawArmyScale(c:CanvasRenderingContext2D,p:Point,count:number,faction:FactionId,inspired:boolean,march:boolean,clock:number,reduced:boolean,status=''):void{
   if(![p.x,p.y,count,clock].every(Number.isFinite)||!Number.isSafeInteger(count)||count<=0)return;
-  const size=armyScale(count),wave=reduced?0:Math.sin(clock/120+p.x*.02)*2;
+  const size=armyScale(count);
   c.save();c.translate(p.x+6,p.y-9);
   if(faction!=='P')c.scale(-1,1);
-  drawBanner(c,faction,banner,size,wave,clock,reduced);c.restore();
+  if(!reduced)c.rotate(.045*Math.sin(clock/(march?112:164)));
+  const height=21+2*size;
+  drawArt(c,`flag-${faction}`,-height/2,-height+3,height,height);
+  c.restore();
   if(inspired||status){
     c.save();c.font='700 11px sans-serif';c.textAlign='center';c.textBaseline='middle';
     const cue=status;

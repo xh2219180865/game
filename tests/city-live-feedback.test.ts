@@ -1,7 +1,7 @@
-import {newBattleReview} from '../src/core/battle-review.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBattle, advanceBattle, applyBattleAction } from '../src/core/battle.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import {  advanceBattle, applyBattleAction } from '../src/core/battle.ts';
 import { CURRENT_RULES, VOLLEY_PREPARATION_MS, VOLLEY_RANGE } from '../src/core/config.ts';
 import { armyPosition, distance } from '../src/core/geometry.ts';
 import { CITY_ABILITIES, CITY_ABILITY_IDS, weaponOf, weaponInterval } from '../src/core/city-abilities.ts';
@@ -171,20 +171,24 @@ test('the adjacent upgrade never covers another camp’s count on the compact ra
   }
 });
 
-for(const [width,height] of [[390,844],[280,508]] as const)test(`live cities at ${width}×${height} keep counts without side labels and show gains over the granary`,()=>{
+for(const [width,height] of [[390,844],[280,508]] as const)test(`live cities at ${width}×${height} keep counts and a single troop badge per site and show gains over the granary`,()=>{
   const {b,source,target}=field();target.ability='stone';source.garrison=37;
   const center=b.camps.find(c=>c.type==='fort')!;center.garrison=140;
   const {ctx,texts,depth}=canvasRecorder();
   const s=new GameSession({storage:{async read(){return null},async write(){},async remove(){}},now:()=>0,random:()=>.23,events:()=>{},notify:()=>{}});
   s.profile=freshProfile(0,'live');s.profile.settings.reducedMotion=true;
-  s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};s.page='battle';
+  s.profile.activeMatch={battle:b,firstBattle:false};s.page='battle';
   const view=new GameView(ctx,s);view.viewport={width,height,top:44,bottom:28};
   view.draw(0);
   const renderer=view as unknown as {point(c:typeof source):{x:number};campVisual(c:typeof source):{scale:number;fit:number;feet:number};campBadge(c:typeof source):ReturnType<typeof cityBadgeLayout>};
   const sideLabels=new Set([...Object.values(CAMP_LABELS).map(name=>name[0]),...CITY_ABILITY_IDS.map(id=>CITY_ABILITIES[id].label)]);
-  assert.deepEqual(texts.filter(t=>sideLabels.has(t.text)),[]);
+  sideLabels.add('卫');
+  const marks=texts.filter(t=>sideLabels.has(t.text));
+  assert.equal(marks.length,b.camps.length);
   for(const camp of b.camps){
     const badge=renderer.campBadge(camp),arrow=upgradeArrowRect(badge);
+    const mark=camp.type==='fort'?'卫':CAMP_LABELS[camp.type];
+    assert.ok(marks.some(t=>t.text===mark&&t.visible&&Math.abs(t.y-badge.y)<1&&Math.abs(t.x-badge.x)>15&&Math.abs(t.x-badge.x)<35));
     assert.ok(texts.some(t=>t.text===String(camp.garrison)&&t.visible&&Math.abs(t.x-badge.x)<1&&Math.abs(t.y-badge.y)<1));
     assert.ok(arrow.x>=0&&arrow.x+arrow.w<=width&&arrow.y+arrow.h<badge.y-9*badge.scale);
     assert.ok(view.regions.some(r=>r.id==='ability-'+camp.id));

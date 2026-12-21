@@ -72,9 +72,6 @@ for(const id of ['A01','A02','A03'] as const)test(`${id} invalid scale or projec
   const laterBad=drawing();drawSampleGround(laterBad.ctx,b,p=>({...p,y:p===b.camps.at(-1)?NaN:p.y}),1);assert.equal(laterBad.calls.length,0);
 });
 
-test('all tutorial maps retain their existing ground',()=>{
-  for(const id of ['L01','L02','L03'] as const){const d=drawing();drawSampleGround(d.ctx,createBattle(id,{id:'other'}),p=>p,1);assert.equal(d.calls.length,0);}
-});
 
 test('resized camp art keeps feet anchored, readable tier heights and valid size boundaries',async()=>{
   await loadArt(()=>{

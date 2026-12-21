@@ -1,5 +1,5 @@
 import { CLIPS, clipPath, eventClip, type Clip } from './sound-bank.ts';
-import { decisiveStart, isDecisive } from '../core/pace.ts';
+import { DECISIVE_START_MS, isDecisive } from '../core/pace.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
 
 const CAMP_NOTES=[293.7,349.2,392,440,392,349.2,293.7,220] as const;
@@ -39,6 +39,7 @@ export function eventSound(event:BattleEvent):Sound|null {
     case 'upgrade': return tone('upgrade',6,1120,1040,.16);
     case 'card':
       switch(event.reason){
+        case 'supply': return tone('command',6,494,988,.17,'sine');
         case 'mobilize': return tone('command',6,110,70,.16);
         case 'feint': return tone('command',6,170,80,.21);
         case 'barrage': return {...tone('command',6,1260,135,.24),pulses:4};
@@ -62,12 +63,8 @@ export function eventSound(event:BattleEvent):Sound|null {
 
 // Observe crossings only. A restored clock, a repeated frame or a skipped second has no backlog.
 function drum(b:Readonly<Battle>,before:number):Sound|null {
-  if(b.status!=='running'||b.deadlineMs===null||b.gameMs<=before||b.gameMs>=b.deadlineMs)return null;
-  const start=decisiveStart(b);
-  if(start===null||b.gameMs<start)return null;
-  const left=Math.ceil((b.deadlineMs-b.gameMs)/1000);
-  if(left<=10&&b.deadlineMs-before>left*1000)return tone('drum',3,left<=3?190:145,60,.13,'sine');
-  return before<start?tone('drum',7,210,55,.32):null;
+  if(b.status!=='running'||b.gameMs<=before||!isDecisive(b))return null;
+  return before<DECISIVE_START_MS?tone('drum',7,210,55,.32):null;
 }
 export class GameAudio {
   private context:AudioContextPort|null=null;
@@ -185,7 +182,14 @@ export class GameAudio {
         this.afterResume({...sound,key:'chain',clip:'fire_chain'},current);
     }
     this.afterResume(sound,current);
-    if(sound.clip&&this.buffers.has(sound.clip))return;
+    if(sound.clip&&this.buffers.has(sound.clip)){
+      // Give committed player orders a short attack over the recorded sample.
+      if(chosen?.faction==='P'&&sound.key==='command'){
+        const pitch=740+sound.frequency*.55;
+        this.afterResume({...tone('overtone',6,pitch,pitch*1.5,.09,'sine'),volume:.028},current);
+      }
+      return;
+    }
     if(sound.key==='upgrade')this.afterResume(tone('upgrade-ring',6,2630,2500,.10,'sine'),current);
     if(sound.key==='capture'&&playerCapture)this.afterResume(tone('capture-drum',8,140,55,.18,'sine'),current);
   }
@@ -294,4 +298,14 @@ export class GameAudio {
   }
   stop():void {this.stopEffects();this.stopMusic();}
   suspend():void {this.stop();try{if(this.context?.state==='running')void this.context.suspend().catch(()=>{});}catch{/* Audio failure cannot block a game pause. */}}
+  dispose():void {
+    this.stop();
+    this.buffers.clear();
+    this.lastAt.clear();
+    this.loadingContext=undefined;
+    const ctx=this.context as (AudioContextPort&{close?:()=>Promise<unknown>})|null;
+    this.context=null;
+    this.resumePending=null;
+    try{void ctx?.close?.().catch?.(()=>{});}catch{/* Best-effort native cleanup. */}
+  }
 }

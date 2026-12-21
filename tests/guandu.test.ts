@@ -1,20 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateBattle} from '../src/app/validation.ts';
-import {advanceSimulation,chooseAiAction} from '../src/core/ai.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
-import {campaignFromBattle,encodeCampaign,parseCampaign} from '../src/core/campaign.ts';
 import {BASE_ACTIVE_IDS,campCapacity,FEINT,MOBILIZE,mobilizeCapacity,productionRate,SUPPLY_CAP} from '../src/core/config.ts';
 import {fraction,ZERO} from '../src/core/fraction.ts';
 import {neighbors} from '../src/core/maps.ts';
 import {generateTopology,GUANDU,randomTopology,validTopology} from '../src/core/topology.ts';
-import type {Battle,BattleAction,BattleEvent} from '../src/core/types.ts';
+import type {Battle,} from '../src/core/types.ts';
 import {cityEffect} from '../src/render/city-identity.ts';
 
 const id=(name:string)=>'A04-'+name;
 const site=(b:Battle,name:string)=>b.camps.find(c=>c.id===id(name))!;
-function setup(difficulty:'normal'|'beginner'='normal'){
-  return createBattle('A04',{id:'guandu',pace:{version:1,durationMs:180000},ai:{version:2,difficulty},strategyLoadout:BASE_ACTIVE_IDS});
+function setup(){
+  return createBattle('A04',{id:'guandu',strategyLoadout:BASE_ACTIVE_IDS});
 }
 function rate(b:Battle,name:string,ms=b.gameMs){
   const c=site(b,name);
@@ -22,14 +20,12 @@ function rate(b:Battle,name:string,ms=b.gameMs){
 }
 
 test('Guandu has a single fixed layout and rejects missing, mismatched and random specifications',()=>{
-  const b=setup(),code=campaignFromBattle(b)!;
+  const b=setup();
   assert.deepEqual(b.topology,{version:9,template:'guandu',seed:404});
   validateBattle(b);
-  assert.deepEqual(parseCampaign(encodeCampaign(code)),code);
   for(const bad of [{...GUANDU,seed:405},{...GUANDU,template:'pass',seed:202},{...GUANDU,themeId:1},{...GUANDU,version:4},{...GUANDU,version:5}]){
     assert.equal(validTopology(bad),false);
     assert.throws(()=>generateTopology(bad));
-    assert.throws(()=>encodeCampaign({...code,topology:bad}));
     assert.throws(()=>validateBattle({...b,topology:bad}));
   }
   assert.throws(()=>randomTopology('guandu',44));
@@ -68,7 +64,7 @@ test('only the other allied cities receive depot production, with additive stack
   assert.deepEqual(rate(b,'E1'),fraction(117,100));
   assert.deepEqual(rate(b,'N2'),fraction(99,100));
   assert.deepEqual(rate(b,'N3'),rate(b,'N2'));
-  assert.deepEqual(rate(b,'P1',135000),fraction(1404*6,5000));
+  assert.deepEqual(rate(b,'P1',135000),fraction(1404*5,4000));
   assert.match(cityEffect(b,home),/东西两仓供粮.*\+20%/);
   assert.match(cityEffect(b,west),/东仓供粮/);
   home.feintUntil=1;assert.deepEqual(rate(b,'P1'),ZERO);
@@ -77,7 +73,8 @@ test('only the other allied cities receive depot production, with additive stack
 
 test('fire cuts supply until the exact end of suppression, including across save and different time slices',()=>{
   const b=setup(),west=site(b,'N2');west.owner='P';west.garrison=20;
-  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // isolate depot physics
+  factionOf(b,'E2')!.orders!.equipped=['feint'];
+  for(const f of b.factions)f.nextAiAtMs=Number.MAX_SAFE_INTEGER; // isolate depot physics
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'feint',faction:'E2',targetId:west.id,sequence:1}).ok);
   const end=FEINT.durationMs;
   assert.deepEqual(rate(b,'P1',end-1),fraction(117,100));
@@ -93,7 +90,7 @@ test('fire cuts supply until the exact end of suppression, including across save
 
 test('capturing a burning depot immediately switches supply without backdating credit',()=>{
   const b=setup(),west=site(b,'N2');west.owner='E2';west.garrison=3;
-  for(const f of b.factions)f.nextAiAtMs=b.deadlineMs!+1; // isolate depot physics
+  for(const f of b.factions)f.nextAiAtMs=Number.MAX_SAFE_INTEGER; // isolate depot physics
   assert.ok(applyBattleAction(b,{kind:'card',cardId:'feint',faction:'P',targetId:west.id,sequence:1}).ok);
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sourceId:id('P1'),targetId:west.id,sequence:2}).ok);
   const split=structuredClone(b),arrival=b.armies[0]!.arrivalAtMs;
@@ -123,60 +120,6 @@ for(const n of [0,1,2])test(n+' depots never boost supply, recruitment or capaci
 });
 
 // Compare the original rush with one extra barrage against a prepared defender.
-for(const difficulty of ['beginner','normal'] as const)for(const line of ['depot','rush','barrage']){
-  if(line==='barrage'&&difficulty==='beginner')continue;
-  test(difficulty+' Guandu: '+line+' opening and counterplay',()=>{
-    const grain=line==='depot';
-    const b=setup(difficulty),events:BattleEvent[]=[];
-    const first=grain?'N2':'N4',other=grain?'N4':'N2',goal=grain?'N5':'E1';
-    function at(t:number){
-      events.push(...advanceSimulation(b,Math.round(t*1000)));
-      return {faction:'P' as const,sequence:factionOf(b,'P')!.lastActionSequence+1};
-    }
-    function play(action:BattleAction){
-      const result=applyBattleAction(b,action);
-      assert.ok(result.ok,JSON.stringify(action));events.push(...result.events);
-    }
-    function send(t:number,from:string,to:string,march=false){
-      play({...at(t),kind:'dispatch',sourceId:id(from),targetId:id(to),march});
-    }
-    send(0,'P1',first);
-    play({...at(1),kind:'card',cardId:'mobilize',targetId:id('P1')});
-    send(4,'P1',other);
-    play({...at(7),kind:'card',cardId:'supply',targetId:id(first)});
-    send(9,'P1',first);
-    play({...at(12),kind:'card',cardId:'rampart',targetId:id(first)});
-    if(!grain&&difficulty==='normal'){
-      const upgrade=events.find(e=>e.type==='upgrade'&&e.targetId===id(goal));
-      // Blue now commits a second wave before investing in its base.
-      assert.equal(upgrade,undefined);
-      assert.deepEqual(events.filter(e=>e.type==='dispatch'&&e.faction==='E1').map(e=>e.atMs),[6500,10000]);
-    }
-    if(!grain)play({...at(14),kind:'card',cardId:'feint',targetId:id(goal)});
-    send(16,first,goal,true);
-    if(!grain&&difficulty==='normal'){
-      assert.equal(site(b,'E1').tier,1);
-      assert.ok(site(b,'E1').feintUntil>b.gameMs);
-      if(line==='barrage')play({...at(17),kind:'card',cardId:'barrage',targetId:id(goal)});
-    }
-    send(18,'P1',first);send(20,first,goal);send(24,first,goal);
-    const thirdArrival=b.armies.at(-1)!.arrivalAtMs;
-    send(26,'P1',other);
-    for(let t=28;t<180&&b.status==='running';t+=grain?1.5:0.75){
-      at(t);if(b.result)break;
-      const action=chooseAiAction(b,'P');if(action)play(action);
-    }
-    if(b.status==='running')at(180);
-    const taken=events.filter(e=>e.type==='capture');
-    const ours=taken.filter(e=>e.faction==='P');
-    assert.deepEqual(ours.slice(0,2).map(e=>e.targetId),[first,other].map(id));
-    assert.ok(ours.some(e=>e.targetId===id(goal)));
-    assert.ok(b.result);
-    const report=parseCampaign(encodeCampaign(campaignFromBattle(b)!))!;
-    assert.deepEqual(report.topology,GUANDU);assert.ok(report.score);
-  });
-}
-
 test('an unburned depot changes both sides’ production at the capture boundary',()=>{
   const b=setup(),west=site(b,'N2');west.owner='P';west.garrison=1;
   assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'E2',sourceId:id('E2'),targetId:west.id,sequence:1}).ok);

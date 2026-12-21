@@ -1,14 +1,15 @@
+import {loadFourSideProfile} from './four-side-fixture.ts';
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {GameView} from '../src/render/game.ts';
 import {GameSession} from '../src/app/session.ts';
-import {CARD_IDS} from '../src/core/progress.ts';
-import {factionOf} from '../src/core/battle.ts';
+
 
 type Point={x:number;y:number};
 const NOW=Date.parse('2026-09-13T23:59:00+08:00');
-const MONDAY=Date.parse('2026-09-14T00:00:00+08:00');
+
 
 async function harness(width=375,height=812){
   const data=new Map<string,string>();let writes=0,now=NOW,frame=0;
@@ -20,10 +21,10 @@ async function harness(width=375,height=812){
     return ()=>{};
   },set(t,key,value){t[String(key)]=value;return true;}}) as unknown as CanvasRenderingContext2D;
   const storage={async read(k:string){return data.get(k)??null;},async write(k:string,v:string){writes++;data.set(k,v);},async remove(k:string){writes++;data.delete(k);}};
-  const s=new GameSession({storage,now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
-  await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];
-  s.profile!.unlockedCardIds=[...CARD_IDS];
-  const v=new GameView(ctx,s);v.viewport={width,height,top:16,bottom:12};await s.start('A01');
+  const s=new GameSession({storage,now:()=>now,random:()=>.694,notify:()=>{},events:()=>{}});
+  await loadFourSideProfile(s);for(const id of BASE_ACTIVE_IDS)s.profile!.strategies[id].charges=10;
+
+  const v=new GameView(ctx,s);v.viewport={width,height,top:16,bottom:12};await s.startFormal();
   const draw=()=>v.draw(++frame*100);
   const find=(id:string)=>{const r=v.regions.find(r=>r.id===id);assert.ok(r,`missing ${id}`);return r;};
   const center=(id:string):Point=>{const r=find(id);return {x:r.x+r.w/2,y:r.y+r.h/2};};
@@ -47,7 +48,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const){
     assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt.march>0,true);assert.equal(h.s.match!.battle.armies.length,1);
     const army=h.s.match!.battle.armies[0]!;assert.equal(army.initialCount,10);assert.ok(Math.abs(army.speed-32)<1e-8);assert.equal(h.v.card,null);
     assert.equal(h.s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,10);assert.ok(h.snapshot().writes>before.writes);
-    await h.s.load();assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt.march>0,true);assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.s.match!.battle.armies[0]!.id,army.id);
+    await h.s.load();for(const id of BASE_ACTIVE_IDS)h.s.profile!.strategies[id].charges=10;assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt.march>0,true);assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.s.match!.battle.armies[0]!.id,army.id);
   });
 }
 
@@ -80,25 +81,12 @@ for(const signal of ['pagehide','visibilitychange','wechat-hide'] as const)for(c
 }
 
 for(const redraw of [false,true]){
-  test(`M2 cross-week pending target tap with redraw ${redraw}: weekly expiry persists without applying the old card`,async()=>{
-    const h=await harness(),target=h.camp('A01-P1'),beforeCamp=structuredClone(h.s.match!.battle.camps.find(c=>c.id==='A01-P1'));
-    h.targetDown('supply',target);h.setTime(MONDAY);h.s.tick(0);await idle(h.s);assert.equal(h.s.profile!.weekId,'2026-09-14');
-    const expired=h.snapshot();if(redraw)h.draw();h.release(target);await idle(h.s);
-    assert.deepEqual(h.snapshot(),expired);assert.deepEqual(h.s.profile!.passiveLevels,{farming:0,logistics:0,fortification:0});
-    assert.deepEqual(h.s.match!.battle.camps.find(c=>c.id==='A01-P1'),beforeCamp);assert.equal(h.v.card,null);
-  });
   test(`M2 replaced match with redraw ${redraw}: an old card gesture cannot target the new match`,async()=>{
     const h=await harness(),target=h.camp('A01-P1');h.targetDown('supply',target);const oldId=h.s.match!.battle.id;
-    await h.s.forfeit();assert.equal(await h.s.start('A01'),true);assert.notEqual(h.s.match!.battle.id,oldId);
+    await h.s.forfeit();assert.equal(await h.s.startFormal(),true);assert.notEqual(h.s.match!.battle.id,oldId);
     const before=h.snapshot();if(redraw)h.draw();h.release(target);await idle(h.s);assert.deepEqual(h.snapshot(),before);assert.equal(h.v.card,null);
   });
 }
-
-test('M2: crossing the week during the unobserved target tap preserves the in-flight action and resets weekly progress',async()=>{
-  const h=await harness(),target=h.camp('A01-P1');h.targetDown('supply',target);h.setTime(MONDAY);h.release(target);await idle(h.s);h.draw();
-  assert.equal(h.s.profile!.weekId,'2026-09-14');assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt.supply,24000);assert.equal(h.s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,30);
-  await h.s.load();assert.equal(h.s.profile!.weekId,'2026-09-14');assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt.supply,24000);assert.equal(h.s.match!.battle.camps.find(c=>c.id==='A01-P1')!.garrison,30);
-});
 
 test('M2: tapping a card then its target remains available, with switching and cancellation free',async()=>{
   const h=await harness(),before=h.snapshot();
@@ -159,7 +147,7 @@ for(const [width,height]of [[320,568],[375,812],[430,932]] as const)for(const ca
   assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt[card]>0,true);assert.equal(h.v.card,null);const camp=h.s.match!.battle.camps.find(c=>c.id===targetId)!;
   if(card==='mobilize'){assert.equal(camp.mobilizeUntil,6000);assert.equal(camp.bonusBudget.numerator,'18');}
   else if(card==='supply')assert.equal(camp.garrison,30);else assert.equal(camp.feintUntil,7000);
-  await h.s.load();assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt[card]>0,true);
+  await h.s.load();for(const id of BASE_ACTIVE_IDS)h.s.profile!.strategies[id].charges=10;assert.equal(h.s.match!.battle.factions[0]!.orders!.readyAt[card]>0,true);
 });
 
 for(const card of ['mobilize','supply','feint'] as const)test(`M2 ${card}: wrong target taps, blank taps and cancelling a pending target stay free`,async()=>{

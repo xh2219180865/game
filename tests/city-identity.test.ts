@@ -90,14 +90,14 @@ test('the count has no side frames or troop labels even when textures are loaded
     const d=canvasRecorder();
     d.ctx.bezierCurveTo=()=>assert.fail('no additional shield paths');
     drawCityPlaque(d.ctx,{x:100,y:100,width:36},{...camp,type,ability:'grain'},50,0,true,false,false);
-    assert.equal(d.depth(),0);assert.equal(d.images.length,1);
-    assert.deepEqual(d.texts.map(t=>[t.text,t.x,t.y]),[['★'.repeat(camp.tier),100,86],[String(camp.garrison),100,100]]);
+    assert.equal(d.depth(),0);assert.equal(d.images.length,0);
+    assert.deepEqual(d.texts.map(t=>[t.text,t.x,t.y]),[['★'.repeat(camp.tier),100,82],[String(camp.garrison),100,100]]);
   }
 });
-for(const map of ['A01','A02','A03','L01','L02','L03'] as const)for(const width of [280,375,390,430])for(const version of (map.startsWith('A')?[1,3]:[1]) as (1|3)[])test(`${map}/${width}/v${version}: renders compact plaques without changing rules or overlapping counts`,()=>{
-  const b=createBattle(map,{id:'identity',ruleRevision:'1.8',firstDragCompleted:true,...(map.startsWith('A')?{topology:{version,template:map==='A01'?'radial' as const:map==='A02'?'pass' as const:'poisson' as const,seed:101}}:{})});
+for(const map of ['A01','A02','A03'] as const)for(const width of [280,375,390,430])for(const version of (map.startsWith('A')?[1,3]:[1]) as (1|3)[])test(`${map}/${width}/v${version}: renders compact plaques without changing rules or overlapping counts`,()=>{
+  const b=createBattle(map,{id:'identity',ruleRevision:'1.8',...(map.startsWith('A')?{topology:{version,template:map==='A01'?'radial' as const:map==='A02'?'pass' as const:'poisson' as const,seed:101}}:{})});
   if(version===3)for(const c of b.camps)c.garrison=140;
-  const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});s.profile=freshProfile(0,'identity');s.profile.activeMatch={battle:b,modeId:map.startsWith('A')?'arena-four':'tutorial',rankedCommitment:map.startsWith('A'),realStartedAt:0,startWeekId:s.profile.weekId} as NonNullable<typeof s.profile.activeMatch>;s.page='battle';
+  const d=canvasRecorder(),s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});s.profile=freshProfile(0,'identity');s.profile.activeMatch={battle:b,firstBattle:false} as NonNullable<typeof s.profile.activeMatch>;s.page='battle';
   const v=new GameView(d.ctx,s);v.viewport={width,height:width===280?508:width===375?812:width===390?844:932,top:44,bottom:24};const before=JSON.stringify(b);v.draw(0);assert.equal(JSON.stringify(b),before);assert.equal(d.depth(),0);
   const badge=(v as unknown as {campBadge(c:typeof b.camps[number]):ReturnType<typeof cityBadgeLayout>}).campBadge.bind(v);
   const slots=b.camps.map(c=>badge(c));

@@ -1,10 +1,11 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { StrategyFeedback, STRATEGY_PARTICLE_LIMIT } from '../src/render/strategy-feedback.ts';
 import { createBattle, factionOf, applyBattleAction, advanceBattle } from '../src/core/battle.ts';
 import { rewardCapture } from '../src/core/tactics.ts';
 function harness(){
- const b=createBattle('A01',{id:'fx',ruleRevision:'1.8',engagementVersion:1}),fx=new StrategyFeedback(),labels:string[]=[];
+ const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'fx',ruleRevision:'1.8'}),fx=new StrategyFeedback(),labels:string[]=[];
  const ctx=new Proxy({globalAlpha:1},{get(t,k){if(k in t)return t[k];if(k==='fillText')return s=>labels.push(s);return ()=>{};},set(t,k,v){t[k]=v;return true;}}) as unknown as CanvasRenderingContext2D;
  const pool=()=> (fx as unknown as {pool:{active:boolean;kind:string;slot:number;at:number}[]}).pool;
  const draw=(reduced=false)=>{

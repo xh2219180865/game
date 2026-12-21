@@ -1,4 +1,5 @@
 import type {Battle,Point} from '../core/types.ts';
+import { terrainPalette } from './terrain.ts';
 
 const COURTS={
   A01:{edge:'#433C3014',earth:'#8C785F26',center:'#756C5640',yard:'#BFA57930',stone:'#8B847555',joint:'#655E4F80',seam:'#645F4166'},
@@ -7,14 +8,14 @@ const COURTS={
 } as const;
 
 /** Settled earth and flush stone courts. These marks do not add terrain or rules. */
-export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:Point)=>Point,scale:number):void{
-  if(!(b.mapId in COURTS)||!Number.isFinite(scale)||scale<=0)return;
-  const palette=COURTS[b.mapId as keyof typeof COURTS];
+export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:Point)=>Point,scale:number,paletteId=terrainPalette(b)):void{
+  if(!(paletteId in COURTS)||!Number.isFinite(scale)||scale<=0)return;
+  const palette=COURTS[paletteId as keyof typeof COURTS];
   const centers=b.camps.map(c=>({camp:c,p:point(c)}));
   if(centers.some(({p})=>![p.x,p.y].every(Number.isFinite)))return;
   ctx.save();ctx.lineWidth=1;ctx.setLineDash([]);
   for(const {camp,p}of centers){
-    const central=camp.id===`${b.mapId}-N5`,home=['P1','E1','E2','E3'].some(id=>camp.id===`${b.mapId}-${id}`);
+    const central=b.topology?.version===12?camp.type==='fort':camp.id===`${b.mapId}-N5`,home=['P1','E1','E2','E3'].some(id=>camp.id===`${b.mapId}-${id}`);
     ctx.save();ctx.translate(p.x,p.y+8*scale);ctx.scale(scale,scale);
     const rx=central?54:home?44:37,ry=central?32:home?27:23;
     // Uneven, softened earth edges anchor each settlement without a circular token base.
@@ -37,7 +38,7 @@ export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:
       ctx.quadraticCurveTo(-w*1.12,h*.04,-w*.84,-h*.42);ctx.closePath();ctx.fill();
     };
     court(0,palette.edge);court(3,palette.earth);court(7,central?palette.center:palette.yard);
-    if(central){
+    if(central&&b.topology?.version!==12){
       // A chamfered stone square defines the central objective; paths can meet every side.
       ctx.save();ctx.beginPath();ctx.moveTo(-35,-19);ctx.lineTo(32,-19);ctx.lineTo(43,-10);
       ctx.lineTo(43,13);ctx.lineTo(30,24);ctx.lineTo(-31,24);ctx.lineTo(-43,14);ctx.lineTo(-43,-9);ctx.closePath();
@@ -53,10 +54,10 @@ export function drawSampleGround(ctx:CanvasRenderingContext2D,b:Battle,point:(p:
     ctx.strokeStyle=palette.seam;ctx.lineWidth=.8;ctx.lineCap='round';
     for(const [x,y]of [[-rx*.72,-ry*.35],[rx*.74,ry*.32],[-rx*.52,ry*.72]] as const){
       ctx.beginPath();
-      if(b.mapId==='A02'){
+      if(paletteId==='A02'){
         ctx.moveTo(x-4,y);ctx.quadraticCurveTo(x,y-2,x+5,y-1);
         ctx.moveTo(x-2,y+2);ctx.lineTo(x+2,y+1);
-      }else if(b.mapId==='A03'){
+      }else if(paletteId==='A03'){
         ctx.moveTo(x-4,y-1);ctx.lineTo(x,y);ctx.lineTo(x+4,y-2);
         ctx.moveTo(x,y);ctx.lineTo(x+1,y+2);
       }else{

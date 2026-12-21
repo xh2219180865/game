@@ -1,15 +1,17 @@
+import {loadFourSideProfile} from './four-side-fixture.ts';
+import {preset} from '../src/core/conquest.ts';
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBattle, applyBattleAction, advanceBattle, factionOf } from '../src/core/battle.ts';
+import { createBattle, applyBattleAction, advanceBattle} from '../src/core/battle.ts';
 import { weaponOf, weaponInterval } from '../src/core/city-abilities.ts';
 import { validateBattle } from '../src/app/validation.ts';
 import { GameSession } from '../src/app/session.ts';
 import { GameView } from '../src/render/game.ts';
-import { CARD_IDS } from '../src/core/progress.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
 const A='A01-P1',B='A01-N4',C='A01-E1';
 function fixture(){
-  const b=createBattle('A01',{id:'relay',ruleRevision:'1.8',firstDragCompleted:true});
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'relay',topology:preset('radial'),ruleRevision:'1.8'});
   const source=b.camps.find(c=>c.id===A)!,via=b.camps.find(c=>c.id===B)!;source.garrison=48;via.owner='P';via.garrison=10;
   const weapon=weaponOf(b,via);via.nextShotAtMs=weapon?weaponInterval(weapon,via.tier):null;
   for(const f of b.factions)f.nextAiAtMs=240001;
@@ -46,17 +48,16 @@ test('intermediate capture cancels a queued relay permanently, even after recapt
   assert.equal(b.camps.find(c=>c.id===B)!.owner,'E1');assert.equal(b.armies.find(a=>a.sourceId===A)!.relayTargetId,undefined);
   b.camps.find(c=>c.id===B)!.owner='P';assert.ok(!advanceBattle(b,at).some(e=>e.type==='dispatch'));
 });
-test('first-army destruction, insufficient survivors and terminal deadlines never produce a delayed extra order',()=>{
+test('first-army destruction, insufficient survivors  never produce a delayed extra order',()=>{
   const lost=fixture();applyBattleAction(lost,order);lost.armies=[];assert.ok(!advanceBattle(lost,10000).some(e=>e.type==='dispatch'));
   const weak=fixture();applyBattleAction(weak,order);weak.armies[0]!.remainingCount=1;const via=weak.camps.find(c=>c.id===B)!;via.garrison=0;via.feintUntil=200000;assert.ok(!advanceBattle(weak,weak.armies[0]!.arrivalAtMs).some(e=>e.type==='dispatch'));
-  const end=fixture();applyBattleAction(end,order);end.deadlineMs=end.armies[0]!.arrivalAtMs;assert.ok(!advanceBattle(end,end.deadlineMs).some(e=>e.type==='dispatch'));assert.equal(end.status,'finished');
 });
 
 async function sessionFixture(){
   const data=new Map<string,string>();let fail=false;const now=1796263200000;
-  const make=()=>new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected write failure');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>now,random:()=>.3,notify:()=>{},events:()=>{}});
-  const s=make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];await s.start('A01',false,undefined);
-  s.profile!.activeMatch!.battle=fixture();return {s,make,data,fail:(v:boolean)=>{fail=v;}};
+  const make=()=>new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){if(fail)throw Error('injected write failure');data.set(k,v);},async remove(k){data.delete(k);}},now:()=>now,random:()=>.694,notify:()=>{},events:()=>{}});
+  const s=make();await loadFourSideProfile(s);for(const id of BASE_ACTIVE_IDS)s.profile!.strategies[id].charges=2;await s.startFormal();
+  const b=fixture();b.id=s.match!.battle.id;b.aiStage=3;s.profile!.activeMatch!.battle=b;return {s,make,data,fail:(v:boolean)=>{fail=v;}};
 }
 async function idle(s:GameSession){while(s.busy)await new Promise(r=>setImmediate(r));}
 test('queued relay survives pause/reload, does not run offline, and next manual action uses the current sequence',async()=>{
@@ -82,10 +83,10 @@ for(const [width,height]of [[280,508],[320,568],[375,812],[430,932]])test(`relay
   assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,C);
   v.draw(400);v.down(2,b.x,b.y);v.up(2,b.x,b.y);v.draw(401);const cancel=v.regions.find(r=>r.id===`relay-mark-${B}`);assert.ok(cancel);assert.ok(cancel.x>=0&&cancel.y+cancel.h<=height!-12);cancel.run();await idle(h.s);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);
 });
-for(const ending of ['cancel','back','blank','fast','pause','via-lost'] as const)test(`uncommitted gesture ${ending} sends no troops or route`,async()=>{
+for(const ending of ['cancel','back','blank','pause','via-lost'] as const)test(`uncommitted gesture ${ending} sends no troops or route`,async()=>{
   const h=await sessionFixture(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);v.viewport={width:375,height:812,top:16,bottom:12};v.draw(0);
   const point=(id:string)=>(v as any).point(h.s.match!.battle.camps.find(c=>c.id===id));const a=point(A),b=point(B),c=point(C);
-  v.down(1,a.x,a.y);v.move(1,b.x,b.y);if(ending!=='fast')v.draw(350);
+  v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(350);
   if(ending==='cancel')v.cancel();else if(ending==='pause'){await h.s.pause();v.draw(400);}else if(ending==='via-lost'){h.s.match!.battle.camps.find(c=>c.id===B)!.owner='E1';v.draw(400);v.draw(401);assert.ok(d.texts.some(t=>t.text.includes('中转城易主')));}
   const end=ending==='back'?a:ending==='blank'?{x:1,y:300}:c;v.up(1,end.x,end.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,0);
 });
@@ -105,4 +106,27 @@ test('release on the armed intermediate remains a single ordinary dispatch; seco
   const p=(id:string)=>(v as any).point(h.s.match!.battle.camps.find(c=>c.id===id)),a=p(A),b=p(B),c=p(C);
   v.down(1,a.x,a.y);v.move(1,b.x,b.y);v.draw(350);v.down(2,c.x,c.y);v.up(2,c.x,c.y);assert.equal(h.s.match!.battle.armies.length,0);
   v.up(1,b.x,b.y);await idle(h.s);assert.equal(h.s.match!.battle.armies.length,1);assert.equal(h.s.match!.battle.armies[0]!.relayTargetId,undefined);
+});
+
+for(const swipe of [false,true])test('direct long drag sends only the original column, passing over a friendly city='+swipe,async()=>{
+  const h=await sessionFixture(),d=canvasRecorder(),v=new GameView(d.ctx,h.s);
+  v.viewport={width:390,height:844,top:16,bottom:12};v.draw(0);
+  const point=(id:string)=>(v as any).point(h.s.match!.battle.camps.find(c=>c.id===id));
+  const a=point(A),b=point(B),c=point(C);
+  v.down(1,a.x,a.y);
+  if(swipe){v.move(1,b.x,b.y);v.draw(90);}
+  v.move(1,c.x,c.y);v.draw(140);
+  assert.ok(d.texts.some(t=>t.text.includes('全程')&&t.text.includes('出 24')));
+  v.up(1,c.x,c.y);await idle(h.s);
+  const battle=h.s.match!.battle;
+  assert.equal(battle.armies.length,1);
+  assert.equal(battle.armies[0]!.relayTargetId,undefined);
+  assert.deepEqual(battle.armies[0]!.route?.ids,[A,B,C]);
+  assert.equal(battle.camps.find(c=>c.id===B)!.garrison,10);
+  advanceBattle(battle,battle.armies[0]!.arrivalAtMs);
+  await h.s.pause();
+  const restored=h.make();await restored.load();
+  assert.equal(restored.page,'pause');
+  assert.deepEqual(restored.match!.battle.armies,battle.armies);
+  assert.equal(battle.armies[0]!.targetId,C);
 });

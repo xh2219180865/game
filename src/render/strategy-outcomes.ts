@@ -1,30 +1,8 @@
-import type {BattleReview,StrategyStats} from '../core/battle-review.ts';
-import type {ActiveCardId,Battle} from '../core/types.ts';
+import type {Battle} from '../core/types.ts';
 import {armyPosition,distance} from '../core/geometry.ts';
 import {ambushRadius,recallArmy,recallReason,roadId} from '../core/maneuvers.ts';
 import {campCapacity,RECALL} from '../core/config.ts';
-import {factionOf} from '../core/battle.ts';
-import {CARDS} from '../core/progress.ts';
-
-const seconds=(ms:number)=>ms>0&&ms<100?'不足 0.1 秒':Number((ms/1000).toFixed(1))+' 秒';
-function outcome(id:ActiveCardId,s:StrategyStats):string{
-  switch(id){
-    case 'mobilize':return `额外征兵 ${s.recruits} 人`;
-    case 'supply':return `即时补兵 ${s.supplied} 人`;
-    case 'march':return `节省 ${seconds(s.marchMs)}，突击多歼 ${s.charge} 人`;
-    case 'feint':return `灼烧歼敌 ${s.burned} 人，压制 ${seconds(s.fireMs)}`;
-    case 'barrage':return `歼敌 ${s.barrage} 人，含在途部队`;
-    case 'rampart':return `守城少损失 ${s.blocked} 人`;
-    case 'ambush':return `截杀 ${s.ambush} 人，延误 ${seconds(s.delayMs)}`;
-    case 'recall':return `回援 ${s.returned} 人，守城少损失 ${s.guarded} 人`;
-  }
-}
-export function strategyOutcomes(review:BattleReview & {strategyStats:StrategyStats}){
-  const stats=review.strategyStats;
-  return review.kinds.map(id=>({name:CARDS[id].short,detail:outcome(id,stats)}));
-}
-
-/** Use the same return path as the order. Previewing must leave the live column untouched. */
+import {factionOf,recallGuardMs} from '../core/battle.ts';
 export function recallHint(b:Battle,id:string):string{
   const reason=recallReason(b,id,'P');
   if(reason)return reason;
@@ -37,7 +15,7 @@ export function recallHint(b:Battle,id:string):string{
   for(const enemy of b.armies)if(enemy.faction!=='P'&&enemy.targetId===home.id)first=Math.min(first,enemy.arrivalAtMs);
   const gap=first-preview.arrivalAtMs;
   const timing=!Number.isFinite(first)?'暂无来敌':gap===0?'与敌同到':`比敌${gap>0?'早':'晚'} ${seconds(Math.abs(gap))}`;
-  return `回城约 ${seconds(preview.arrivalAtMs-b.gameMs)} · ${timing}\n${overflow?'按当前空位溢出 '+overflow+' 兵':'回城减伤 '+RECALL.reduction+'% · '+seconds(RECALL.guardMs)}`;
+  return `回城约 ${seconds(preview.arrivalAtMs-b.gameMs)} · ${timing}\n${overflow?'按当前空位溢出 '+overflow+' 兵':'回城减伤 '+RECALL.reduction+'% · '+seconds(recallGuardMs(b,preview,home))}`;
 }
 
 export function ambushHint(b:Battle,id:string):string|undefined{
@@ -52,3 +30,4 @@ export function ambushHint(b:Battle,id:string):string|undefined{
   }
   if(passed)return '敌军已通过伏击区 · 仅拦后续部队';
 }
+const seconds=(ms:number)=>ms>0&&ms<100?'不足 0.1 秒':Number((ms/1000).toFixed(1))+' 秒';

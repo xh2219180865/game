@@ -46,7 +46,7 @@ export function planBattlefieldScenery(width:number,height:number,camps:readonly
 
 export function drawBattlefieldScenery(ctx:CanvasRenderingContext2D,width:number,height:number,camps:readonly SceneryPoint[],mapId:string,routes:readonly SceneryRoute[]=[]):void{
   const items=planBattlefieldScenery(width,height,camps,routes);if(!items.length)return;
-  const p=mapId==='A02'||mapId==='L02'?PALETTES.snow:mapId==='A03'||mapId==='L03'?PALETTES.desert:PALETTES.plains;
+  const p=mapId==='A02'?PALETTES.snow:mapId==='A03'?PALETTES.desert:PALETTES.plains;
   ctx.save();
   for(const item of items){
     ctx.save();ctx.translate(item.x,item.y);ctx.scale(item.width/32,item.height/40);

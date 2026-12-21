@@ -1,32 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {GameSession} from '../src/app/session.ts';
-import {newBattleReview} from '../src/core/battle-review.ts';
-import {validateBattle,validateProfile} from '../src/app/validation.ts';
-import {SLOT_KEYS,envelopeFor} from '../src/app/storage.ts';
-import {createBattle,advanceBattle,applyBattleAction,factionOf} from '../src/core/battle.ts';
-import {chooseAiAction} from '../src/core/ai.ts';
-import {campCapacity,passiveBonus,passiveGain,AMBUSH,upgradeRule,productionRate,movementSpeed,MILESTONE} from '../src/core/config.ts';
+import {validateBattle} from '../src/app/validation.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import {advanceBattle,applyBattleAction,factionOf} from '../src/core/battle.ts';
+import {AMBUSH} from '../src/core/config.ts';
 import {tacticCooldown} from '../src/core/tactics.ts';
 import {ambushEntry,placeAmbush,roadId} from '../src/core/maneuvers.ts';
 import {asNumber} from '../src/core/fraction.ts';
-import {bannerOpen,syncCosmetics,validCosmetics} from '../src/core/cosmetics.ts';
-import {claimChoice,freshProfile,nextWeekAt,observeTime,settleMatch,unlockedCards,PASSIVE_IDS} from '../src/core/progress.ts';
-import {weeklyMerit} from '../src/core/weekly-honors.ts';
 import {defendedDamage} from '../src/core/city-abilities.ts';
 import {cardTargetPreview,dispatchPreview,isMarching} from '../src/render/battle-presentation.ts';
-import {passiveRewardPreview,STRATEGY_DETAILS} from '../src/render/strategy-pages.ts';
-import {weeklyHonorsBody} from '../src/render/weekly-honors-view.ts';
-import {GameView} from '../src/render/game.ts';
-import {canvasRecorder} from './canvas-recorder.ts';
 import type {ActiveCardId,Battle,FactionId} from '../src/core/types.ts';
 
-const now=Date.parse('2026-12-12T12:00:00+08:00');
-function battle(tuned=true,level=0){
-  const b=createBattle('A01',{id:'trial',ruleRevision:'1.8',firstDragCompleted:true,
-    ...(tuned?{tuningVersion:1 as const}:{}),passiveMilestoneVersion:1,engagementVersion:1,
-    strategyLoadout:['ambush','recall','march','feint','barrage','supply'],
-    passives:{farming:level,logistics:level,fortification:level}});
+
+function battle(){
+  const b=createBattle('A01',{id:'trial',ruleRevision:'1.8',
+    strategyLoadout:['ambush','recall','march','feint','barrage','supply']});
   for(const f of b.factions)f.nextAiAtMs=90000;
   return b;
 }
@@ -66,9 +54,9 @@ test('burn stops on capture, never creates a negative garrison and never capture
   }
 });
 test('recruitment adds three per second, respects overflow, and ceases during suppression',()=>{
-  const fresh=()=>createBattle('A01',{id:'mobilize',ruleRevision:'1.8',tuningVersion:1});
+  const fresh=()=>createBattle('A01',{id:'mobilize',ruleRevision:'1.8'});
   const b=fresh(),plain=fresh(),c=camp(b,'P1');
-  assert.match(cardTargetPreview(b,'mobilize',c).message,/0.0 → 6.0 秒，额度 0.0 → 18.0/);
+  assert.match(cardTargetPreview(b,'mobilize',c).message,/增援 6秒 · \+18兵/);
   cast(b,'mobilize',c.id);
   const copy=structuredClone(b);
   for(let t=1000;t<=6000;t+=1000){
@@ -84,7 +72,7 @@ test('recruitment adds three per second, respects overflow, and ceases during su
 });
 test('wall preview and combat combine wood or guard, piercing and fire stay distinct',()=>{
   for(const [name,percent,loss]of [['P1',45,110],['N2',55,90],['N5',55,90]] as const){
-    const b=createBattle('A01',{id:'wall',ruleRevision:'1.8',tuningVersion:1}),c=camp(b,name);
+    const b=createBattle('A01',{id:'wall',ruleRevision:'1.8'}),c=camp(b,name);
     c.owner='P';const before=structuredClone(b);
     assert.ok(cardTargetPreview(b,'rampart',c).message.includes(percent+'%'));assert.deepEqual(b,before);
     cast(b,'rampart',c.id);
@@ -93,22 +81,20 @@ test('wall preview and combat combine wood or guard, piercing and fire stay dist
   }
 });
 test('barrage preview and cast both require a staffed, unsuppressed adjacent ally',()=>{
-  for(const tuned of [false,true]){
-    const b=battle(tuned),target=camp(b,'N4'),ally=camp(b,'P1');
-    assert.match(cardTargetPreview(b,'barrage',target).message,/敌方/);
+    const b=battle(),target=camp(b,'N4'),ally=camp(b,'P1');
+    assert.match(cardTargetPreview(b,'barrage',target).message,/选敌城/);
     target.owner='E1';
     for(const [count,until] of [[0,0],[1,1]] as const){
       ally.garrison=count;ally.feintUntil=until;
       const before=structuredClone(b),preview=cardTargetPreview(b,'barrage',target);
       assert.equal(preview.valid,false);
-      assert.match(preview.message,/相邻己城.*驻军.*未受压制/);
+      assert.match(preview.message,/邻城无兵/);
       assert.equal(applyBattleAction(b,{kind:'card',cardId:'barrage',targetId:target.id,faction:'P',sequence:1}).ok,false);
       assert.deepEqual(b,before);
     }
     ally.feintUntil=b.gameMs;
     assert.equal(cardTargetPreview(b,'barrage',target).valid,true);
     cast(b,'barrage',target.id);
-  }
 });
 test('barrage uses real, upward-rounded, bounded garrison loss and clips splash to three nearby armies',()=>{
   for(const [count,expected]of [[3,3],[20,6],[30,6],[31,7],[41,9],[50,10],[90,14]] as const){
@@ -117,7 +103,7 @@ test('barrage uses real, upward-rounded, bounded garrison loss and clips splash 
     advanceBattle(b,b.armies[0]!.arrivalAtMs-1);target.garrison=count;
     target.rampartUntil=b.gameMs+3000;
     const before=structuredClone(b),message=cardTargetPreview(b,'barrage',target).message;
-    assert.ok(message.includes('守军 −'+expected));assert.match(message,/3 队共 −6/);assert.deepEqual(b,before);
+    assert.ok(message.includes('守军 −'+expected));assert.match(message,/溅射 −6/);assert.deepEqual(b,before);
     const events=cast(b,'barrage',target.id);
     assert.equal(target.garrison,count-expected);
     assert.deepEqual(events.filter(e=>e.type==='army-loss').map(e=>e.amount),[2,2,2]);
@@ -142,8 +128,7 @@ test('ambush takes one deterministic largest victim, including tied forward colu
   const bad=structuredClone(b);bad.ambushes![0]!.triggered=false as true;assert.throws(()=>validateBattle(bad));
 });
 test('ambush expires before a simultaneous entry, including default settings',()=>{
-  for(const tuned of [true,false]){
-    const b=battle(tuned),road=roadId('A01-E1','A01-N4');
+    const b=battle(),road=roadId('A01-E1','A01-N4');
     cast(b,'ambush',road);
     const probe=structuredClone(b),due=ambushEntry(send(probe,'E1','N4',20));
     advanceBattle(b,AMBUSH.durationMs-due);
@@ -151,7 +136,6 @@ test('ambush expires before a simultaneous entry, including default settings',()
     const events=advanceBattle(b,AMBUSH.durationMs);
     assert.ok(events.every(e=>e.reason!=='ambush'));assert.equal(a.remainingCount,20);
     validateBattle(b);
-  }
 });
 test('placing on a column hits immediately, renewal cannot hit twice and a fresh trap rearms',()=>{
   const b=battle(),a=send(b,'E1','N4',40),road=roadId(a.sourceId,a.targetId);
@@ -182,8 +166,8 @@ test('march adds damage only on hostile arrival, caps with drums and never adds 
   const invalid=structuredClone(b);invalid.armies[0]!.charging=true;assert.throws(()=>validateBattle(invalid));
 });
 test('recall accelerates once, including ambush replans, persisted legs and the speed ceiling',()=>{
-  for(const tuned of [false,true]){
-    const b=battle(tuned),a=send(b,'P1','N2',12);
+  {
+    const b=battle(),a=send(b,'P1','N2',12);
     advanceBattle(b,3200);cast(b,'recall',a.id);
     assert.equal(a.speed,20*1.3);assert.equal(isMarching(b,a),false);
     assert.ok(Math.abs(a.arrivalAtMs-b.gameMs-3200/1.3)<=1);
@@ -197,15 +181,15 @@ test('recall accelerates once, including ambush replans, persisted legs and the 
     assert.deepEqual(b,before);
     advanceBattle(copy,a.arrivalAtMs);assert.equal(copy.armies.length,0);validateBattle(copy);
   }
-  const b=battle(true,3);b.pace={version:1,durationMs:180000};b.deadlineMs=180000;b.gameMs=135000;
+  const b=battle();b.gameMs=135000;
   for(const f of b.factions)f.nextAiAtMs=180001;
   const fast=send(b,'P1','N2',10,true);validateBattle(b);
   advanceBattle(b,b.gameMs+500);cast(b,'recall',fast.id);
   assert.equal(fast.speed,48);assert.equal(fast.charging,undefined);validateBattle(b);
 });
 test('new combat versions travel together and a forged charge on a normal dispatch is rejected',()=>{
-  const b=createBattle('A01',{id:'version',ruleRevision:'1.8',tuningVersion:1});
-  assert.equal(b.engagementVersion,1);assert.equal(b.passiveMilestoneVersion,1);
+  const b=createBattle('A01',{id:'version',ruleRevision:'1.8'});
+  assert.equal(b.engagementVersion,1);
   validateBattle(b);
   const bad=structuredClone(b);delete bad.engagementVersion;assert.throws(()=>validateBattle(bad));
   const a=send(b,'P1','N4',20);a.charging=true;assert.throws(()=>validateBattle(b),/急行出发速度/);
@@ -226,147 +210,4 @@ test('simultaneous attacks count only net surviving charge strength, before fort
   rival.arrivalAtMs=a.arrivalAtMs;
   const arrival=advanceBattle(b,a.arrivalAtMs).find(e=>e.chargeBonus)!;
   assert.equal(arrival.chargeBonus,2);assert.equal(arrival.defenderLoss,14);
-});
-test('first picks, exact capacity floors and third-layer milestones stay versioned and player-only',()=>{
-  const b=battle(true,1),p=factionOf(b,'P')!,c=camp(b,'P1');
-  assert.equal(asNumber(passiveGain('farming',1,b)),.05);assert.equal(asNumber(passiveGain('logistics',1,b)),.075);
-  assert.ok(Math.abs(asNumber(productionRate(b,c,p,0))/asNumber(productionRate(b,c,factionOf(battle(),'P'),0))-1.05)<1e-9);
-  assert.deepEqual([0,1,2,3,4,5,6,7,8,9,10].map(n=>campCapacity(c,factionOf(battle(true,n),'P'))),[50,55,57,59,61,62,63,64,65,65,66]);
-  assert.equal(campCapacity(c,factionOf(battle(true,Number.MAX_SAFE_INTEGER),'P')),66);
-  const third=battle(true,3),f=factionOf(third,'P')!;
-  assert.deepEqual([1,2].map(tier=>upgradeRule(third,{tier:tier as 1|2},f)),[{threshold:24,cost:10},{threshold:64,cost:25}]);
-  assert.equal(upgradeRule(third,c,factionOf(third,'E1')).threshold,30);
-  assert.equal(MILESTONE.speedLimit,42);
-  const relay={...c,type:'relay' as const};assert.equal(movementSpeed(third,relay,f,true),48);
-  const late={...third,pace:{version:1 as const,durationMs:180000 as const},deadlineMs:180000,gameMs:135000};
-  assert.equal(movementSpeed(late,relay,f,true),48);assert.ok(Math.abs(movementSpeed(late,relay,f)-42)<1e-9);
-  camp(third,'N4').garrison=0;const a=send(third,'P1','N4',20);
-  advanceBattle(third,a.arrivalAtMs);assert.equal(camp(third,'N4').garrison,21);
-});
-
-test('ordinary column speed grows at three layers while forced marches retain their saved speed',()=>{
-  for(const [level,points] of [[0,0],[1,7.5],[2,10],[3,16.25],[4,17]] as const){
-    const b=battle(true,level),c=camp(b,'P1'),p=factionOf(b,'P')!;
-    assert.ok(Math.abs(movementSpeed(b,c,p)-20*(1+points/100))<1e-9);
-    const march=send(b,'P1','N2',12,true);
-    assert.equal(march.speed,20*(1+0.15*level/(level+1))*1.6);validateBattle(b);
-  }
-  const b=battle(true,3),enemy=factionOf(b,'E1')!;
-  enemy.passives.logistics=3;assert.equal(movementSpeed(b,camp(b,'E1'),enemy),20*1.1125);
-  for(const id of PASSIVE_IDS)for(const n of [-1,0.5,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>passiveGain(id,n,b),RangeError);
-  for(const [tier,expected] of [[2,[90,99,102,106,109]],[3,[140,154,159,165,170]]] as const){
-    assert.deepEqual([0,1,2,3,4].map(n=>campCapacity({tier},factionOf(battle(true,n),'P'))),expected);
-  }
-});
-
-test('the upgrade forecast and action resolve the same layer threshold',()=>{
-  for(const level of [2,3]){
-    const b=battle(true,level),city=camp(b,'P1');city.garrison=24;
-    for(const c of b.camps)if(!c.owner)c.garrison=48;
-    const action={kind:'upgrade',faction:'P',targetId:city.id,sequence:1} as const;
-    const before=structuredClone(b);
-    assert.deepEqual(chooseAiAction(b,'P'),level===3?action:null);
-    assert.equal(applyBattleAction(b,action).ok,level===3);
-    if(level===2)assert.deepEqual(b,before);
-    else assert.deepEqual([city.tier,city.garrison],[2,14]);
-  }
-});
-test('reward preview shows the actual tier that gains capacity and distinguishes ordinary travel',()=>{
-  assert.deepEqual(passiveRewardPreview('farming',2,3),{
-    bonus:'产速 +6.67% → +7.50%',milestone:'本次激活 · 夺城补至多 1 兵',
-  });
-  assert.deepEqual(passiveRewardPreview('logistics',2,3),{
-    bonus:'普通移速 +10.00% → +16.25%',milestone:'本次激活 · 普通移速加成提高 5 个百分点',
-  });
-  assert.match(STRATEGY_DETAILS.logistics.note,/满 3 层，普通移速加成提高 5 个百分点/);
-  assert.equal(passiveRewardPreview('fortification',3,4).bonus,'一级城容量 59 → 61');
-  assert.equal(passiveRewardPreview('fortification',8,9).bonus,'二级城容量 117 → 118');
-  assert.deepEqual([11,12,13].map(n=>passiveRewardPreview('fortification',n,n+1).bonus),
-    ['三级城容量 185 → 186','二级城容量 119 → 120','三级城容量 186 → 187']);
-  assert.match(passiveRewardPreview('fortification',13,14).milestone,/本次满层.*退出本周奖池/);
-  assert.match(passiveRewardPreview('fortification',14,15).bonus,/已达上限/);
-  assert.match(passiveRewardPreview('stratagem',2,3).milestone,/每张策略冷却最多减 5 秒/);
-  assert.match(passiveRewardPreview('fortification',1,2).milestone,/再领 1 张，升级所需驻军减少 6 兵/);
-  assert.match(passiveRewardPreview('fortification',3,4).milestone,/已激活/);
-});
-test('preparation displays the same passive strengths as the next formal battle',async()=>{
-  const {s}=session(firstLesson());await s.load();
-  s.profile!.passiveLevels={farming:3,logistics:3,fortification:4};s.page='prepare';
-  const d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:390,height:844,top:47,bottom:34};v.draw(500);
-  const text=d.texts.filter(mark=>mark.visible).map(mark=>mark.text).join('');
-  assert.match(text,/本周加成 · 3 项/);
-  v.regions.find(r=>r.id==='prepare-info')!.run();v.draw(600);
-  assert.match(v.modal!.body.replaceAll('\n',''),/屯田 \+7.5%.*神速（普通行军） \+16.25%.*扩军 \+22%/);
-  assert.ok(await s.startFormal());
-  const b=s.match!.battle,p=factionOf(b,'P')!,home=b.camps.find(c=>c.owner==='P')!;
-  assert.equal(campCapacity(home,p),61);
-  assert.equal(movementSpeed(b,home,p),20*1.1625);
-  assert.equal(asNumber(passiveGain('farming',p.passives.farming,b)),.075);
-});
-
-function firstLesson(){
-  const p=freshProfile(now,'tuning');
-  p.firstDragCompleted=true;p.tutorialFirstWins=['L01'];p.unlockedCardIds=unlockedCards(p.tutorialFirstWins);
-  return p;
-}
-function win(p:ReturnType<typeof firstLesson>,at=now){
-  const b=battle();b.id='trial-'+p.nextMatchSequence++;b.status='finished';b.hasPlayerDispatch=true;
-  b.result={reason:'deadline',atMs:180000,playerRank:1,independentWinner:'P',ranks:{P:1},stats:[{faction:'P',rank:1,camps:4,troops:60}]};
-  p.activeMatch={review:newBattleReview(b),modeId:'arena-four',rankedCommitment:true,realStartedAt:at,startWeekId:p.weekId,battle:b};
-  return settleMatch(p,b.id,at,'natural',()=>0);
-}
-function session(p:ReturnType<typeof firstLesson>){
-  const data=new Map([[SLOT_KEYS[1],JSON.stringify(envelopeFor(p,1,p.maxObservedTime))]]);
-  const s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},
-    now:()=>p.maxObservedTime,random:()=>0,notify:()=>{},events:()=>{}});
-  return {s,data};
-}
-test('L01 gives three real choices. First title and second trail can be equipped without claiming the reward',async()=>{
-  const p=firstLesson(),first=win(p);
-  assert.deepEqual(first.fixedChoices,PASSIVE_IDS);assert.deepEqual(first.newCosmetics,['firelord']);
-  assert.equal(p.cosmetics!.title,'rookie');
-  assert.ok(claimChoice(p,p.choice!.choiceId,'farming',now));const second=win(p);
-  assert.deepEqual(second.newCosmetics,['ember']);assert.equal(p.cosmetics!.skin,'iron');validateProfile(p);
-  const {s}=session(p);await s.load();assert.equal(s.page,'result');
-  const d=canvasRecorder(),view=new GameView(d.ctx,s);view.viewport={width:390,height:844,top:47,bottom:34};
-  view.draw(2000);assert.ok(!d.texts.some(t=>t.visible&&t.text.includes('新外观')));
-  view.regions.find(r=>r.id==='result-details')!.run();view.draw(2001);
-  const pending=structuredClone(s.profile!.choice);
-  for(let i=0;i<30&&!view.regions.some(r=>r.id==='wardrobe-ember');i++){view.wheel(24);view.draw(2002+i);}
-  assert.match(view.regions.find(r=>r.id==='wardrobe-ember')!.label,/新解锁.*查看外观/);
-  view.regions.find(r=>r.id==='wardrobe-ember')!.run();view.draw(2050);
-  assert.equal(s.page,'ranks');assert.equal(s.profile!.cosmetics.skin,'iron');assert.deepEqual(s.profile!.choice,pending);
-  const equip=view.regions.find(r=>r.id==='skin-ember')!;assert.ok(equip&&equip.h>=44);
-  view.down(1,equip.x+20,equip.y+20);view.up(1,equip.x+20,equip.y+20);
-  for(let i=0;i<100&&s.busy;i++)await new Promise(r=>setImmediate(r));
-  assert.equal(s.profile!.cosmetics!.skin,'ember');assert.equal(s.profile!.choice!.state,'pending');
-  view.draw(2060);view.escape();view.draw(2070);assert.equal(s.page,'result');
-  assert.deepEqual(s.profile!.choice,pending);assert.equal(s.profile!.latestResult!.resultAcknowledged,false);
-  await s.load();assert.equal(s.profile!.cosmetics!.skin,'ember');view.draw(2100);
-  view.regions.find(r=>r.id==='result-rewards')!.run();assert.equal(s.page,'result');
-  assert.equal(d.depth(),0);
-});
-for(const [id,merit,locked] of [['ember',30,'tiger'],['tiger',120,'xuanwu'],['xuanwu',260,'phoenix'],['phoenix',480,'dragon'],['dragon',800,null]] as const)
-test('rank war banner unlocks permanently at merit threshold and persists across weeks: '+id,async()=>{
-  const p=firstLesson();
-  p.rankPoints=p.highestRankPoints=merit-1;syncCosmetics(p);
-  assert.equal(bannerOpen(p.cosmetics!,id,p.highestRankPoints),false);
-  p.rankPoints=p.highestRankPoints=merit;syncCosmetics(p);
-  assert.equal(bannerOpen(p.cosmetics!,id,p.highestRankPoints),true);
-  const {s}=session(p);await s.load();
-  assert.equal(await s.equipCosmetic('banner',id),true);
-  if(locked)assert.equal(await s.equipCosmetic('banner',locked),false);
-  await s.load();assert.equal(s.profile!.cosmetics!.banner,id);
-  observeTime(s.profile!,nextWeekAt(s.profile!.weekId));
-  assert.equal(s.profile!.cosmetics!.banner,id);
-  assert.equal(validCosmetics({...p.cosmetics,unlockedBanners:['unknown' as never]}),false);
-  validateProfile(s.profile!);
-});
-test('obsolete weekly receipts and incomplete cosmetics are invalid',()=>{
-  const p=firstLesson();p.unlockedCardIds=unlockedCards(['L01'],true);
-  p.qualifiedArenaWins=1;p.passiveLevels.farming=2;
-  const next=nextWeekAt(p.weekId);observeTime(p,next);
-  const receipt=p.weeklyHonors!;receipt.version=1;receipt.requestedMerit=receipt.appliedMerit=receipt.meritAfter=p.rankPoints=p.highestRankPoints=7;
-  assert.throws(()=>validateProfile(p));
-  const current=firstLesson();delete current.cosmetics;assert.throws(()=>validateProfile(current));
 });

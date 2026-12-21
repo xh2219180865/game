@@ -1,6 +1,8 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyBattleAction,advanceBattle,createBattle,factionOf} from '../src/core/battle.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import {applyBattleAction,advanceBattle,factionOf} from '../src/core/battle.ts';
 import {controlPenalty,strategicTargetBonus} from '../src/core/ai-config.ts';
 import {publicSnapshot} from '../src/core/ai.ts';
 import {armyPosition,distance} from '../src/core/geometry.ts';
@@ -8,7 +10,7 @@ import {arrowDamage,defendedDamage,weaponDamage,weaponRange} from '../src/core/c
 import {validateBattle} from '../src/app/validation.ts';
 import type {Battle,Camp} from '../src/core/types.ts';
 
-const fresh=()=>createBattle('A01',{id:'balance',topology:{version:4,template:'radial',seed:101}});
+const fresh=()=>createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'balance',topology:{version:4,template:'radial',seed:101}});
 const get=(b:Battle,id:string)=>b.camps.find(c=>c.id==='A01-'+id)!;
 function send(b:Battle,from:Camp,to:Camp,march=false){
   const f=factionOf(b,from.owner)!;
@@ -93,7 +95,7 @@ test('two distinct AI casts cause an eight second, target-specific penalty and r
   target.controlHits!.E1=10001;assert.throws(()=>validateBattle(b));
 });
 test('yellow targets a clear leader more aggressively without changing faction assets',()=>{
-  const b=fresh();b.ai={version:2,difficulty:'normal'};
+  const b=fresh();
   const t=get(b,'P1');t.garrison=50;
   for(const c of b.camps)if(!c.owner)c.owner='P';
   assert.equal(strategicTargetBonus(b,'E3',t),72);assert.equal(strategicTargetBonus(b,'E1',t),60);

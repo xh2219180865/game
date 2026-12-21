@@ -24,15 +24,15 @@ const fence=(size:number)=>({x:0,y:22-FENCE_LIFT+size*.02,size});
 export const CITY_FITTINGS={
   1:{
     tower:{x:-20,y:3,size:26},stone:{x:19,y:6,size:22},fire:{x:-18,y:8,size:19},
-    wood:fence(51),drum:{x:0,y:7,size:21},grain:{x:-18,y:8,size:21},
+    wood:fence(51),drum:{x:-16,y:7,size:21},grain:{x:-18,y:8,size:21},
   },
   2:{
     tower:{x:-22,y:1,size:29},stone:{x:20,y:5,size:24},fire:{x:-20,y:7,size:21},
-    wood:fence(56),drum:{x:0,y:6,size:23},grain:{x:-20,y:7,size:23},
+    wood:fence(56),drum:{x:-17,y:6,size:23},grain:{x:-20,y:7,size:23},
   },
   3:{
     tower:{x:-23,y:0,size:32},stone:{x:21,y:4,size:26},fire:{x:-21,y:6,size:23},
-    wood:fence(60),drum:{x:0,y:5,size:25},grain:{x:-21,y:6,size:25},
+    wood:fence(60),drum:{x:-18,y:5,size:25},grain:{x:-21,y:6,size:25},
   },
 } as const satisfies Record<Tier,Record<CityAbility,{x:number;y:number;size:number}>>;
 
@@ -40,7 +40,7 @@ export const CITY_FITTINGS={
 export function campSize(type:CampType,tier:Tier){
   const factor=tier===1?.88:tier===2?1:1.15;
   const crop=CITIES[type][tier-1]!,ratio=crop[2]/crop[3];
-  const width=52*factor*(type==='relay'?1.13:1),height=44*factor*(type==='archery'?1.25:1);
+  const width=54*factor*(type==='relay'?1.13:1),height=44*factor*(type==='archery'?1.25:1);
   return {width,height,paintHeight:Math.min(height,width/ratio)};
 }
 
@@ -50,8 +50,7 @@ export function drawCampArchitecture(ctx:CanvasRenderingContext2D,x:number,y:num
   const k=size/28,{width,height}=CAMP_ART_BOX[level];
   ctx.save();ctx.translate(x,y);ctx.scale(k,k);
   const {width:w,height:h}=campSize(type,level);
-  const snow=mapId==='A02'||mapId==='L02',sand=mapId==='A03'||mapId==='L03';
-  if(sand&&'filter' in ctx)ctx.filter='sepia(.45) brightness(1.13)';
+  const snow=mapId==='A02';
   const painted=mode!=='card'&&(snow&&drawArt(ctx,`snow-${type}-${level}`,-w/2,22-h,w,h,'bottom')||
     drawArt(ctx,`citadel-${type}-${level}`,-w/2,22-h,w,h,'bottom'))||
     drawArt(ctx,`camp-${type}-${level}`,-width/2,22-height,width,height,'bottom');

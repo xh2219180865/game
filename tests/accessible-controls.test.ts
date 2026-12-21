@@ -8,18 +8,26 @@ function harness(){
   const start=source.indexOf('const controls='),end=source.indexOf('let last=',start);assert.ok(start>=0&&end>start);
   const code=transformSync(source.slice(start,end),{loader:'ts',target:'es2022'}).code;
   const outside={};
-  type Button={textContent:string;dataset:{action?:string};attributes:Record<string,string>;setAttribute:(key:string,value:string)=>void;onclick:null|(()=>void);focus:()=>void};
+  type Button={style:{cssText:string};textContent:string;dataset:{action?:string};attributes:Record<string,string>;setAttribute:(key:string,value:string)=>void;hasAttribute:(key:string)=>boolean;removeAttribute:(key:string)=>void;onclick:null|(()=>void);focus:()=>void};
   const controls={
     children:[] as Button[],
     contains(node:unknown){return this.children.includes(node as Button);},
-    replaceChildren(...children:Button[]){if(this.contains(document.activeElement))document.activeElement=outside;this.children=children;},
+    removeChild(button:Button){
+      if(document.activeElement===button)document.activeElement=outside;
+      this.children.splice(this.children.indexOf(button),1);
+    },
+    insertBefore(button:Button,before:Button|null){
+      if(this.contains(button))this.removeChild(button);
+      this.children.splice(before?this.children.indexOf(before):this.children.length,0,button);
+    },
   };
   const document={
     activeElement:outside as unknown,
     querySelector:()=>controls,
-    createElement(){const button:Button={textContent:'',dataset:{},attributes:{},setAttribute(k,v){button.attributes[k]=v;},onclick:null,focus(){document.activeElement=button;}};return button;},
+    createElement(){const button:Button={style:{cssText:''},textContent:'',dataset:{},attributes:{},setAttribute(k,v){button.attributes[k]=v;},
+      hasAttribute(k){return k in button.attributes;},removeAttribute(k){delete button.attributes[k];},onclick:null,focus(){document.activeElement=button;}};return button;},
   };
-  const view={regions:[] as {id:string;label:string;toggle?:{name:string;enabled:boolean};run:()=>void}[],modal:null as object|null};
+  const view={viewport:{top:16},regions:[] as {x?:number;y?:number;w?:number;h?:number;pressed?:boolean;id:string;label:string;toggle?:{name:string;enabled:boolean};run:()=>void}[],modal:null as object|null};
   const audio={unlock(){},click(){}};
   const sync=new Function('document','view','audio','session',code+'\nreturn accessibleControls;')(document,view,audio,{profile:{settings:{sound:false}}}) as ()=>void;
   const set=(...ids:string[])=>{view.regions=ids.map(id=>({id,label:id,run(){}}));sync();};
@@ -28,6 +36,25 @@ function harness(){
   return {view,document,controls,sync,set,button,focused,outside};
 }
 
+test('leaving aim mode keeps pause and equipped controls mounted while target actions change',()=>{
+  const h=harness();h.set('pause','card-march');
+  const pause=h.button('pause'),march=h.button('card-march');march.focus();
+  h.set('pause','cancel-card','card-march');
+  assert.equal(h.button('pause'),pause);assert.equal(h.button('card-march'),march);
+  h.set('pause','card-march');
+  assert.equal(h.button('pause'),pause);assert.equal(h.focused(),'card-march');
+});
+test('moving cards keep the same focused DOM button, safe-area offset and selection semantics',()=>{
+  const h=harness();
+  const card={id:'card-march',label:'急行',x:64,y:440,w:96,h:84,pressed:false,run(){}};
+  h.view.regions=[card];h.sync();
+  const button=h.button(card.id);button.focus();
+  assert.equal(button.style.cssText,'left:64px;top:424px;width:96px;height:84px');
+  card.y-=8;h.sync();assert.equal(h.button(card.id),button);
+  assert.equal(button.style.cssText,'left:64px;top:416px;width:96px;height:84px');
+  card.pressed=true;h.sync();
+  assert.equal(h.focused(),card.id);assert.equal(h.button(card.id).attributes['aria-pressed'],'true');
+});
 test('U04 U18: changing a focused card label retains keyboard focus on the same action',()=>{
   const h=harness();h.set('pause','card-supply');h.button('card-supply').focus();h.view.regions[1]!.label='驰援 × 1';h.sync();
   assert.equal(h.focused(),'card-supply');assert.equal(h.button('card-supply').textContent,'驰援 × 1');

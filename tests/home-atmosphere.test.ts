@@ -59,12 +59,3 @@ test('animated home preserves every click region, authoritative profile and stor
   const regions=h.v.regions.map(({run,...region})=>region);h.v.draw(6000);
   assert.deepEqual(h.v.regions.map(({run,...region})=>region),regions);assert.equal(JSON.stringify(h.s.profile),profile);assert.equal(h.writes(),0);
 });
-for(const width of [320,375,430])test(`sound preview ${width}: one tap auditions without toggling or saving and is unavailable when sound is off`,()=>{
-  const h=home();h.v.viewport={width,height:812,top:48,bottom:12};h.s.page='settings';h.s.profile!.settings.sound=true;h.v.draw(0);
-  const r=h.v.regions.find(r=>r.id==='test-sound')!;assert.ok(r);assert.ok(r.w>=44&&r.h>=44);const sound=h.v.regions.find(region=>region.id==='setting-sound')!;assert.equal(r.y,sound.y);assert.equal(r.h,sound.h);
-  assert.ok(r.x+r.w<=sound.x&&sound.hint!.x+sound.hint!.w+3<=r.x,'preview is separated from both switch tap areas');assert.ok(r.x>=24&&r.x+r.w<=width-24);
-  const before=JSON.stringify(h.s.profile);h.v.down(1,r.x+r.w/2,r.y+r.h/2);h.v.up(1,r.x+r.w/2,r.y+r.h/2);
-  assert.equal(h.previews(),1);assert.equal(JSON.stringify(h.s.profile),before);assert.equal(h.writes(),0);
-  h.s.profile!.settings.sound=false;h.v.draw(1);assert.ok(!h.v.regions.some(region=>region.id==='test-sound'));r.run();assert.equal(h.previews(),1,'a stale preview cannot play after sound is disabled');
-  h.s.profile!.settings.sound=true;h.v.soundPreview=null;h.v.draw(2);assert.ok(!h.v.regions.some(region=>region.id==='test-sound'));
-});

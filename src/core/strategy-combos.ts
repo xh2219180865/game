@@ -35,12 +35,13 @@ export const COMBO_RECIPES: readonly { id: Exclude<ComboId,'relief'>; first: Act
 
 /** Read-only live hints for glowing combo cards and camp countdown rings. */
 export function activeComboHints(b:Battle){
+  const equipped=b.factions.find(f=>f.id==='P')?.orders?.equipped;
   const cards=new Map<ActiveCardId,{combo:ComboId;untilMs:number}>();
   const targets=new Map<string,{untilMs:number;durationMs:number;combo:ComboId}>();
   const now=b.gameMs;
   const hint=(card:ActiveCardId,combo:ComboId,start:number,end:number,id?:string)=>{
     const untilMs=Math.min(start+COMBO_WINDOW_MS,end);
-    if(start>now||untilMs<=now)return;
+    if(!equipped?.includes(card)||start>now||untilMs<=now)return;
     if((cards.get(card)?.untilMs??0)<untilMs)cards.set(card,{combo,untilMs});
     if(id&&!targets.has(id))targets.set(id,{combo,untilMs,durationMs:COMBO_WINDOW_MS});
   };

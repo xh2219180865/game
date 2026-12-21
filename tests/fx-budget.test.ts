@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameSession } from '../src/app/session.ts';
 import { advanceSimulation } from '../src/core/ai.ts';
-import { advanceBattle, applyBattleAction, battleStats, createBattle } from '../src/core/battle.ts';
-import { observeFinale } from '../src/app/finale-review.ts';
-import { newBattleReview, observeReview } from '../src/core/battle-review.ts';
-import { CURRENT_RULES, MARCH, FEINT, MOBILIZE, RAMPART, RECALL } from '../src/core/config.ts';
+import {advanceBattle, applyBattleAction, battleStats} from '../src/core/battle.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import { BASE_ACTIVE_IDS, MARCH, FEINT, MOBILIZE, RAMPART, RECALL } from '../src/core/config.ts';
+import { COMBO_RULES } from '../src/core/strategy-combos.ts';
 import { defenseMultiplier } from '../src/core/city-abilities.ts';
 import { placeAmbush, roadId } from '../src/core/maneuvers.ts';
-import { decisiveStart } from '../src/core/pace.ts';
-import { freshProfile, settleMatch } from '../src/core/progress.ts';
+import { DECISIVE_START_MS } from '../src/core/pace.ts';
+import { freshProfile} from '../src/core/progress.ts';
 import { recallHint } from '../src/render/strategy-outcomes.ts';
 import type { BattleAction, BattleEvent } from '../src/core/types.ts';
 import { battleAccentCost, cardTargetPreview, chargeImpact, selectBattleAccents, slowedOnRoad } from '../src/render/battle-presentation.ts';
@@ -28,6 +28,9 @@ function scene(reduced=false){
     storage:{async read(){return null;},async write(){assert.fail('unexpected save');},async remove(){assert.fail('unexpected deletion');}},
     now:()=>0,random:()=>.3,notify:()=>{},events:()=>{},
   });
+  // VFX scenes inject transient effects and synthetic cities, so freeze them in memory.
+  session.pause=async(destination='pause')=>{session.match!.battle.status='paused';session.page=destination;if(destination==='home')session.profile!.activeMatch=null;};
+  session.resume=async()=>{session.match!.battle.status='running';session.page='battle';};
   session.profile=freshProfile(0,'fx');
   session.profile.settings.reducedMotion=reduced;
   const canvas={...canvasRecorder(),rings:new Map<string,number>()},view=new GameView(canvas.ctx,session);
@@ -38,9 +41,9 @@ function scene(reduced=false){
   };
   view.viewport={width:390,height:844,top:0,bottom:0};
   function enter(id:string,maneuvers=false){
-    const battle=createBattle('A01',{id,...CURRENT_RULES,engagementVersion:1,pace:{version:1,durationMs:180000},
-      strategyLoadout:maneuvers?['ambush','recall','march','feint','barrage','supply']:undefined});
-    session.temporary={battle,modeId:'arena-four',review:newBattleReview(battle),rankedCommitment:false,realStartedAt:0,startWeekId:session.profile!.weekId};
+    const battle=createBattle('A01',{id,
+      strategyLoadout:maneuvers?['ambush','recall','march','feint','barrage','supply']:BASE_ACTIVE_IDS});
+    session.profile!.activeMatch={battle,firstBattle:false};
     session.page='battle';
     return battle;
   }
@@ -59,6 +62,7 @@ for(const reduced of [false,true])test(`decisive overlap, suspend and restart (r
 
   // Inspect existing slots without adding counters or allocations to the production frame.
   const fx=view as unknown as {
+    comboCinematic:{castSlots(at:number):number};
     crossScreen:{shake(at:number,reduced:boolean):number};
     strategyFeedback:{pool:{active:boolean;kind:string;at:number;life:number}[]};
     drawCombatAccents(selected:Set<number>):void;
@@ -79,9 +83,10 @@ for(const reduced of [false,true])test(`decisive overlap, suspend and restart (r
   assert.deepEqual(b,before);
   // Cross the next 240 ms smoke tick while the shots and receipts are still live.
   b.gameMs=start+120;draw(121);
-  assert.equal(cost,VFX_LIMITS.field);
+  const castCost=reduced?0:fx.comboCinematic.castSlots(b.gameMs);
+  assert.equal(cost+castCost,VFX_LIMITS.field);
   assert.deepEqual(counts(),reduced?[0,10,6]:[VFX_LIMITS.impacts,VFX_LIMITS.projectiles,VFX_LIMITS.strategy]);
-  assert.ok(counts().reduce((n,x)=>n+x,cost)<=100);
+  assert.ok(counts().reduce((n,x)=>n+x,cost+castCost)<=100);
   if(reduced)assert.ok(fx.strategyFeedback.pool.every(p=>!p.active||p.kind==='refund'));
   b.gameMs=start+300;draw(301);
   const frozen=counts(),shake=fx.crossScreen.shake(b.gameMs,reduced);
@@ -109,7 +114,7 @@ test(`decisive banner clears capture receipts at 280x${height} (reduced=${reduce
   view.events(events);draw(1);
   for(const age of [120,300,600]){
     b.gameMs=start+age;draw(age+1);
-    const banner=canvas.texts.find(t=>t.text.startsWith('决战时刻'))!;
+    const banner=canvas.texts.find(t=>t.text.startsWith('决战总攻'))!;
     const captions=canvas.texts.filter(t=>t.text==='+1 城'||t.text.endsWith('策略冷却'));
     assert.ok(captions.every(t=>t.visible));
     assert.ok(banner.visible);
@@ -149,7 +154,7 @@ test('drawing the battle with either motion setting preserves every event and th
   for(const reduced of [false,true]){
     const {view,enter,draw}=scene(reduced),b=enter('timeline'),control=structuredClone(b);
     draw(0);
-    for(let t=1000;t<=b.deadlineMs!&&control.status==='running';t+=1000){
+    for(let t=1000;t<=300000&&control.status==='running';t+=1000){
       const expected=advanceSimulation(control,t),events=advanceSimulation(b,t);
       view.events(events);draw(t);
       assert.deepEqual(events,expected);
@@ -157,40 +162,6 @@ test('drawing the battle with either motion setting preserves every event and th
     assert.ok(control.result);
     assert.deepEqual(b,control);
   }
-});
-
-test('committed orders preserve the full event stream and ranked settlement across motion modes',()=>{
-  function play(render:boolean,reduced=false){
-    const {session,enter,view,draw}=scene(reduced),battle=enter('ranked');
-    const profile=session.profile!,match=session.temporary!;
-    session.temporary=null;profile.activeMatch=match;match.rankedCommitment=true;
-    const owners=new Map(battle.camps.map(c=>[c.id,c.owner])),events:BattleEvent[]=[];
-    function frame(batch:BattleEvent[]){
-      observeReview(match.review,owners,batch);observeFinale(battle,match.review);
-      if(render){
-        view.events(batch);draw(battle.gameMs);
-        assert.ok(fxSnapshot(view,battle.gameMs).upperBound<=100);
-      }
-      events.push(...batch);
-    }
-    if(render)draw(0);
-    const actions:BattleAction[]=[
-      {kind:'card',faction:'P',sequence:1,cardId:'supply',targetId:'A01-P1'},
-      {kind:'dispatch',faction:'P',sequence:2,sourceId:'A01-P1',targetId:'A01-N2',march:true},
-      {kind:'card',faction:'P',sequence:3,cardId:'feint',targetId:'A01-E1'},
-    ];
-    for(const action of actions){
-      const result=applyBattleAction(battle,action);
-      assert.ok(result.ok);frame(result.events);
-    }
-    for(let t=1000;t<=battle.deadlineMs!&&battle.status==='running';t+=1000)frame(advanceSimulation(battle,t));
-    assert.ok(battle.result);
-    const receipt=settleMatch(profile,battle.id,battle.gameMs,'natural',()=>.3);
-    assert.equal(profile.formalCompleted,1);
-    return {events,battle,receipt};
-  }
-  const expected=play(false);
-  for(const reduced of [false,true])assert.deepEqual(play(true,reduced),expected);
 });
 
 for(const reduced of [false,true])test(`chained fire preserves burn cadence, recruitment, wall and tower timing (reduced=${reduced})`,()=>{
@@ -220,12 +191,12 @@ for(const reduced of [false,true])test(`chained fire preserves burn cadence, rec
     if(t===1250)cast('E3','feint',1,'A01-P1');
     const labels=canvas.texts.map(r=>r.text);
     assert.ok(!labels.some(t=>/停射|停征|铁壁减弱/.test(t)));
-    assert.equal(canvas.rings.has('#FF6929'),t<end);
-    assert.equal(canvas.rings.has('#69C9FC'),t<RAMPART.durationMs);
+    assert.equal(canvas.rings.has('#BF5D39'),t<end);
+    assert.equal(canvas.rings.has('#D3B273'),t<RAMPART.durationMs);
     if(t<RAMPART.durationMs)assert.equal(defenseMultiplier(b,tower,true,tower.garrison,false),100*(100-RAMPART.suppressed));
     if(t>=750&&t<end){
       assert.equal(tower.mobilizeUntil,MOBILIZE.durationMs+2*FEINT.durationMs);
-      assert.equal(canvas.rings.get('#D8DE68'),2*Math.PI*(MOBILIZE.durationMs-250)/MOBILIZE.durationMs);
+      assert.equal(canvas.rings.get('#AABA7D'),2*Math.PI*(MOBILIZE.durationMs-250)/MOBILIZE.durationMs);
     }
   }
   const atTower=timeline.filter(e=>e.targetId===tower.id);
@@ -238,7 +209,7 @@ for(const reduced of [false,true])test(`chained fire preserves burn cadence, rec
 });
 
 test('compact banner clears the seal, and a capture cancels the incoming jar and heat',()=>{
-  const {view,enter,draw,canvas}=scene(),b=enter('capture'),start=decisiveStart(b)!;
+  const {view,enter,draw,canvas}=scene(),b=enter('capture'),start=DECISIVE_START_MS;
   view.viewport={width:280,height:508,top:0,bottom:0};
   b.gameMs=start-1;draw(0);
   const city=b.camps.find(c=>c.id==='A01-E2')!;
@@ -249,7 +220,7 @@ test('compact banner clears the seal, and a capture cancels the incoming jar and
   b.gameMs=start+150;draw(151);
   const fx=view as unknown as {crossScreen:{shots:{life:number}[];shake(at:number,reduced:boolean):number};
     strategyFeedback:{pool:{active:boolean;kind:string}[]}};
-  assert.ok(canvas.rings.has('#FF6929'));
+  assert.ok(canvas.rings.has('#BF5D39'));
   assert.ok(!canvas.texts.some(t=>t.text==='封'));
   assert.ok(fx.crossScreen.shots.some(s=>s.life>0));
   assert.ok(fx.strategyFeedback.pool.some(p=>p.active&&p.kind==='smoke'));
@@ -272,7 +243,7 @@ test('natural expiry leaves only fading smoke, while invalid fire cannot ignite 
   const live=()=>fx.strategyFeedback.pool.filter(p=>p.active).map(p=>p.kind);
   for(const time of [FEINT.durationMs-1,FEINT.durationMs,FEINT.durationMs+1000]){
     view.events(advanceBattle(b,time));draw(time);
-    assert.equal(canvas.rings.has('#FF6929'),time<FEINT.durationMs);
+    assert.equal(canvas.rings.has('#BF5D39'),time<FEINT.durationMs);
     assert.deepEqual(live(),time<FEINT.durationMs?['smoke','spark']:time===FEINT.durationMs?['smoke']:[]);
   }
 });
@@ -289,7 +260,7 @@ test('roof flare is event-only, respects banner clearance and freezes under redu
     assert.equal(canvas.depth(),0);
     assert.equal(images.length,2);
     for(const [sx,sy,sw,sh,,y,,h] of images){
-      assert.deepEqual([sx,sy,sw,sh],[520,0,48,36]);
+      assert.deepEqual([sx,sy,sw,sh],[522,198,48,36]);
       assert.ok(base+y!>=top&&base+y!+h!<133);
     }
     return structuredClone(images);
@@ -319,7 +290,7 @@ function arrowScene(reduced=false,guardsOnly=false){
     particles:{active(time:number):number};
   };
   const arrows=()=>fx.crossScreen.shots.filter(p=>p.life>0);
-  const totals=()=>canvas.texts.filter(t=>t.visible&&t.text.startsWith('箭雨共损'));
+  const totals=()=>canvas.texts.filter(t=>t.visible&&t.text.startsWith('箭雨 -'));
   return {...sceneView,b,city,support,action,fx,arrows,totals};
 }
 
@@ -358,7 +329,7 @@ for(const reduced of [false,true])for(const armyOnly of [false,true]){
     assert.equal(totals().length,reduced?1:0);assert.equal(fx.particles.active(b.gameMs),0);
     step(BARRAGE_FLIGHT_MS);
     assert.equal(fx.particles.active(b.gameMs),reduced?0:sites.length*5);
-    assert.deepEqual(totals().map(t=>t.text),[`箭雨共损 ${total} 兵`]);
+    assert.deepEqual(totals().map(t=>t.text),[`箭雨 -${total}兵`]);
     assert.ok(Math.abs(totals()[0]!.x-view.viewport.width/2)<=10,'total stays by the central target');
     const frozen=structuredClone(totals());
     await session.suspend();session.tick(200);draw(8000);await session.resume();draw(9000);
@@ -401,7 +372,7 @@ test('two same-tick barrages separate their own clipped losses without counting 
   const second=applyBattleAction(b,{...action,faction:'E2'});assert.ok(second.ok);
   const events=[...first.events,...second.events],cards=events.filter(e=>e.type==='card');
   assert.equal(city.garrison,0);
-  assert.deepEqual(cards.map(e=>combatCaption(e,b,events)),['箭雨共损 7 兵','箭雨共损 4 兵']);
+  assert.deepEqual(cards.map(e=>combatCaption(e,b,events)),['箭雨 -7兵','箭雨 -4兵']);
 });
 
 // Same departure and checkpoints with and without a view. The wooden barricade
@@ -523,10 +494,10 @@ test(`ambush on ${returning?'return':'successive departures'} preserves the time
   if(returning){
     step(6046);assert.equal(count(/^返·缓↓$/),1);
     step(6047);assert.equal(count(/^返↓$/),1);
-    step(6960);assert.equal(count(/回防/),0);
-    step(6961);assert.equal(home.recallUntil,6961+RECALL.guardMs);assert.ok(canvas.rings.has('#8ADCD9'));
-    step(9960);assert.ok(canvas.rings.has('#8ADCD9'));
-    step(9961);assert.ok(!canvas.rings.has('#8ADCD9'));
+    step(6960);assert.equal(canvas.texts.filter(t=>t.visible&&t.y<view.regions.find(r=>r.id==='card-recall')!.y&&/回防/.test(t.text)).length,0);
+    step(6961);assert.equal(home.recallUntil,6961+RECALL.guardMs+COMBO_RULES.return.extendMs);assert.ok(canvas.rings.has('#93B6A9'));
+    step(9960);assert.ok(canvas.rings.has('#93B6A9'));
+    step(9961);assert.ok(canvas.rings.has('#93B6A9'));
   }else{
     step(3200);assert.equal(count(/^缓↑$/),1);assert.equal(count(/^×2$/),1);assert.equal(b.armies[1]!.remainingCount,10);
     assert.equal(particles.active(b.gameMs),0);assert.equal(count(/^-\d+$/),0);
@@ -536,6 +507,10 @@ test(`ambush on ${returning?'return':'successive departures'} preserves the time
   }
   assert.deepEqual(timeline.filter(e=>e.reason==='ambush').map(e=>[e.atMs,e.amount]),[[hitAt,5]]);
   assert.deepEqual(battleStats(b).map(f=>f.troops),returning?[46,64,31,31]:[21,45,31,31]);
+  if(returning){
+    step(11960);assert.ok(canvas.rings.has('#93B6A9'));
+    step(11961);assert.ok(!canvas.rings.has('#93B6A9'));
+  }
 });
 
 test('the final millisecond in a hostile zone is slow, expiry and a friendly zone are not',()=>{
@@ -578,23 +553,39 @@ for(const lost of ['before','during','never'])test(`recall of a charging archer 
   else home.rampartUntil=500+RAMPART.durationMs;
   const arrivals=advanceBattle(b,885);view.events(arrivals);draw(885);
   assert.equal(arrivals.find(e=>e.type==='arrival')?.reason,lost==='during'?'enemy':'friendly');
-  assert.equal(canvas.rings.has('#8ADCD9'),lost==='never');
-  assert.equal(home.recallUntil,lost==='never'?885+RECALL.guardMs:undefined);
-  if(lost==='never')assert.ok(canvas.rings.has('#69C9FC')&&canvas.rings.has('#8ADCD9'));
+  assert.equal(canvas.rings.has('#93B6A9'),lost==='never');
+  assert.equal(home.recallUntil,lost==='never'?885+RECALL.guardMs+COMBO_RULES.return.extendMs:undefined);
+  if(lost==='never')assert.ok(canvas.rings.has('#D3B273')&&canvas.rings.has('#93B6A9'));
   const later=advanceBattle(b,6000);view.events(later);draw(6000);
   assert.ok(!later.some(e=>e.type==='volley'||e.type==='dispatch'));
-  assert.ok(!canvas.texts.some(t=>t.text.includes('回防')));
+  assert.ok(!canvas.texts.some(t=>t.y<view.regions.find(r=>r.id==='card-recall')!.y&&t.text.includes('回防')));
+});
+
+test('recall hint and arrival use the departure speed across the decisive phase boundary',()=>{
+  for(const march of [false,true]){
+    const b=scene().enter('cross-phase',true),home=b.camps.find(c=>c.id==='A01-P1')!;
+    b.gameMs=DECISIVE_START_MS-300;
+    home.garrison=30;
+    assert.ok(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:home.id,targetId:'A01-N2',march}).ok);
+    const a=b.armies[0]!;
+    advanceBattle(b,b.gameMs+500);
+    assert.match(recallHint(b,a.id),march?/回城减伤 .* · 5 秒$/:/回城减伤 .* · 3 秒$/);
+    assert.ok(applyBattleAction(b,{kind:'card',faction:'P',sequence:2,cardId:'recall',targetId:a.id}).ok);
+    advanceBattle(b,a.arrivalAtMs);
+    assert.equal(home.recallUntil,a.arrivalAtMs+(march?5000:3000));
+  }
 });
 
 test('speed-capped recall and fractional road rounding do not invent slow segments',()=>{
   const {enter,draw,view,canvas}=scene(),b=enter('cap',true);
-  b.gameMs=decisiveStart(b)!;
+  b.gameMs=DECISIVE_START_MS;
   const from=b.camps.find(c=>c.id==='A01-P1')!,to=b.camps.find(c=>c.id==='A01-N2')!;
   from.type='relay';from.garrison=40;to.owner='E1';
   draw(0);
   view.events(applyBattleAction(b,{kind:'dispatch',faction:'P',sequence:1,sourceId:from.id,targetId:to.id,march:true}).events);
   const a=b.armies[0]!;assert.equal(a.speed,MARCH.speedLimit);
   view.events(advanceBattle(b,b.gameMs+501));draw(501);
+  assert.match(recallHint(b,a.id),/回城减伤 .* · 5 秒$/);
   assert.ok(!canvas.texts.some(t=>t.text==='疾↑'));
   view.events(applyBattleAction(b,{kind:'card',faction:'P',sequence:2,cardId:'recall',targetId:a.id}).events);draw(502);
   assert.equal(a.speed,MARCH.speedLimit);assert.ok(!slowedOnRoad(a,b));
@@ -617,8 +608,8 @@ function captureScene(reduced=false){
   const flags:{column:number;y:number;size:number}[]=[];
   const drawImage=h.canvas.ctx.drawImage;
   h.canvas.ctx.drawImage=((image:{src:string},...coords:number[])=>{
-    if(image.src.endsWith('capture-flags.png')&&coords[6]!>=20)flags.push({column:coords[0]!/coords[2]!,y:coords[5]!,size:coords[6]!});
-    else if((image.src.endsWith('rank-banners.png')||image.src.endsWith('/flags.png'))&&coords[5]!>0)flags.push({column:0,y:coords[5]!,size:coords[6]!});
+    if(image.src.endsWith('capture-flags.png')&&coords[5]!>0&&coords[6]!>=20)flags.push({column:coords[0]!/coords[2]!,y:coords[5]!,size:coords[6]!});
+
     Reflect.apply(drawImage,h.canvas.ctx,[image,...coords]);
   }) as CanvasRenderingContext2D['drawImage'];
   const frame=(now:number)=>{flags.length=0;h.draw(now);return flags.map(f=>f.column);};
@@ -670,7 +661,10 @@ for(const reduced of [false,true])test(`combined fire, arrows, charge and captur
     const region=view.regions.find(r=>r.id==='card-'+id)!;
     const t=credits[i]!;
     assert.ok(t.visible&&Math.abs(t.x-region.x-region.w/2)<1);
-    assert.ok(t.y-t.size/2>region.y&&t.y+t.size/2<=region.y+23&&region.y+region.h<=view.viewport.height-8);
+    const bottom=region.y+region.h;
+    assert.ok(t.y-t.size/2>=bottom-16&&t.y+t.size/2<bottom&&bottom<=view.viewport.height-8);
+    const dial=canvas.texts.find(label=>/^\d+秒$/.test(label.text)&&label.y>region.y&&Math.abs(label.x-t.x)<1);
+    assert.ok(dial?.visible&&dial.y+dial.size/2<t.y-t.size/2,'refund sits below the visible countdown');
   }
   step(at+1450);assert.deepEqual(refunds(),[]);
 });
@@ -784,7 +778,7 @@ test(`rampart counts only actual saves on the defending badge (fire=${burn}, red
   assert.equal(b.gameMs,at+82);await session.resume();draw(at+6000);
   assert.deepEqual(label(),receipt);assert.deepEqual(b,control);
   step(at+700);assert.equal(sparks(),0);assert.ok(label());step(at+900);assert.equal(label(),undefined);
-  step(RAMPART.durationMs-1);assert.ok(canvas.rings.has('#69C9FC'));step(RAMPART.durationMs);assert.ok(!canvas.rings.has('#69C9FC'));
+  step(RAMPART.durationMs-1);assert.ok(canvas.rings.has('#D3B273'));step(RAMPART.durationMs);assert.ok(!canvas.rings.has('#D3B273'));
 });
 
 test('rampart separates rounding, return protection, simultaneous attacks and capture',()=>{
@@ -868,6 +862,22 @@ function musterScene(reduced:boolean,garrison:number,attack=false){
 }
 
 for(const reduced of [false,true]){
+  test(`muster shows only the troops that fit, with both card orders (reduced=${reduced})`,()=>{
+    for(const [start,added] of [[41,15],[50,10],[59,1]] as const){
+      const {home,cast,frame,labels}=musterScene(reduced,start);
+      cast('mobilize');frame(100);
+      const supply=cast('supply',2)[0]!;
+      assert.deepEqual([supply.combo,supply.amount,home.garrison],['muster',added,start+added]);
+      frame(285);
+      assert.deepEqual(labels().filter(t=>/^\+\d+$/.test(t)),['+'+added]);
+    }
+    const reverse=musterScene(reduced,48);
+    reverse.cast('supply');reverse.frame(800);
+    const recruit=reverse.cast('mobilize',2)[0]!;
+    assert.equal(recruit.combo,'muster');assert.equal(recruit.amount,COMBO_RULES.muster.extraTroops);
+    assert.deepEqual(reverse.labels().filter(t=>/^\+\d+$/.test(t)),['+'+recruit.amount]);
+  });
+
   test(`supply shows only the committed room, separate from arrivals, even under fire (reduced=${reduced})`,()=>{
     for(const [start,added] of [[48,2],[49,1],[12,10]] as const){
       const {b,home,labels,live,cast,frame,view,draw}=musterScene(reduced,start);
@@ -877,7 +887,7 @@ for(const reduced of [false,true]){
         cast('mobilize',1,false);
       }
       const preview=cardTargetPreview(b,'supply',home);
-      assert.ok(preview.valid&&preview.message.includes(`补 ${added} 兵`));
+      assert.ok(preview.valid&&preview.message.includes(`+${added} 兵`));
       const events=cast('supply');
       assert.equal(events[0]!.amount,added);assert.equal(home.garrison,start+added);
       assert.equal(b.strategyStats!.supplied,added);
@@ -904,8 +914,8 @@ for(const reduced of [false,true]){
     for(const at of [800,3500,7503]){
       assert.ok(!frame(at).some(e=>e.type==='production'));
       assert.deepEqual(home.bonusBudget,budget);assert.equal(live('ring').length,0);
-        assert.ok(!labels().includes('停征'));assert.ok(canvas.rings.has('#FF6929'));
-        assert.equal(canvas.rings.get('#D8DE68'),Math.PI*2*(MOBILIZE.durationMs-504)/MOBILIZE.durationMs);
+        assert.ok(!labels().includes('停征'));assert.ok(canvas.rings.has('#BF5D39'));
+        assert.equal(canvas.rings.get('#AABA7D'),Math.PI*2*(MOBILIZE.durationMs-504)/MOBILIZE.durationMs);
     }
     frame(7504);assert.ok(!labels().includes('停征'));assert.equal(live('ring').length,0);
     const next=frame(7860).find(e=>e.type==='production')!;
@@ -951,18 +961,4 @@ test('malformed, future or wrong-side supply cannot emit a receipt or particles'
   }
   draw(0);assert.equal(fx.effects.length,0);assert.equal(live('supply').length,0);
   assert.ok(!labels().includes('补')&&!labels().includes('+2'));
-});
-
-test('compact damage suppresses garrison and moving army losses without losing the order or changing its outcome',()=>{
-  const simulate=(compactDamage:boolean)=>{
-    const {session,b,action,view,canvas,draw}=arrowScene(true);
-    session.profile!.settings.compactDamage=compactDamage;
-    const shot=applyBattleAction(b,action);assert.ok(shot.ok);
-    view.events(shot.events);draw(1);
-    const labels=canvas.texts.filter(t=>t.visible).map(t=>t.text);
-    assert.ok(labels.includes('万箭齐发'));
-    assert.equal(labels.some(text=>/^-\d+$/.test(text)),!compactDamage);
-    return b;
-  };
-  assert.deepEqual(simulate(false),simulate(true));
 });

@@ -8,8 +8,8 @@ export function drawAncientPanel(ctx:CanvasRenderingContext2D,x:number,y:number,
   ctx.save();
   ctx.imageSmoothingEnabled=true;
   if(drawPanelFrame(ctx,x,y,w,h,true)){
-    ctx.fillStyle='#160D08A8';ctx.fillRect(x+10,y+12,w-20,h-24);
-    ctx.strokeStyle='#B08750';ctx.lineWidth=1.5;ctx.strokeRect(x+6,y+7,w-12,h-14);
+    ctx.fillStyle='#181510BC';ctx.fillRect(x+10,y+12,w-20,h-24);
+    ctx.strokeStyle='#B89560CC';ctx.lineWidth=1;ctx.strokeRect(x+6,y+7,w-12,h-14);
     ctx.restore();return;
   }
   if(!drawPanelFrame(ctx,x,y,w,h)){
@@ -29,7 +29,7 @@ export function drawAncientPanel(ctx:CanvasRenderingContext2D,x:number,y:number,
 export function drawPanelTitle(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number):void{
   c.save();
   const wash=c.createLinearGradient(x,y,x+w,y);
-  wash.addColorStop(0,'#4A160F00');wash.addColorStop(.16,'#61221B');wash.addColorStop(.5,'#883224');wash.addColorStop(.84,'#61221B');wash.addColorStop(1,'#4A160F00');
+  wash.addColorStop(0,'#4A160F00');wash.addColorStop(.16,'#61221B');wash.addColorStop(.5,'#76352A');wash.addColorStop(.84,'#61221B');wash.addColorStop(1,'#4A160F00');
   c.fillStyle=wash;c.fillRect(x,y,w,h);
   const edge=c.createLinearGradient(x,y,x+w,y);
   edge.addColorStop(0,'#FFD68D00');edge.addColorStop(.5,'#F4C379');edge.addColorStop(1,'#FFD68D00');

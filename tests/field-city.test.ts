@@ -1,4 +1,3 @@
-import {newBattleReview} from '../src/core/battle-review.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -6,7 +5,7 @@ import { PNG } from 'pngjs';
 import { GameSession } from '../src/app/session.ts';
 import { createBattle } from '../src/core/battle.ts';
 import { CITY_ABILITY_IDS } from '../src/core/city-abilities.ts';
-import { PRESET_SEEDS, PRESET_TOPOLOGY, TEMPLATE_MAPS } from '../src/core/topology.ts';
+import { battlefield, PRESET_SEEDS, PRESET_TOPOLOGY, TEMPLATE_MAPS } from '../src/core/topology.ts';
 import { freshProfile } from '../src/core/progress.ts';
 import type { Camp } from '../src/core/types.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS, refreshCityArt, loadArt, type ArtImage } from '../src/render/assets.ts';
@@ -22,6 +21,7 @@ const seed=createBattle('A01',{id:'field-city',ruleRevision:'1.8'}).camps[0]!;
 
 function render(camp:Camp,clock=0,reduced=true,v18=true,size=28){
   const d=canvasRecorder(),c=d.ctx,ops:string[]=[],fills:string[]=[],clips:number[][]=[],crops:number[][]=[];
+  const fittings:{x:number;bottom:number;reach:number}[]=[];
   c.globalAlpha=.7;c.fillStyle='#FEFEFE';
   for(const key of ['moveTo','lineTo','quadraticCurveTo','ellipse','bezierCurveTo','fillRect','rotate'] as const){
     c[key]=(...args:number[])=>{
@@ -32,11 +32,18 @@ function render(camp:Camp,clock=0,reduced=true,v18=true,size=28){
   c.stroke=()=>assert.fail('no outlines on the painted building, fittings or standard');
   const rect=c.rect,drawImage=c.drawImage;
   c.rect=(...args)=>{clips.push(args);rect(...args);};
-  c.drawImage=(image,...coords:number[])=>{crops.push(coords.slice(0,4));Reflect.apply(drawImage,c,[image,...coords]);};
+  c.drawImage=(image,...coords:number[])=>{
+    crops.push(coords.slice(0,4));
+    if((image as HTMLImageElement).src===ART_SOURCES.fleet){
+      const [left,top,w,h]=coords.slice(4) as [number,number,number,number];
+      fittings.push({x:left+w/2,bottom:top+h,reach:Math.abs(left+w/2)+w/2});
+    }
+    Reflect.apply(drawImage,c,[image,...coords]);
+  };
   drawFieldCity(c,120,90,size,camp,v18,clock,reduced);
   assert.equal(d.depth(),0);assert.equal(c.globalAlpha,.7);assert.equal(c.fillStyle,'#FEFEFE');
   assert.equal(d.texts.length,0);
-  return {ops,fills,clips,crops,images:d.images};
+  return {ops,fills,clips,crops,fittings,images:d.images};
 }
 test('missing base art never revives a cartoon building or flanking labels',()=>{
   const camp={...seed,owner:null,ability:'drum' as const};
@@ -71,7 +78,7 @@ test('all six RGBA fittings have clear gutters, clean edges and clearance for th
         assert.ok(CITY_FEET_Y+(py-22)*scale<27-26,'above the level strip and arrow');
         const door=[0,10,13,11][tier]!;
         if(ability==='stone')assert.ok(px>6,'catapult clears the centre on the right');
-        else if(ability==='drum')assert.ok(Math.abs(px)<13&&py<19,'drum sits above the entrance');
+        else if(ability==='drum')assert.ok(px< -3&&py<19,'drum clears the left side of the gate');
         else if(ability!=='wood')assert.ok(px<door-3,'left fittings clear the doorway');
       }
     }
@@ -148,15 +155,19 @@ test('72 combinations share the 12 painted sprite cuts and get distinct, static 
 });
 
 test('bundled fittings keep their footprint under suppression and across factions',()=>{
-  for(const ability of CITY_ABILITY_IDS)for(const owner of ['P','E','E1','E2','E3',null] as const){
-    const camp=Object.freeze({...seed,owner,ability,feintUntil:900});
+  for(const tier of [1,2,3] as const)for(const ability of CITY_ABILITY_IDS)for(const owner of ['P','E','E1','E2','E3',null] as const){
+    const camp=Object.freeze({...seed,tier,owner,ability,feintUntil:900});
     const ready=render(camp,900);
     assert.deepEqual(render(camp,899),ready);
     const animated=render(camp,650,false);
     assert.deepEqual(animated.crops,ready.crops);assert.equal(animated.fills.length,ability==='fire'?2:0);
+    assert.deepEqual(animated.fittings,ready.fittings);
+    const anchor=CITY_FITTINGS[tier][ability].x;
+    assert.deepEqual(ready.fittings.map(f=>Math.round(f.x)),ability==='fire'?[anchor,-anchor]:[anchor]);
+    assert.ok(ready.fittings.every(f=>f.bottom>=19&&f.bottom<=22&&f.reach<40),'props touch the gate line and leave the stars clear');
     assert.deepEqual(ready.images,[ART_SOURCES.cities,ART_SOURCES.fleet,...ability==='fire'?[ART_SOURCES.fleet]:[]]);
     assert.deepEqual(ready,render({...camp,owner:null}));
-    assert.deepEqual(ready.fills,[]);assert.equal(ready.ops.length,1,'only the contact shadow');
+    assert.deepEqual(ready.fills,[]);assert.equal(ready.ops.length,ability==='fire'?3:2,'one contact shadow per building and fitting');
   }
 });
 test('all tiers anchor their PNGs independently, only defenses dim and detail frames stay off the count',async()=>{
@@ -173,10 +184,10 @@ test('all tiers anchor their PNGs independently, only defenses dim and detail fr
       assert.deepEqual(d.texts,[]);assert.equal(d.depth(),0);
       drawCityPlaque(d.ctx,{x:0,y:27,width:36},camp,50,clock,true,false,false);
       assert.deepEqual(d.texts.map(t=>t.text),['★'.repeat(camp.tier),String(camp.garrison)]);
-      assert.equal(layers.length,4);assert.equal(layers[3]!.src,ART_SOURCES.court);
+      assert.equal(layers.length,3,'the capacity gauge uses no decorative frame');
       drawCityAbilityBadge(d.ctx,{x:0,y:0},ability,clock<300);
-      const props=layers.slice(1,3),marks=layers.slice(4).filter(l=>l.src!==ART_SOURCES['plaque-frame']);
-      assert.equal(layers.length,8);assert.equal(marks.length,1);assert.equal(d.depth(),0);
+      const props=layers.slice(1,3),marks=layers.slice(3).filter(l=>l.src!==ART_SOURCES['plaque-frame']);
+      assert.equal(layers.length,7);assert.equal(marks.length,1);assert.equal(d.depth(),0);
       const x=11+tier*2,size=12+tier*2;
       const prop=CITY_FITTINGS[tier][ability];
       const rounded=(box:number[])=>box.map(v=>Number(v.toFixed(9)));
@@ -205,12 +216,12 @@ test('the level strip leaves room for a three-digit count and the actual upgrade
 });
 
 test('390×844: each site grows at both upgrades and leaves its gate above the count',()=>{
-  for(const template of ['radial','pass','poisson',null] as const){
-    const b=createBattle(template?TEMPLATE_MAPS[template]:'L02',{id:'tiers',ruleRevision:'1.8',firstDragCompleted:true,
+  for(const template of ['radial','pass','poisson'] as const){
+    const b=createBattle(TEMPLATE_MAPS[template],{id:'tiers',ruleRevision:'1.8',
       ...(template?{topology:{version:PRESET_TOPOLOGY,template,seed:PRESET_SEEDS[template]}}:{})});
     const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify(){},events(){}});
     s.profile=freshProfile(0,'tiers');s.page='battle';
-    s.profile.activeMatch={battle:b,modeId:template?'arena-four':'tutorial',review:newBattleReview(b),rankedCommitment:!!template,realStartedAt:0,startWeekId:s.profile.weekId};
+    s.profile.activeMatch={battle:b,firstBattle:false};
     const d=canvasRecorder(),v=new GameView(d.ctx,s);
     v.viewport={width:390,height:844,top:47,bottom:34};v.pixelRatio=2;v.draw(0);
     const probe=v as unknown as {campVisual(c:Camp):{roof:number;feet:number};campBadge(c:Camp):{y:number;scale:number}};
@@ -228,36 +239,51 @@ test('390×844: each site grows at both upgrades and leaves its gate above the c
   }
 });
 
-test('preparation and the corresponding live map show the same fittings without side badges',async()=>{
-  await loadArt(()=>{
-    const image:ArtImage={width:656,height:656,onload:null,onerror:null,src:''};
-    queueMicrotask(()=>image.onload?.(new Event('load')));
-    return image;
-  });
-  const slots=[...CITY_ABILITY_IDS,...Object.keys(CITY_BADGE_SLOTS)];
-  await refreshCityArt(Object.fromEntries(slots.map(id=>[id,'field'])));
-  const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
-  for(const template of ['radial','pass','poisson'] as const){
-    s.profile=freshProfile(0,'miniature');s.profile.tutorialFirstWins=['L01'];s.profile.conquest!.inherited=3;assert.ok(s.selectMap(template,'preset'));
-    const b=createBattle(s.formalMap.id,{id:'preview',topology:s.nextTopology,ruleRevision:'1.8',firstDragCompleted:true});
-    const expected=b.camps.map(c=>CITY_ART_SLOTS[c.ability!]+'?v=field').sort();
-    for(const page of ['prepare','battle'] as const){
-      if(page==='battle')s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
-      s.page=page;
-      const d=canvasRecorder(),v=new GameView(d.ctx,s);
-      v.viewport={width:390,height:844,top:16,bottom:18};v.draw(0);
-      assert.deepEqual(d.images.filter(src=>src.startsWith('assets/props/')).sort(),expected);
-      assert.ok(!d.images.some(src=>src.startsWith('assets/art/ability_')));
-      assert.equal(d.depth(),0);
+test('standard fields keep tier III, its fittings and three-digit counts clear of neighbouring roads',()=>{
+  const home=new Map<number,{width:number;ring:number}>();
+  for(const [sides,seed,count] of [[2,4,7],[2,0,8],[2,1,9],[3,0,10],[4,0,9],[4,1,12]] as const){
+    const topology=battlefield(sides,seed),b=createBattle(TEMPLATE_MAPS[topology.template],{id:'dense',topology});
+    assert.equal(b.camps.length,count);
+    for(const camp of b.camps){camp.tier=3;camp.garrison=140;}
+    const before=JSON.stringify(b);
+    const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify(){},events(){}});
+    s.profile=freshProfile(0,'dense');s.page='battle';s.profile.activeMatch={battle:b,firstBattle:false};
+    const d=canvasRecorder(),v=new GameView(d.ctx,s);
+    const view=v as unknown as {
+      point(c:Camp):{x:number;y:number};campAt(x:number,y:number):Camp|null;
+      campVisual(c:Camp):{width:number;scale:number;fit:number;roof:number;feet:number};
+      campBadge(c:Camp):{x:number;y:number;scale:number};
+    };
+    for(const [width,height,top,bottom] of [[390,844,47,34],[280,508,44,24],[390,844,47,34]] as const){
+      v.viewport={width,height,top,bottom};v.pixelRatio=2;v.draw(0);
+      const sites=b.camps.map(camp=>{
+        const p=view.point(camp),badge=view.campBadge(camp);
+        const art=view.campVisual(camp),second=view.campVisual({...camp,tier:2});
+        assert.ok(art.width*art.fit<=second.width*second.fit*1.05,'gold roof instead of a wider sprite');
+        assert.ok(art.feet-art.roof<=(second.feet-second.roof)*1.1);
+        assert.ok(badge.scale>=.62);
+        assert.equal(view.campAt(badge.x,badge.y),camp);
+        if(sides===4&&width===390&&camp.owner==='P')home.set(count,{width:art.width*art.fit,ring:badge.scale});
+        const prop=camp.ability&&CITY_FITTINGS[camp.tier][camp.ability];
+        const reach=Math.max(art.width/2,prop?(Math.abs(prop.x)+prop.size/2)*art.scale:0)*art.fit;
+        assert.ok(p.x-reach>=0&&p.x+reach<=width);
+        return {...p,upper:Math.hypot(reach,p.y-art.roof),lower:badge.y+22*badge.scale-p.y};
+      });
+      for(const a of sites)for(const z of sites)if(a!==z){
+        const gap=Math.hypot(a.x-z.x,a.y-z.y)-a.lower-z.upper;
+        assert.ok(gap>=(width===390?(count===12?20:10):3),`${width}px / ${count} cities: ${gap}px free`);
+      }
+      assert.equal(d.depth(),0);assert.equal(JSON.stringify(b),before);
     }
   }
-  await refreshCityArt({});
+  assert.ok(home.get(12)!.ring<home.get(9)!.ring);
+  assert.ok(home.get(12)!.width<home.get(9)!.width);
 });
 
 test('invalid dimensions and game time paint nothing, old revisions do not acquire abilities',async()=>{
   for(const value of [0,-1,NaN,Infinity]){
     const result=render(seed,0,true,true,value);
-    assert.deepEqual(result,{ops:[],fills:[],clips:[],crops:[],images:[]});
+    assert.deepEqual(result,{ops:[],fills:[],clips:[],crops:[],fittings:[],images:[]});
   }
   assert.equal(render(seed,NaN).images.length,0);
   assert.deepEqual(render({...seed,ability:'wood'},0,true,false),render({...seed,ability:undefined},0,true,false));
@@ -268,11 +294,11 @@ test('invalid dimensions and game time paint nothing, old revisions do not acqui
 });
 
 test('a short board fits the painted fortress below the header without shrinking its drag target',()=>{
-  const b=createBattle('A01',{id:'short-board',ruleRevision:'1.8',firstDragCompleted:true});
+  const b=createBattle('A01',{id:'short-board',ruleRevision:'1.8'});
   const camp=b.camps.find(c=>c.owner==='E2')!;
   camp.tier=3;camp.ability='grain';camp.garrison=123;
   const s=new GameSession({storage:{async read(){return null;},async write(){},async remove(){}},now:()=>0,random:()=>.3,notify:()=>{},events:()=>{}});
-  s.profile=freshProfile(0,'field-city');s.profile.activeMatch={battle:b,modeId:'arena-four',review:newBattleReview(b),rankedCommitment:true,realStartedAt:0,startWeekId:s.profile.weekId};
+  s.profile=freshProfile(0,'field-city');s.profile.activeMatch={battle:b,firstBattle:false};
   s.page='battle';
   const d=canvasRecorder(),v=new GameView(d.ctx,s);
   const probe=v as unknown as {point(c:Camp):{x:number;y:number};campAt(x:number,y:number):Camp|null};

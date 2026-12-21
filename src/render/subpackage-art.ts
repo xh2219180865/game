@@ -6,20 +6,17 @@ export const WECHAT_SUBPACKAGE_ROOT = 'subpackages/art-hd';
 export const SUBPACKAGE_ART_PATHS: readonly string[] = [
   'assets/art/cities.png',
   'assets/art/cities-snow.png',
-  'assets/art/legions.png',
-  'assets/art/flags.png',
   'assets/art/field-snow.jpg',
   'assets/art/field-desert.jpg',
   'assets/art/field-tent.jpg',
   'assets/art/war-table.jpg',
-  'assets/art/drill-yard.jpg',
   'assets/art/order-archive.jpg',
+  'assets/art/rank-banners.png',
   'assets/art/warfront-landforms.png',
   'assets/art/siege-camps.png',
   'assets/art/warfront-infantry.png',
   'assets/art/warfront-foot.png',
   'assets/art/warfront-cavalry.png',
-  'assets/art/rank-banners.png',
 ];
 
 const SUBPACKAGE_SET = new Set<string>(SUBPACKAGE_ART_PATHS);

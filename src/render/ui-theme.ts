@@ -14,12 +14,6 @@ export const UI={
     tactical:{thread:'#7DE5BC',glow:'#3AC7958C',cloth:'#175746',base:'#11342D'},
     passive:{thread:'#F5D38E',glow:'#FFDC9296',cloth:'#85301C',base:'#542F18'},
   },
-  result:{
-    win:{art:'drill-yard',veil:'#3D1A0B2E',rim:'#FFDE7E',title:'#FFE7A4',shadow:'#1D0E06'},
-    tie:{art:'war-table',veil:'#20312FA0',rim:'#D6B585',title:'#F5DDB4',shadow:'#121D1B'},
-    loss:{art:'terrain-snow',veil:'#162E42AD',rim:'#91A8BA',title:'#DCE9F2',shadow:'#0B1624'},
-  },
   field:{sun:{'terrain-plains':'#F9D86A2A','terrain-desert':'#FFC8662E','terrain-snow':'#FFEFCC1A'},shadow:'#1C1209B0'},
 } as const;
 export type ButtonStyle='primary'|'secondary'|'selected'|'quiet'|'danger';
-export type ResultMood=keyof typeof UI.result;

@@ -4,12 +4,12 @@ import {campPennant,CAMP_COUNT_FONT} from '../src/render/art.ts';
 import {PLAQUE,plaquePigment,plaqueGradient} from '../src/render/plaque-material.ts';
 import {canvasRecorder} from './canvas-recorder.ts';
 
-test('bronze troop badges retain every exact digit with bold text and ink outline',()=>{
+test('circular troop badges retain every exact digit with bold text and ink outline',()=>{
   for(const value of [0,23,9999,Number.MAX_SAFE_INTEGER]){
     const d=canvasRecorder();let outlined=false;d.ctx.strokeText=(text)=>{outlined=text===String(value)&&d.ctx.strokeStyle===PLAQUE.ink;};
     campPennant(d.ctx,100,200,value,'P');assert.equal(d.texts.length,1);assert.equal(d.texts[0]!.text,String(value));assert.equal(d.texts[0]!.x,100);assert.equal(d.texts[0]!.y,200);assert.ok(outlined);assert.equal(d.depth(),0);
   }
-  assert.match(CAMP_COUNT_FONT,/^800 16px /);
+  assert.match(CAMP_COUNT_FONT,/^900 19px /);
 });
 test('five mineral pigments have exactly the specified vertical gradient and reuse resources',()=>{
   const d=canvasRecorder(),stops:string[][]=[];d.ctx.createLinearGradient=()=>{const colors:string[]=[];stops.push(colors);return {addColorStop(_at:number,color:string){colors.push(color);}} as CanvasGradient;};

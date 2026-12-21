@@ -18,28 +18,27 @@ export function drawTacticImpact(c:CanvasRenderingContext2D,p:Point,camp:Camp,ev
     if(reduced||camp.owner!==event.faction||(camp.rampartUntil??0)<=now||camp.feintUntil>now)return;
     const t=age/duration;
     c.save();c.translate(p.x,p.y);c.scale(scale,scale);c.globalAlpha*=1-t*t;
-    c.strokeStyle='#fff0b5';c.shadowColor='#ffbf58';c.shadowBlur=7;c.lineWidth=3-2*t;
-    c.beginPath();c.ellipse(0,-7,35+9*t,38+9*t,0,0,Math.PI*2);c.stroke();c.restore();
+    c.strokeStyle='#D7B67E';c.lineWidth=2.1-1.1*t;
+    c.beginPath();c.ellipse(0,3,34+9*t,17+6*t,0,0,Math.PI*2);c.stroke();c.restore();
     return;
   }
   const t=reduced?.4:age/duration,r=(supply?46-24*t:26+18*t)*scale;
-  c.save();c.globalAlpha*=.92*(1-t*.82);
-  c.shadowColor=supply?'#7CE875':event.reason==='feint'?'#FF6426':'#FFD166';c.shadowBlur=6;
-  c.strokeStyle=supply?'#b9ef93':event.reason==='feint'?'#f08042':'#f2d38a';c.lineWidth=3.2-1.4*t;
+  c.save();c.globalAlpha*=.78*(1-t*.9);
+  c.strokeStyle=supply?'#B7B67B':event.reason==='feint'?'#A95030':'#CDA16A';c.lineWidth=1.9-t;
   c.beginPath();c.ellipse(p.x,p.y+8*scale,r,r*.45,0,0,Math.PI*2);c.stroke();
-  c.shadowBlur=0;c.strokeStyle='#fff0c2';c.lineWidth=1.3;
+  c.strokeStyle='#D3BA8A';c.lineWidth=.9;
   c.beginPath();c.ellipse(p.x,p.y+8*scale,r*.72,r*.32,0,0,Math.PI*2);c.stroke();c.restore();
 }
 
 // The roof is a city status sprite. Only a committed cast can trigger the initial flare.
 export function drawRoofFire(c:CanvasRenderingContext2D,p:Point,roof:number,top:number,scale:number,clock:number,age:number|undefined,reduced:boolean):void{
   const flare=!reduced&&age!==undefined&&age>=0&&age<300?Math.sin(Math.PI*age/300):0;
-  const sway=reduced?0:Math.sin(clock/132+p.x)*.1+Math.sin(clock/79+p.y)*.06;
+  const sway=reduced?0:Math.sin(clock/167+p.x)*.07+Math.sin(clock/103+p.y)*.045;
   const base=Math.min(p.y-3,Math.max(top+14*scale,roof+12*scale));
   const height=Math.min(base-top,(20+11*flare)*scale);
   if(height<=0)return;
   c.save();c.translate(p.x,base);
-  c.globalAlpha*=reduced?.68:.84+.12*flare;
+  c.globalAlpha*=reduced?.58:.71+.09*flare;
   const width=(17+7*flare)*scale;
   for(const side of [-1,1]){
     const x=side*24*scale,h=height*(.8+sway*side);
@@ -50,7 +49,7 @@ export function drawRoofFire(c:CanvasRenderingContext2D,p:Point,roof:number,top:
 
 export function drawFireReflection(c:CanvasRenderingContext2D,p:Point,scale:number,clock:number):void{
   c.save();c.translate(p.x,p.y+9*scale);c.scale(scale,-scale);
-  c.globalAlpha*=.52;
+  c.globalAlpha*=.27;
   for(const side of [-1,1]){
     drawArt(c,'fx-flame',side*28-12,-21,24,20+2*Math.sin(clock/160+side),'stretch');
   }
@@ -60,11 +59,11 @@ export function drawFireReflection(c:CanvasRenderingContext2D,p:Point,scale:numb
 const fireGlows=new WeakMap<CanvasRenderingContext2D,CanvasGradient>();
 export function drawFireGround(c:CanvasRenderingContext2D,p:Point,scale:number,clock:number,reduced:boolean):void{
   c.save();c.translate(p.x,p.y+5*scale);c.scale(scale,scale*.44);
-  c.globalAlpha*=reduced?.38:.68+.1*Math.sin(clock/240+p.x);
+  c.globalAlpha*=reduced?.35:.56+.06*Math.sin(clock/290+p.x);
   let glow=fireGlows.get(c);
   if(!glow){
     glow=c.createRadialGradient(0,0,10,0,0,39);
-    glow.addColorStop(0,'#24130CCD');glow.addColorStop(.53,'#39170CDB');glow.addColorStop(.71,'#FF671ACC');glow.addColorStop(.8,'#FFBB58');glow.addColorStop(1,'#e3420e00');
+    glow.addColorStop(0,'#24130CCD');glow.addColorStop(.53,'#39170CDB');glow.addColorStop(.71,'#9C3519CC');glow.addColorStop(.8,'#B65230');glow.addColorStop(1,'#8E392100');
     fireGlows.set(c,glow);
   }
   c.fillStyle=glow;c.fillRect(-39,-39,78,78);c.restore();
@@ -86,9 +85,9 @@ export function drawTacticWindow(c:CanvasRenderingContext2D,p:Point,camp:Camp,cl
     drawArt(c,art,x,Math.max(top,p.y-35*scale+Math.floor(index/2)*17),16,16);
     index++;
   };
-  ring(wall,RAMPART.durationMs,'#69C9FC','card-rampart');
-  ring(recall,RECALL.guardMs,'#8ADCD9','card-recall');
-  ring(muster,MOBILIZE.durationMs,'#D8DE68','card-mobilize');
-  ring(fire,fireDuration,'#FF6929','fx-flame');
+  ring(wall,RAMPART.durationMs,'#D3B273','card-rampart');
+  ring(recall,RECALL.guardMs,'#93B6A9','card-recall');
+  ring(muster,MOBILIZE.durationMs,'#AABA7D','card-mobilize');
+  ring(fire,fireDuration,'#BF5D39','fx-flame');
   c.restore();
 }

@@ -8,8 +8,6 @@ import {productionRate} from '../src/core/config.ts';
 import {fraction} from '../src/core/fraction.ts';
 import {validateBattle} from '../src/app/validation.ts';
 import {planBattlefieldLandforms} from '../src/render/battlefield-landforms.ts';
-import {GameSession} from '../src/app/session.ts';
-import {CARD_IDS} from '../src/core/progress.ts';
 import type {Point} from '../src/core/types.ts';
 
 for(const template of ['radial','pass','poisson'] as const)test(`${template}: 500 deterministic seeds stay spaced, connected, planar, bounded, with only 1–2 genuine crossings`,()=>{
@@ -78,24 +76,4 @@ for(const template of ['radial','pass','poisson'] as const)test(`${template}: re
   const wrong=JSON.parse(JSON.stringify(b));wrong.topology.seed++;assert.throws(()=>validateBattle(wrong));
   const bad=JSON.parse(JSON.stringify(b));bad.topology.version=5;assert.throws(()=>validateBattle(bad));
   const old=createBattle(map.id,{id:'old'});assert.equal(battleMap(old),MAPS[map.id]);validateBattle(old);
-});
-
-function sessionHarness(){
-  const data=new Map<string,string>();let fail=false;
-  const options={storage:{async read(k:string){return data.get(k)??null;},async write(k:string,v:string){if(fail)throw new Error('test write failure');data.set(k,v);},async remove(k:string){data.delete(k);}},now:()=>Date.parse('2026-12-02T09:00:00+08:00'),random:()=>.371,notify:()=>{},events:()=>{}};
-  return {data,make:()=>new GameSession(options),fail:()=>{fail=true;}};
-}
-for(const template of ['radial','pass','poisson'] as const)test(`${template}: preset/random preview matches committed topology; pause and reload preserve seed, roads, counts and in-flight travel`,async()=>{
-  const h=sessionHarness(),s=h.make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];
-  s.profile!.conquest!.inherited=3;assert.ok(s.selectMap(template));const fixed=s.formalMap;s.selectMap(template,'random');const first=s.formalMap;s.rerollMap();const preview=s.formalMap,spec=s.nextTopology;
-  assert.notDeepEqual(first.camps,preview.camps);assert.notDeepEqual(fixed.camps,preview.camps);assert.deepEqual(s.formalMap,preview);
-  assert.equal(await s.startFormal(),true);const b=s.match!.battle;assert.deepEqual(b.topology,spec);assert.deepEqual(battleMap(b),preview);
-  assert.equal(await s.action({kind:'dispatch',sourceId:b.camps[0]!.id,targetId:neighbors(b,b.camps[0]!.id)[0]!}),true);
-  s.tick(200);await s.pause();const frozen=JSON.parse(JSON.stringify(s.match));const restored=h.make();await restored.load();assert.equal(restored.error,'');assert.deepEqual(restored.match,frozen);await restored.resume();assert.deepEqual(battleMap(restored.match!.battle),preview);
-});
-test('new topology save failure keeps existing profile and does not claim battle entry',async()=>{
-  const h=sessionHarness(),s=h.make();await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01'];
-  // Use the production lesson-to-card mapping rather than fabricating an unlock list.
-  const {CARDS}=await import('../src/core/progress.ts');s.profile!.unlockedCardIds=CARD_IDS.filter(id=>CARDS[id].lesson==='L01');
-  h.fail();assert.equal(await s.startFormal(),false);assert.equal(s.profile!.activeMatch,null);assert.equal(s.page,'recovery');
 });

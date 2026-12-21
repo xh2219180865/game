@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawMobileIcon, type MobileIcon } from '../src/render/mobile-icons.ts';
 
-const icons:MobileIcon[]=['settings','lessons','cards','leaderboard','rank','close','back','info','upgrade','home','replay','play','pause','chevron'];
+const icons:MobileIcon[]=['close','back','pause'];
 type Point={x:number;y:number};
 function trace(x:number,y:number,size:number,icon:MobileIcon,color?:string){
   const initial={fillStyle:'#fff',strokeStyle:'#000',lineWidth:2,lineJoin:'miter',lineCap:'butt',shadowBlur:5,shadowOffsetX:3,shadowOffsetY:2};
@@ -48,7 +48,7 @@ function trace(x:number,y:number,size:number,icon:MobileIcon,color?:string){
   return {painted,paths,calls};
 }
 
-test('all fourteen mobile icons have distinct actual geometry without text or images',()=>{
+test('all mobile icons have distinct actual geometry without text or images',()=>{
   const drawings=icons.map(icon=>trace(0,0,32,icon));
   assert.ok(drawings.every(d=>d.painted.length>0));
   assert.equal(new Set(drawings.map(d=>JSON.stringify(d.paths))).size,icons.length);

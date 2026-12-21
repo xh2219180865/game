@@ -1,16 +1,16 @@
+import {loadFourSideProfile} from './four-side-fixture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle,applyBattleAction,advanceBattle,factionOf } from '../src/core/battle.ts';
 import { armyPosition,distance } from '../src/core/geometry.ts';
-import { ALL_ACTIVE_IDS,strategyLoadoutOf,validStrategyLoadout,orderReady } from '../src/core/tactics.ts';
+import { orderReady } from '../src/core/tactics.ts';
 import { roadId,placeAmbush,planMovement,validManeuverState } from '../src/core/maneuvers.ts';
 import { validateBattle } from '../src/app/validation.ts';
 import { GameSession } from '../src/app/session.ts';
-import { CARD_IDS } from '../src/core/progress.ts';
 import { GameView } from '../src/render/game.ts';
 import { canvasRecorder } from './canvas-recorder.ts';
-const deck=['recall','march','supply','feint','barrage','ambush'] as const;
-function setup(){const b=createBattle('A01',{id:'maneuvers',ruleRevision:'1.8',engagementVersion:1,strategyLoadout:[...deck],firstDragCompleted:true});for(const c of b.camps)if(c.owner)c.feintUntil=100000;return b;}
+const deck=['march','supply','feint','barrage','ambush','recall'] as const;
+function setup(){const b=createBattle('A01',{id:'maneuvers',ruleRevision:'1.8',strategyLoadout:[...deck]});for(const c of b.camps)if(c.owner)c.feintUntil=100000;return b;}
 function send(b:ReturnType<typeof setup>,sourceId='A01-P1',targetId='A01-N2'){
  const source=b.camps.find(c=>c.id===sourceId)!;source.garrison=40;const f=factionOf(b,source.owner)!;
  const r=applyBattleAction(b,{kind:'dispatch',faction:f.id,sequence:f.lastActionSequence+1,sourceId,targetId});assert.ok(r.ok);return b.armies.at(-1)!;
@@ -40,19 +40,13 @@ test('slowdown expiry inside the zone creates a speed boundary; stepping and one
  const after=a.maneuver!.segments.find(s=>s.atMs===2000)!;assert.ok(Math.abs(distance(after.from,after.to)*1000/(after.untilMs-after.atMs)-a.speed)<.02);
  const one=structuredClone(b),many=structuredClone(b);advanceBattle(one,5000);for(let t=17;t<5000;t+=17)advanceBattle(many,t);advanceBattle(many,5000);assert.deepEqual(many,one);
 });
-test('invalid targets and tutorials reject orders; absent configuration defaults without mutation',()=>{
- const old=createBattle('A01',{id:'old',ruleRevision:'1.8'}),tutorial=createBattle('L01',{id:'lesson'});
- for(const b of [old,tutorial]){const before=JSON.stringify(b);assert.equal(applyBattleAction(b,{kind:'card',cardId:'ambush',targetId:'x',faction:'P',sequence:1}).ok,false);assert.equal(JSON.stringify(b),before);assert.equal(b.maneuverVersion,b===tutorial?undefined:1);}
- const p={};assert.deepEqual(strategyLoadoutOf(p),ALL_ACTIVE_IDS);assert.deepEqual(p,{});assert.equal(validStrategyLoadout([...deck]),true);assert.equal(validStrategyLoadout([...deck,'recall']),false);assert.equal(validStrategyLoadout(['recall','recall',...ALL_ACTIVE_IDS.slice(0,4)]),false);
-});
 test('save validation accepts live recall/ambush and rejects corrupted routes and legacy injection',()=>{
- const b=createBattle('A01',{id:'save',ruleRevision:'1.8',strategyLoadout:[...deck],firstDragCompleted:true}),a=send(b);advanceBattle(b,500);assert.ok(act(b,'recall',a.id).ok);validateBattle(b);const clone=structuredClone(b);clone.armies[0]!.maneuver!.segments[0]!.to.x+=10;assert.throws(()=>validateBattle(clone));const speed=structuredClone(b);speed.armies[0]!.maneuver!.segments[0]!.untilMs+=100;speed.armies[0]!.arrivalAtMs+=100;assert.throws(()=>validateBattle(speed));const old=structuredClone(b);delete old.maneuverVersion;assert.throws(()=>validateBattle(old));
+ const b=createBattle('A01',{id:'save',ruleRevision:'1.8',strategyLoadout:[...deck]}),a=send(b);advanceBattle(b,500);assert.ok(act(b,'recall',a.id).ok);validateBattle(b);const clone=structuredClone(b);clone.armies[0]!.maneuver!.segments[0]!.to.x+=10;assert.throws(()=>validateBattle(clone));const speed=structuredClone(b);speed.armies[0]!.maneuver!.segments[0]!.untilMs+=100;speed.armies[0]!.arrivalAtMs+=100;assert.throws(()=>validateBattle(speed));const old=structuredClone(b);delete old.maneuverVersion;assert.throws(()=>validateBattle(old));
 });
-async function sessionHarness(){const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.2,notify:()=>{},events:()=>{}});await s.load();s.profile!.firstDragCompleted=true;s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.unlockedCardIds=[...CARD_IDS];s.profile!.unlockedActiveManeuvers.push('ambush','recall');return {s,data};}
-test('six-slot choice persists through reload, new battle uses it, prepare scroll keeps start button accessible',async()=>{
- const {s,data}=await sessionHarness();assert.ok(await s.selectStrategies([...deck]));const reload=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await reload.load();assert.deepEqual(reload.strategyLoadout,deck);
- const d=canvasRecorder(),v=new GameView(d.ctx,reload);v.viewport={width:390,height:844,top:47,bottom:34};reload.page='prepare';v.draw(0);v.regions.find(r=>r.id==='prepare-options')!.run();v.draw(1);assert.ok(!v.regions.some(r=>r.id==='start-arena'));v.escape();assert.ok(reload.challenge?.fair);reload.toggleFairChallenge();v.draw(2);v.regions.find(r=>r.id==='prepare-deck')!.run();v.draw(2);v.wheel(10000);v.draw(2);assert.ok(v.regions.some(r=>r.id==='reserve-mobilize'));const start=v.regions.find(r=>r.id==='prepare-presets')!;assert.ok(start.y+start.h<=810);assert.ok(v.regions.filter(r=>r.id.startsWith('reserve-')).every(r=>r.y+r.h<start.y));
- v.regions.find(r=>r.id==='prepare-deck')!.run();v.draw(3);assert.ok(v.regions.some(r=>r.id==='start-arena'&&r.y+r.h<=810));assert.ok(await reload.startFormal());v.draw(3);assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),deck.map(id=>'card-'+id));assert.equal(reload.match!.battle.maneuverVersion,1);assert.equal(await reload.selectStrategies(ALL_ACTIVE_IDS),false);
+async function sessionHarness(){const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.694,notify:()=>{},events:()=>{}});await loadFourSideProfile(s);for(const id of deck)s.profile!.strategies[id].charges=2;return {s,data};}
+test('owned cards persist through reload, new battle uses it, start button stays accessible',async()=>{
+ const {s,data}=await sessionHarness();await s.setting('music');const reload=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.694,notify:()=>{},events:()=>{}});await reload.load();assert.deepEqual(reload.strategyLoadout,deck);
+ const d=canvasRecorder(),v=new GameView(d.ctx,reload);v.viewport={width:390,height:844,top:47,bottom:34};reload.page='home';v.draw(3);assert.ok(v.regions.some(r=>r.id==='primary'&&r.y+r.h<=810));assert.ok(await reload.startFormal());v.draw(3);assert.deepEqual(v.regions.filter(r=>r.id.startsWith('card-')).map(r=>r.id),deck.map(id=>'card-'+id));assert.equal(reload.match!.battle.maneuverVersion,1);assert.deepEqual(reload.profile!.strategyLoadout,deck);
 });
 
 test('returning archers cancel their pending shot, and hostile ambush affects both road directions without stacking',()=>{
@@ -65,7 +59,7 @@ test('returning archers cancel their pending shot, and hostile ambush affects bo
 import { battleMap } from '../src/core/maps.ts';
 async function idle(s:GameSession){while(s.busy)await new Promise(r=>setImmediate(r));}
 test('real Canvas taps recall an army and card drag places ambush; switching loadout never adds a seventh slot',async()=>{
- const {s}=await sessionHarness();await s.selectStrategies([...deck]);await s.startFormal();const b=s.match!.battle,d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:390,height:844,top:47,bottom:34};v.draw(0);
+ const {s}=await sessionHarness();await s.startFormal();const b=s.match!.battle,d=canvasRecorder(),v=new GameView(d.ctx,s);v.viewport={width:390,height:844,top:47,bottom:34};v.draw(0);
  const point=(p:{x:number;y:number})=>(v as unknown as {point(p:{x:number;y:number}):{x:number;y:number}}).point(p);
  const a=send(b);advanceBattle(b,500);v.draw(1);
  const tap=(id:string)=>{const r=v.regions.find(r=>r.id===id)!;assert.ok(r);v.down(1,r.x+r.w/2,r.y+r.h/2);v.up(1,r.x+r.w/2,r.y+r.h/2);};

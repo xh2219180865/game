@@ -10,7 +10,7 @@ test('painted terrain: all six maps use stable environments without changing geo
       get src(){return source;},set src(value:string){source=value;image.onload?.call(image as HTMLImageElement,new Event('load'));},
     };return image;
   });
-  for(const [mapId,environment] of [['L01','plains'],['A01','plains'],['L02','snow'],['A02','snow'],['L03','desert'],['A03','desert'],['unknown','plains']]){
+  for(const [mapId,environment] of [['A01','plains'],['A02','snow'],['A03','desert'],['unknown','plains']]){
     for(const [width,height] of [[280,380],[320,430],[375,540],[430,660]]){
       const draws:unknown[][]=[],rectangles:number[][]=[];
       let state:Record<string,unknown>={globalAlpha:.65,fillStyle:'#112233',clipped:false,tx:0,ty:0,sx:1,sy:1};

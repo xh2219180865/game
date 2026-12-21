@@ -1,27 +1,23 @@
-import type { AiPolicy } from './ai-config.ts';
-import type { DailyAffix } from './daily.ts';
 import type { Fraction } from './fraction.ts';
 import type { StrategyStats } from './battle-review.ts';
 import type { ComboId } from './strategy-combos.ts';
-import type { SkinId } from './cosmetics.ts';
+import type { DailyBuffId } from './daily-buffs.ts';
 
 export type FactionId = 'P' | 'E' | 'E1' | 'E2' | 'E3';
 export type CampType = 'barracks' | 'archery' | 'relay' | 'fort';
 export type TroopType = 'infantry' | 'archer' | 'cavalry' | 'guard';
 export type Tier = 1 | 2 | 3;
 export type CityAbility = 'tower' | 'stone' | 'wood' | 'fire' | 'drum' | 'grain';
-export type MapId = 'L01' | 'L02' | 'L03' | 'L04' | 'A01' | 'A02' | 'A03' | 'A04' | 'A05' | 'A06';
+export type MapId = 'A01' | 'A02' | 'A03' | 'A04' | 'A05' | 'A06';
 export type ActiveCardId = 'mobilize' | 'march' | 'supply' | 'feint' | 'barrage' | 'rampart' | 'recall' | 'ambush';
-export type BasePassiveId = 'farming' | 'logistics' | 'fortification';
-export type RankedPassiveId = 'stratagem' | 'bulwark' | 'spoils';
-export type PassiveCardId = BasePassiveId | RankedPassiveId;
-export type CardId = ActiveCardId | PassiveCardId;
-export type PassiveLevels = Record<BasePassiveId, number> & Partial<Record<RankedPassiveId, number>>;
 export interface Point { x: number; y: number }
 
 export type TopologyTemplate = 'radial' | 'pass' | 'poisson' | 'guandu' | 'chibi' | 'hulao';
+export type MatchPool='relaxed'|'standard'|'challenge';
 export interface TopologySpec {
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11; template: TopologyTemplate; seed: number;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12; template: TopologyTemplate; seed: number;
+  /** Fixed at matchmaking. Earlier maps have no pool and keep their original layout. */
+  pool?:MatchPool;
   /** MD4 metadata. In v5 the seed fixes the theme and any upgraded neutral N-number. */
   themeId?:number;
   specialNeutralCityId?:number;
@@ -64,7 +60,8 @@ export interface MapDefinition {
   id: MapId;
   name: string;
   description: string;
-  tutorial: boolean;
+  /** Part of the serialized topology fingerprint. */
+  tutorial: false;
   river?: readonly Point[];
   camps: readonly CampSeed[];
   roads: readonly (readonly [string, string])[];
@@ -78,8 +75,6 @@ export interface Faction {
   tuningVersion?:1;
   id: FactionId;
   eliminated: boolean;
-  rank: number | null;
-  passives: PassiveLevels;
   orders?: { equipped: ActiveCardId[]; readyAt: Record<ActiveCardId,number> };
   nextAiAtMs: number;
   aiLastUpgradeAt?: number;
@@ -94,6 +89,8 @@ export interface Army {
   rushedAgainst?:number;
   targetChanged?:true;
   maneuver?: { homeId:string; returning:boolean; segments:MotionSegment[] };
+  /** Locked through route. sourceId/targetId still describe the current road. */
+  route?: { ids:string[]; index:number; startedAtMs:number };
   /** One queued dispatch after friendly arrival; never a through-moving army. */
   relayTargetId?: string;
   /** Snapshot of the source drum at departure; never free extra soldiers. */
@@ -117,15 +114,12 @@ export interface Army {
 }
 
 export interface BattleResult {
-  reason: 'last-camp' | 'deadline' | 'eliminated';
-  playerRank: number;
+  reason: 'last-camp' | 'eliminated';
   independentWinner: FactionId | null;
-  ranks: Partial<Record<FactionId, number>>;
-  stats: { faction: FactionId; camps: number; troops: number; rank: number | null }[];
+  stats: { faction: FactionId; camps: number; troops: number }[];
   atMs: number;
 }
 
-export interface BattlePace { version:1; durationMs:180000|240000 }
 
 export interface MotionSegment { atMs:number; untilMs:number; from:Point; to:Point }
 export interface RoadAmbush { roadId:string; faction:FactionId; untilMs:number; triggered?:true }
@@ -137,33 +131,25 @@ export interface FireWarning {
   atMs:number;
 }
 export interface Battle {
-  /** Equipped player skin locked at kickoff (visual only). */
-  playerSkin?: SkinId;
-  boons?: import('./boons.ts').BattleBoons;
-  playerStrategyStars?: Partial<Record<ActiveCardId, number>>;
+  /** Career wins at deployment, capped at the standard pace. */
+  aiStage?:0|1|2|3;
   fireWarnings?:FireWarning[];
   strategyVersion?:1;
   strategyStats?:StrategyStats;
-  highlights?:{blocked:number;barrageArmies:number;diversion:boolean};
   tuningVersion?:1;
   maneuverVersion?:1;
   ambushes?:RoadAmbush[];
   maneuverUses?:Partial<Record<ActiveCardId,number>>;
+  /** Snapshot of the player's active same-day buffs at battle deployment. */
+  playerBuffs?:Partial<Record<DailyBuffId,number>>;
   id: string;
   rulesetId: 'tc-v1';
   ruleRevision: '1.8';
   mapId: MapId;
   topology?: TopologySpec;
-  ai?: AiPolicy;
-  pace?: BattlePace;
-  /** Locked at kickoff, even when a saved battle resumes on another day. */
-  dailyAffix?: DailyAffix;
   engagementVersion?:1;
-  passiveMilestoneVersion?:1;
   gameMs: number;
-  deadlineMs: number | null;
   status: 'running' | 'paused' | 'finished';
-  awaitingFirstDispatch: boolean;
   hasPlayerDispatch: boolean;
   camps: Camp[];
   factions: Faction[];

@@ -1,9 +1,20 @@
-import { UI } from './ui-theme.ts';
+import { roadPoint,roadAngle } from './road-curve.ts';
 import { sampleBezier } from '../core/topology.ts';
 import { drawArt } from './assets.ts';
 import type { SceneryPoint, SceneryRoute } from './battlefield-scenery.ts';
 
-export interface MapGeography {river:readonly SceneryPoint[];scale:number;ford?:number}
+export interface MapGeography {river:readonly SceneryPoint[];scale:number;ford?:number;grid?:boolean}
+
+/** A narrow channel in the unoccupied lane between the two southern rows.
+ * Both thumbnail and field use the projected row centres and the same crossings. */
+export function gridChannel(width:number,camps:readonly SceneryPoint[],scale:number):MapGeography|undefined{
+  const rows=[...new Set(camps.map(p=>p.y))].sort((a,b)=>b-a);
+  if(rows.length<2||rows.length>4||!(scale>0))return;
+  const gap=rows[0]!-rows[1]!,y=(rows[0]!+rows[1]!)/2;
+  const k=Math.min(scale,gap/128),bend=k*36;
+  return {grid:true,scale:k,river:[{x:-20,y:y-bend*.45},{x:width*.25,y:y+bend},{x:width*.68,y:y-bend},{x:width+20,y:y+bend*.4}]};
+}
+
 export interface MountainLandform {x:number;y:number;width:number;height:number;seed:number}
 export interface RiverLandform {points:readonly SceneryPoint[];width:number;bank:number}
 export interface BridgeLandform {x:number;y:number;angle:number;length:number;width:number;routeIndex:number}
@@ -63,7 +74,7 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
   // No supplied graph means no certified crossing. Thumbnails must supply their real roads too.
   if((!routes.length&&!geography)||camps.length<2)return empty();
   const scale=geography?.scale??Math.min(1.2,width/375,height/540),seed=Array.from(mapId).reduce((n,c)=>n+c.charCodeAt(0),0);
-  const climate=mapId==='A02'||mapId==='L02'?'snow':mapId==='A03'||mapId==='L03'?'desert':'plains';
+  const climate=mapId==='A02'?'snow':mapId==='A03'?'desert':'plains';
   if(mapId==='A05'&&geography)return {...empty(),scale,river:{points:sampleBezier(geography.river),width:112*scale,bank:6*scale}};
   const riverWidth=(climate==='desert'?14:20)*scale,bank=4*scale;
   const minY=Math.min(...camps.map(c=>c.y)),maxY=Math.max(...camps.map(c=>c.y));
@@ -99,7 +110,13 @@ export function planBattlefieldLandforms(width:number,height:number,camps:readon
     points.unshift(extend(first,second));points.push(extend(last,penultimate));
     const crossings=routes.flatMap((r,routeIndex)=>bridgeCrossings(r,geography.river).map(at=>crossingDeck(at,r,routeIndex,water,shore,scale)));
     const decks=crossings.filter(c=>c.routeIndex!==geography.ford);
-    if(decks.length<=2&&crossings.every(c=>{
+    if(geography.grid)for(const deck of decks){
+      const {from,to}=routes[deck.routeIndex]!,t=(deck.y-from.y)/(to.y-from.y);
+      const center=roadPoint(from,to,t);
+      deck.x=center.x;deck.y=center.y;deck.angle=roadAngle(from,to,t);
+      deck.length+=6*scale;
+    }
+    if(decks.length<=(geography.grid?3:2)&&crossings.every(c=>{
       const {from,to}=routes[c.routeIndex]!;
       return Number.isFinite(c.length)&&Number.isFinite(c.width)&&c.length/2<=Math.min(Math.hypot(c.x-from.x,c.y-from.y),Math.hypot(c.x-to.x,c.y-to.y));
     })){river={points,width:water,bank:shore};bridges=decks;ford=crossings.find(c=>c.routeIndex===geography.ford);}
@@ -145,7 +162,7 @@ function riverBand(ctx:CanvasRenderingContext2D,river:RiverLandform,halfWidth:nu
     const index=side<0?j:steps-j,i=Math.min(river.points.length-2,Math.floor(index/2)),t=index/2-i;
     const a=river.points[i]!,b=river.points[i+1]!,dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;
     // Roughness stays inside the planned bank envelope, away from camps and bridge endpoints.
-    const w=halfWidth*(.85+.1*Math.sin(index*1.63+side)+.05*Math.sin(index*.71));
+    const w=halfWidth*(.89+.075*Math.sin(index*.53+side)+.035*Math.sin(index*1.73));
     const x=a.x+dx*t-dy/d*w*side,y=a.y+dy*t+dx/d*w*side;if(started)ctx.lineTo(x,y);else{ctx.moveTo(x,y);started=true;}
   }
   ctx.closePath();ctx.fill();
@@ -158,60 +175,40 @@ export function drawBattlefieldLandforms(ctx:CanvasRenderingContext2D,plan:Battl
   const {climate,scale:s}=plan,snow=climate==='snow',sand=climate==='desert';
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
   if(plan.river){const r=plan.river;
-    riverBand(ctx,r,r.width/2+r.bank+2*s,snow?'#353C3B35':'#38352A25');
-    riverBand(ctx,r,r.width/2+r.bank,snow?'#7C847B50':sand?'#96826152':'#8C836252');
-    riverBand(ctx,r,r.width/2,snow?'#538093E0':sand?'#468A83D9':'#367D80DB',snow?'#36455299':sand?'#60442EA6':'#3543369E');
-    riverBand(ctx,r,r.width*.30,snow?'#ACD7DC73':'#7FD1C677');
+    ctx.save();ctx.shadowBlur=4*s;ctx.shadowColor='#332A1DB5';ctx.shadowOffsetY=-1.5*s;
+    riverBand(ctx,r,r.width/2+r.bank+2*s,snow?'#353C3B35':'#38352A42');ctx.restore();
+    riverBand(ctx,r,r.width/2+r.bank,snow?'#7C847B50':sand?'#96826152':'#B3996D6B');
+    riverBand(ctx,r,r.width/2,snow?'#538093E0':sand?'#468A83D9':'#456D70ED',snow?'#36455299':sand?'#60442EA6':'#E2D0A874');
+    // Clip the rippled stretch of the existing river artwork to the actual banks.
+    const left=r.points[1]!,right=r.points[r.points.length-2]!;
+    if(paintedTerrain&&right.x>left.x){
+      ctx.save();ctx.clip();ctx.globalAlpha*=.46;
+      ctx.translate(left.x,left.y);ctx.rotate(-Math.PI/2);
+      drawArt(ctx,'river',-r.width*7,0,r.width*12,right.x-left.x,'stretch');ctx.restore();
+    }
+    riverBand(ctx,r,r.width*.31,snow?'#ACD7DC51':'#9BC2B535');
     // Fine still-water strokes stay within the certified channel, below real crossing decks.
-    ctx.lineWidth=.65*s;ctx.strokeStyle=snow?'#E5FFFF59':'#DFFAE44F';ctx.beginPath();
+    ctx.lineWidth=.65*s;ctx.strokeStyle=snow?'#E5FFFF59':'#DFFAE42D';ctx.beginPath();
     for(let i=1;i<r.points.length-1;i++)for(const side of [-1,1]){
       const p=r.points[i]!,shift=Math.sin(i*2.7+side)*3*s,yy=p.y+side*r.width*.19;
       ctx.moveTo(p.x-5*s+shift,yy);ctx.quadraticCurveTo(p.x+shift,yy+.8*s,p.x+(3+i%4)*s+shift,yy);
     }ctx.stroke();
     // Broken reflections replace the full-length light stripe; the river's planned path stays intact.
-    ctx.lineWidth=2.4*s;ctx.strokeStyle=snow?'#B5DEDF36':'#B8E6CD44';ctx.beginPath();
+    ctx.lineWidth=1.5*s;ctx.strokeStyle=snow?'#B5DEDF36':'#B8E6CD26';ctx.beginPath();
     for(let i=2;i<r.points.length-2;i+=3){const p=r.points[i]!,offset=Math.sin(i*1.7)*r.width*.13;ctx.moveTo(p.x-5*s,p.y+offset);ctx.lineTo(p.x+3*s,p.y+offset+.5*s);}ctx.stroke();
     ctx.lineWidth=.6*s;ctx.strokeStyle=snow?'#ABB6AE55':'#A6AA9140';ctx.beginPath();
     for(let i=2;i<r.points.length-2;i+=2){const p=r.points[i]!,offset=Math.sin(i)*r.width*.18;ctx.moveTo(p.x-4*s,p.y+offset);ctx.quadraticCurveTo(p.x,p.y+offset+1*s,p.x+2*s,p.y+offset);}ctx.stroke();
   }
-  // The new landscape already supplies full-size rock faces; loose miniature piles are fallback scenery only.
-  for(const m of paintedTerrain?[]:plan.mountains){
-    if(drawArt(ctx,`landform-${climate}-${m.seed%2===0?0:1}`,m.x-m.width/2,m.y-m.height,m.width,m.height,'bottom'))continue;
-    ctx.save();ctx.translate(m.x-m.width/2,m.y-m.height);ctx.scale(m.width/68,m.height/45);
-    const shadow=sand?'#75674A':'#53634F',stone=snow?'#7D8D87':sand?'#9A8967':'#7C8669',face=snow?'#B9C5B9':sand?'#BCAE8C':'#ABA98A';
-    ctx.fillStyle=shadow+'70';ctx.beginPath();ctx.ellipse(34,39,32,5,0,0,Math.PI*2);ctx.fill();
-    // Unequal overlapping flanks, a broken summit and lower rock shoulders.
-    ctx.fillStyle=stone;ctx.beginPath();ctx.moveTo(1,39);ctx.lineTo(11,26);ctx.lineTo(18,21);ctx.lineTo(27,4);ctx.lineTo(32,1);ctx.lineTo(39,12);ctx.lineTo(44,10);ctx.lineTo(53,26);ctx.lineTo(62,29);ctx.lineTo(67,40);ctx.quadraticCurveTo(32,45,1,39);ctx.fill();
-    ctx.fillStyle=face;ctx.beginPath();ctx.moveTo(8,35);ctx.lineTo(18,21);ctx.lineTo(27,4);ctx.lineTo(32,1);ctx.lineTo(27,22);ctx.lineTo(32,26);ctx.lineTo(24,38);ctx.closePath();ctx.fill();
-    ctx.fillStyle=shadow+'B0';ctx.beginPath();ctx.moveTo(32,2);ctx.lineTo(39,12);ctx.lineTo(44,10);ctx.lineTo(53,26);ctx.lineTo(62,29);ctx.lineTo(67,40);ctx.lineTo(39,39);ctx.lineTo(34,24);ctx.closePath();ctx.fill();
-    ctx.strokeStyle=snow?'#596F69':'#666B50';ctx.lineWidth=.7;
-    for(let i=0;i<5;i++){const x=18+i*7;ctx.beginPath();ctx.moveTo(x,22+i%2*5);ctx.lineTo(x-3,29+i%2*3);ctx.lineTo(x+1,35);ctx.stroke();}
-    if(snow){ctx.fillStyle='#DBE1D3';ctx.beginPath();ctx.moveTo(21,15);ctx.lineTo(27,4);ctx.lineTo(32,1);ctx.lineTo(39,12);ctx.lineTo(33,10);ctx.lineTo(30,14);ctx.lineTo(27,10);ctx.closePath();ctx.fill();}
-    ctx.strokeStyle=sand?'#8D8059':'#5B7050';ctx.lineWidth=1.4;ctx.beginPath();for(const x of [7,15,52,60]){ctx.moveTo(x,40);ctx.lineTo(x-2,36);ctx.moveTo(x,40);ctx.lineTo(x+3,37);}ctx.stroke();ctx.restore();
-  }
-  for(const d of plan.details){
-    ctx.save();ctx.translate(d.x,d.y);ctx.scale(d.radius/9,d.radius/9);
-    // Tiny silhouettes stay within the certified nine-unit radius, even on the raster landscape.
-    ctx.fillStyle='#302D2420';ctx.beginPath();ctx.ellipse(0,4,8,2,0,0,Math.PI*2);ctx.fill();
-    if(d.kind==='grove'){
-      ctx.shadowColor=UI.field.shadow;ctx.shadowOffsetX=d.radius*.30;ctx.shadowOffsetY=d.radius*.42;ctx.shadowBlur=d.radius*.32;
-      for(const [x,y,r]of [[-4,1,3.3],[3,2,3.7],[0,-3,4.3]] as const){
-        ctx.strokeStyle='#62543C';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+4);ctx.stroke();
-        ctx.fillStyle=snow?'#435F54':'#354F36';ctx.beginPath();ctx.ellipse(x,y,r,r*.85,-.2,0,Math.PI*2);ctx.fill();
-        ctx.fillStyle=snow?'#ABB9A5':'#73804F';ctx.beginPath();ctx.ellipse(x-.7,y-1,r*.6,r*.35,-.3,0,Math.PI*2);ctx.fill();
-      }
-    }else if(d.kind==='rock'){
-      for(const [x,y,r]of [[-3,2,4.8],[4,3,2.7]] as const){
-        ctx.fillStyle=snow?'#758680':sand?'#8B795D':'#777A60';ctx.beginPath();ctx.moveTo(x-r,y+2);ctx.lineTo(x-r*.6,y-r*.7);ctx.lineTo(x+r*.2,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x+r*.6,y+2);ctx.closePath();ctx.fill();
-        ctx.fillStyle=snow?'#C3CCC0':'#B6A681';ctx.beginPath();ctx.moveTo(x-r,y+2);ctx.lineTo(x-r*.6,y-r*.7);ctx.lineTo(x+r*.2,y-r);ctx.lineTo(x,y+1);ctx.closePath();ctx.fill();
-      }
-    }else{
-      ctx.strokeStyle=snow?'#888673':'#8B7545';ctx.lineWidth=.9;ctx.beginPath();
-      for(let j=0;j<7;j++){const x=-6+j*2;ctx.moveTo(x,3);ctx.lineTo(x+Math.sin(d.seed+j)*2,-2-(j%3)*1.5);}ctx.stroke();
-      ctx.strokeStyle='#C0A575';ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(-5,1);ctx.lineTo(-7,-3);ctx.moveTo(2,2);ctx.lineTo(3,-4);ctx.stroke();
-    }
+  // The landscape PNG already contains vegetation. Place only painted outcrops
+  // in the clear areas certified by the planner, without covering the roads.
+  ctx.save();ctx.globalAlpha*=paintedTerrain?.57:.9;ctx.shadowBlur=5*s;ctx.shadowColor='#302B21AA';ctx.shadowOffsetY=3*s;
+  for(const [i,m] of plan.mountains.entries()){
+    const scale=[.87,.68,1,.92,.75][i%5]!;
+    ctx.save();ctx.translate(m.x,m.y);ctx.scale(i%2?-scale:scale,scale);
+    drawArt(ctx,`landform-${climate}-${i%2===0?0:1}`,-m.width/2,-m.height,m.width,m.height,'bottom');
     ctx.restore();
   }
+  ctx.restore();
   ctx.restore();
 }
 

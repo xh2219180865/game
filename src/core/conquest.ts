@@ -1,95 +1,51 @@
-import {parseCampaign,scoreOf} from './campaign.ts';
-import {knownWins} from './cosmetics.ts';
-import {isPreset,RANDOM_TEMPLATES,TEMPLATE_MAPS,TOPOLOGY_NAMES} from './topology.ts';
-import {betterScore,type WeekBest} from './weekly-honors.ts';
-import type {Profile,Settlement} from './progress.ts';
-import type {MapId,TopologyTemplate} from './types.ts';
+import {CHIBI} from './chibi.ts';
+import {recentForm,type Profile} from './progress.ts';
+import {battlefield,GUANDU,HULAO,PRESET_SEEDS,PRESET_TOPOLOGY,seededRandom,type Battlefield} from './topology.ts';
+import type {MatchPool,TopologySpec,TopologyTemplate} from './types.ts';
 
-export const MAIN_ROUTE=[...RANDOM_TEMPLATES,'guandu','chibi','hulao'] as const;
-export interface Conquest {
-  /** Access carried over once from saves without per-map records. Never counts as a win. */
-  inherited:1|2|3;
-  best:Partial<Record<TopologyTemplate,WeekBest>>;
+// V3 saves can finish their original battle without re-rolling the board.
+export function preset(template:TopologyTemplate):TopologySpec{
+  if(template==='hulao')return {...HULAO};
+  if(template==='chibi')return {...CHIBI};
+  if(template==='guandu')return {...GUANDU};
+  return {version:template==='poisson'?8:template==='pass'?7:PRESET_TOPOLOGY,template,seed:PRESET_SEEDS[template]};
 }
 
-export function fixedTemplate(id:MapId){
-  return MAIN_ROUTE.find(key=>TEMPLATE_MAPS[key]===id);
+// Only for matches saved before win-rate matchmaking, including same-map restarts.
+export function careerStage(wins:number):0|1|2|3{
+  if(!Number.isSafeInteger(wins)||wins<0)throw new RangeError('Invalid career wins');
+  return wins===0?0:wins===1?1:wins===2?2:3;
 }
 
-export function openStages(p:Profile):number{
-  if(!p.tutorialFirstWins.includes('L01'))return 0;
-  const route=p.conquest;
-  if(!route)return 1;
-  if(route.inherited===3||route.best.pass?.won){
-    let opened=3;
-    while(opened<MAIN_ROUTE.length&&route.best[MAIN_ROUTE[opened-1]!]?.won)opened++;
-    return opened;
+type RecordForMatch=Pick<Profile,'recentResults'|'wonBefore'>;
+export function matchPool(p:RecordForMatch):MatchPool{
+  const {games,winRate,winStreak,lossStreak}=recentForm(p.recentResults);
+  // Current streaks take priority even when the rest of the window points the other way.
+  if(lossStreak>=2)return 'relaxed';
+  if(winStreak>=3)return 'challenge';
+  if(winRate===null)return p.wonBefore?'standard':'relaxed';
+  if(games<2)return 'relaxed';
+  if(games<3)return winRate<.4?'relaxed':'standard';
+  return winRate<.4?'relaxed':winRate>.7?'challenge':'standard';
+}
+
+// Weights for two, three and four factions. Use a separate stream from geometry and art.
+const FIELD_WEIGHTS={relaxed:[70,30,0],standard:[30,40,30],challenge:[10,45,45]} as const;
+export function matchedField(seed:number,pool:MatchPool):Battlefield{
+  const [duel,three]=FIELD_WEIGHTS[pool];
+  const pick=seededRandom(seed^0x6a09e667)()*100;
+  return battlefield(pick<duel?2:pick<duel+three?3:4,seed,pool);
+}
+export function fieldForProfile(seed:number,profile?:RecordForMatch):Battlefield{
+  if(!profile||!profile.wonBefore&&!profile.recentResults.length)return battlefield(2,seed,'relaxed');
+  if(profile.recentResults.length===1&&profile.recentResults[0]){
+    const pick=seededRandom(seed^0x6a09e667)();
+    return battlefield(pick<.5?2:3,seed,'relaxed');
   }
-  return route.inherited===2||(route.best.radial?.rank??Infinity)<=2?2:1;
+  return matchedField(seed,matchPool(profile));
 }
-
-export const STAGE_GOALS={radial:'派兵进前二',pass:'派兵独胜',poisson:'派兵独胜',guandu:'派兵独胜',chibi:'派兵独胜',hulao:'派兵独胜'} as const;
-export function conquestProgress(p:Profile){
-  const missing=MAIN_ROUTE.filter(key=>!p.conquest?.best[key]?.won);
-  const last=MAIN_ROUTE[MAIN_ROUTE.length-1]!;
-  const finished=!!p.conquest?.best[last]?.won;
-  const recommended=finished?missing[0]??last:MAIN_ROUTE[Math.max(0,openStages(p)-1)]!;
-  return {recommended,finished,cleared:MAIN_ROUTE.length-missing.length,complete:!missing.length};
-}
-
-// A random map can share the fixed map's ID. Inspect the settled topology, not the current selection.
-export function reportStage(record:Settlement){
-  if(record.modeId!=='arena-four'||record.settlementKind!=='natural'||record.daily||record.challengeCode)return;
-  const spec=parseCampaign(record.campaignCode)?.topology;
-  if(spec&&isPreset(spec)&&TEMPLATE_MAPS[spec.template]===record.mapId)return spec.template;
-}
-
-export function stageDestination(p:Profile,stage:TopologyTemplate,record:Settlement){
-  if(record.openedStage)return record.openedStage;
-  const progress=conquestProgress(p);
-  if(record.result?.independentWinner==='P'&&progress.finished){
-    if(progress.complete)return null;
-    if(stage===MAIN_ROUTE[MAIN_ROUTE.length-1])return progress.recommended;
-  }
-  return stage;
-}
-export function lockReason(p:Profile,template:TopologyTemplate):string|null{
-  const index=MAIN_ROUTE.indexOf(template);
-  if(index<openStages(p))return null;
-  const previous=MAIN_ROUTE[index-1];
-  return previous?TOPOLOGY_NAMES[previous]+STAGE_GOALS[previous]:'通关新兵演武第 1 课';
-}
-
-export function restoreConquest(p:Profile):boolean{
-  if(p.conquest)return false;
-  const wins=knownWins(p),merit=p.highestRankPoints;
-  const route:Conquest={inherited:wins>=2||merit>=60?3:wins>0||merit>0?2:1,best:{}};
-  function keepAccess(key:TopologyTemplate){
-    if(key==='poisson')route.inherited=3;
-    if(key==='pass'&&route.inherited===1)route.inherited=2;
-  }
-  const active=p.activeMatch,spec=active?.battle.topology;
-  if(active&&!active.challengeCode&&!active.battle.dailyAffix&&spec&&isPreset(spec))keepAccess(spec.template);
-  // Only a saved preset code can distinguish an old fixed result from a random one.
-  const r=p.latestResult,code=parseCampaign(r?.campaignCode);
-  if(r?.modeId==='arena-four'&&r.settlementKind==='natural'&&r.playerDispatched&&!r.daily&&!r.challengeCode&&
-    code?.score&&isPreset(code.topology)){
-    const key=code.topology.template;
-    route.best[key]=code.score;
-    keepAccess(key);
-  }
-  p.conquest=route;
-  return true;
-}
-
-export function recordConquest(p:Profile):Exclude<TopologyTemplate,'radial'>|undefined{
-  const m=p.activeMatch,b=m?.battle;
-  if(!m?.rankedCommitment||m.modeId!=='arena-four'||m.challengeCode||!b?.result||!b.hasPlayerDispatch||
-    b.dailyAffix||b.topology&&!isPreset(b.topology))return;
-  const key=fixedTemplate(b.mapId),score=scoreOf(b.result);
-  if(!key||!score||lockReason(p,key))return;
-  const before=openStages(p),best=p.conquest!.best;
-  if(betterScore(score,best[key],true))best[key]=score;
-  const next=MAIN_ROUTE[before];
-  if(next!=='radial'&&openStages(p)>before)return next;
+export function nextField(random:()=>number,previous?:Battlefield,profile?:RecordForMatch):Battlefield{
+  const roll=Math.floor(random()*0x100000000);
+  const seed=previous?(previous.seed+(roll||1))>>>0:roll;
+  return fieldForProfile(seed,profile);
 }

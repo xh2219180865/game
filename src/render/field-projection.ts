@@ -1,4 +1,4 @@
-import type { Battle, Point } from '../core/types.ts';
+import type { Battle, CampSeed, Point } from '../core/types.ts';
 import { isPreset, SITE_BOUNDS } from '../core/topology.ts';
 
 export type FieldProjection=(x:number,y:number)=>Point;
@@ -6,8 +6,9 @@ export type FieldProjection=(x:number,y:number)=>Point;
 // Each pair of consecutive perimeter sites bounds a triangle with the hub.
 // A linear map per triangle keeps every road straight and preserves progress
 // along it, including intermediate positions of recalled and slowed armies.
-const grids=new WeakMap<Battle,FieldProjection>();
-export function fieldGrid(b:Battle):FieldProjection|undefined{
+type GridSource=Pick<Battle,'mapId'|'topology'>&{camps:readonly CampSeed[]};
+const grids=new WeakMap<GridSource,FieldProjection>();
+export function fieldGrid(b:GridSource):FieldProjection|undefined{
   if(b.topology?.version!==4||b.topology.template!=='radial'||!isPreset(b.topology))return;
   const cached=grids.get(b);if(cached)return cached;
   const {left,right,top,bottom}=SITE_BOUNDS,cx=(left+right)/2,cy=(top+bottom)/2;

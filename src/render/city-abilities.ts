@@ -1,8 +1,9 @@
 import type { Battle, BattleEvent, Camp, Point } from '../core/types.ts';
 import { FIRE_OIL } from '../core/city-abilities.ts';
 import { CITY_FLIGHT_MS, CITY_HIT_MS } from './vfx-budget.ts';
+import { drawFlightArrow } from './cross-screen-feedback.ts';
 import { CITY_FITTINGS } from './camp-architecture.ts';
-import { drawCityAbilityBadge } from './city-identity.ts';
+import { drawCityAbilityBadge, drawGarrisonShadow } from './city-identity.ts';
 import { drawCityAttachment,drawArt,hasPreviewArt } from './assets.ts';
 export { drawCityAbilityBadge };
 
@@ -11,19 +12,20 @@ export function drawCityFitting(c:CanvasRenderingContext2D,p:Point,camp:Pick<Cam
   if(!ability||![p.x,p.y,scale,clock].every(Number.isFinite)||scale<=0)return;
   const {x,y,size}=CITY_FITTINGS[tier][ability];
   c.save();c.translate(p.x,p.y);c.scale(scale,scale);
+  const opacity=c.globalAlpha;
   if(camp.feintUntil>clock)c.globalAlpha*=.32;
   else if(ability==='wood'&&(camp.rampartUntil??0)>clock)c.globalAlpha*=.85;
   if(hasPreviewArt(ability)){
     drawCityAttachment(c,ability,x,y+size/2,size);c.restore();return;
   }
   const side=Math.abs(x),width=(ability==='wood'?size:ability==='grain'?size*1.28:ability==='stone'?size*1.30:ability==='fire'?size*.88:size*1.08);
-  const at=ability==='drum'?0:ability==='stone'?side:x;
-  const h=ability==='tower'?size*1.52:ability==='wood'?size*.38:width;
-  const bottom=ability==='drum'?10:ability==='tower'?12:ability==='wood'?22:19;
+  const h=ability==='tower'?size*1.28:ability==='wood'?size*.38:width;
+  const bottom=ability==='wood'?22:20;
   const art=ability==='stone'?(firing&&!reduced?'stone-high':'stone-low'):`prop-${ability}` as const;
-  c.shadowColor='#160B04C8';c.shadowBlur=4;c.shadowOffsetY=1.5;
-  if(!drawArt(c,art,at-width/2,bottom-h,width,h,'bottom'))drawCityAttachment(c,ability,x,y+size/2,size);
-  else if(ability==='fire'){
+  if(!drawArt(c,art,x-width/2,bottom-h,width,h,'bottom')){
+    drawCityAttachment(c,ability,x,y+size/2,size);c.restore();return;
+  }
+  if(ability==='fire'){
     drawArt(c,art,side-width/2,bottom-h,width,h,'bottom');
     if(!reduced)for(const dx of [-side,side]){
       const t=(clock/1100+(dx>0?.5:0))%1;
@@ -31,6 +33,11 @@ export function drawCityFitting(c:CanvasRenderingContext2D,p:Point,camp:Pick<Cam
       c.beginPath();c.arc(dx+3*t,bottom-h-8*t,1.5+2*t,0,2*Math.PI);c.fill();c.restore();
     }
   }
+  // Anchor the bottom edge of each painted fitting, even while its effect is suppressed.
+  c.globalAlpha=opacity*.68;
+  const radius=width*(ability==='tower'?.36:ability==='wood'?.4:.53);
+  drawGarrisonShadow(c,x,bottom,radius);
+  if(ability==='fire')drawGarrisonShadow(c,side,bottom,radius);
   c.restore();
 }
 
@@ -39,36 +46,36 @@ export function drawCityWeaponHit(c:CanvasRenderingContext2D,from:Point,to:Point
   const duration=CITY_HIT_MS[kind],flight=CITY_FLIGHT_MS[kind];
   if(![from.x,from.y,to.x,to.y,age,scale].every(Number.isFinite)||scale<=0||age<0||age>=duration)return;
   const f=reduced||!flight?1:Math.min(1,age/flight),sx=from.x,sy=from.y,dx=to.x-sx,dy=to.y-sy;
-  const lift=(kind==='stone'?52:8)*scale;
+  const lift=(kind==='stone'?52:23)*scale;
   const x=sx+dx*f,ground=sy+dy*f,y=ground-4*lift*f*(1-f);
   c.save();c.lineCap='round';
   if(kind==='fire'){
     const q=reduced?.35:age/duration,r=FIRE_OIL.radius*scale;
-    c.globalAlpha*=1-q;c.strokeStyle='#F28B38';c.lineWidth=2;
-    c.beginPath();c.ellipse(to.x,to.y,r,r,0,0,Math.PI*2);c.fillStyle='#C4452359';c.fill();c.stroke();
-    c.strokeStyle='#FFCC6B';c.lineWidth=1.6;
+    c.globalAlpha*=1-q;c.strokeStyle='#A84D2A';c.lineWidth=1.8;
+    c.beginPath();c.ellipse(to.x,to.y,r,r,0,0,Math.PI*2);c.fillStyle='#94342248';c.fill();c.stroke();
+    c.strokeStyle='#DCAE6E';c.lineWidth=1.2;
     c.beginPath();c.ellipse(to.x,to.y,r*(.45+.55*q),r*(.25+.45*q),0,0,Math.PI*2);c.stroke();
   }else if(f<1){
     if(kind==='stone'){
       c.fillStyle='#231d1655';c.beginPath();c.ellipse(x,ground+3,5+f*2,2.5,0,0,Math.PI*2);c.fill();
-      c.strokeStyle='#FFE3A599';c.lineWidth=1.3;c.beginPath();c.moveTo(sx,sy);c.quadraticCurveTo((sx+to.x)/2,(sy+to.y)/2-2*lift,to.x,to.y);c.stroke();
+      const tail=Math.max(0,f-.1);
+      c.strokeStyle='#CCAF805F';c.lineWidth=2.6;c.beginPath();
+      c.moveTo(sx+tail*dx,sy+tail*dy-4*lift*tail*(1-tail));
+      c.quadraticCurveTo(sx+(tail+f)*dx/2,sy+(tail+f)*dy/2-2*lift*(tail+f-2*tail*f),x,y);c.stroke();
       c.fillStyle='#B8A48A';c.strokeStyle='#432F22';c.lineWidth=1.5;
       c.beginPath();c.arc(x,y,4*scale,0,Math.PI*2);c.fill();c.stroke();
     }else{
-      const vy=dy-4*lift*(1-2*f),len=Math.hypot(dx,vy)||1,ux=dx/len,uy=vy/len;
-      const tail=Math.min(21*scale,len*f);
-      c.beginPath();c.moveTo(x-ux*tail,y-uy*tail);c.lineTo(x,y);
-      c.strokeStyle='#573419BA';c.lineWidth=3.6;c.stroke();
-      c.strokeStyle='#FFDD88';c.lineWidth=1.8;c.stroke();
-      c.strokeStyle='#FFF5CE';c.beginPath();c.moveTo(x-ux*5-uy*2,y-uy*5+ux*2);c.lineTo(x,y);
-      c.lineTo(x-ux*5+uy*2,y-uy*5-ux*2);c.stroke();
+      drawFlightArrow(c,x,y,ground+16*(1-f)*scale,dx,dy-4*lift*(1-2*f),Math.min(22,18*scale));
     }
   }else{
     const q=reduced?.4:(age-flight)/(duration-flight);
-    const shake=kind==='stone'&&!reduced?Math.sin((age-flight)*.12)*3*Math.max(0,1-q*3):0;
-    c.globalAlpha*=1-q;c.strokeStyle=kind==='stone'?'#ECD2A0':'#FFDD87';c.lineWidth=kind==='stone'?3:1.5;
-    c.beginPath();c.ellipse(to.x,to.y+3+shake,(4+q*(kind==='stone'?25:9))*scale,(2+q*(kind==='stone'?12:5))*scale,0,0,Math.PI*2);
-    if(kind==='stone'){c.fillStyle='#71473170';c.fill();}c.stroke();
+    c.globalAlpha*=1-q;c.strokeStyle=kind==='stone'?'#C5A77B':'#DBC18E';c.lineWidth=kind==='stone'?2:1.2;
+    c.beginPath();c.ellipse(to.x,to.y+3,(4+q*(kind==='stone'?25:9))*scale,(2+q*(kind==='stone'?12:5))*scale,0,0,Math.PI*2);
+    if(kind==='stone'){c.fillStyle='#926F4D70';c.fill();}c.stroke();
+    if(kind==='tower'&&!reduced&&q<.4){
+      c.globalAlpha*=1-q/.4;
+      drawFlightArrow(c,to.x,to.y,to.y,dx,dy+4*lift,14*scale);
+    }
   }c.restore();
 }
 
@@ -115,17 +122,17 @@ export function drawCityAbilityPulse(c:CanvasRenderingContext2D,p:Point,kind:Pas
   c.save();c.translate(p.x,p.y);c.scale(Math.max(.65,Math.min(1.15,scale)),Math.max(.65,Math.min(1.15,scale)));
   c.globalAlpha*=reduced?.85:Math.min(1,(age+35)/80)*(1-t);c.lineCap='round';
   if(kind==='grain'){
-    c.shadowColor='#FFA932';c.shadowBlur=4;
+    c.shadowColor='#B28542';c.shadowBlur=2;
     c.font='bold 14px sans-serif';c.textAlign='center';c.textBaseline='middle';
-    c.fillStyle='#FFF4AD';c.strokeStyle='#503109';c.lineWidth=2.5;
+    c.fillStyle='#F4DEA3';c.strokeStyle='#503109';c.lineWidth=2.5;
     c.strokeText('+',0,-9-5*t);c.fillText('+',0,-9-5*t);
   }else if(kind==='drum'){
-    c.strokeStyle='#FFCF70';c.lineWidth=2.5-1.5*t;
+    c.strokeStyle='#DEB670';c.lineWidth=2-1.25*t;
     c.beginPath();c.ellipse(0,4,10+27*t,5+12*t,0,0,Math.PI*2);c.stroke();
   }else{
     const guard=kind==='guard',r=28+6*t;
-    c.shadowColor=guard?'#92DAFF':'#FFAA3B';c.shadowBlur=6;
-    c.strokeStyle=guard?'#D6F6FF':'#FFDB92';c.lineWidth=3.6-2*t;
+    c.shadowColor=guard?'#747C85':'#996229';c.shadowBlur=2;
+    c.strokeStyle=guard?'#DBD7C6':'#E1BF87';c.lineWidth=2.5-1.2*t;
     c.beginPath();c.ellipse(0,-5,r,guard?r*.82:r*.48,0,.04,Math.PI-.04);c.stroke();
   }
   c.restore();

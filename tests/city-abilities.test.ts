@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBattle, applyBattleAction, advanceBattle, factionOf } from '../src/core/battle.ts';
@@ -12,7 +13,7 @@ import { cardTargetPreview } from '../src/render/battle-presentation.ts';
 import type { Army, Battle, Camp, CityAbility, TopologyTemplate } from '../src/core/types.ts';
 
 function fresh(template:TopologyTemplate='radial',seed=PRESET_SEEDS[template]):Battle {
-  return createBattle(TEMPLATE_MAPS[template],{id:'city-abilities',ruleRevision:'1.8',topology:{version:1,template,seed}});
+  return createBattle(TEMPLATE_MAPS[template],{strategyLoadout:BASE_ACTIVE_IDS,id:'city-abilities',ruleRevision:'1.8',topology:{version:1,template,seed}});
 }
 function owned(b:Battle,ability:CityAbility,owner:'P'|'E1'='P'):Camp {
   const c=b.camps.find(c=>c.ability===ability)!;assert.ok(c,ability);c.owner=owner;
@@ -121,12 +122,12 @@ test('city abilities: malformed abilities, credits, inspired snapshots and weapo
   for(const mutate of [(b:Battle)=>{b.camps[0]!.ability='fire';},(b:Battle)=>{b.camps[0]!.defenseCredit=1;},(b:Battle)=>{owned(b,'wood').defenseCredit=10000;},(b:Battle)=>{owned(b,'stone').nextShotAtMs=0;}]){
     const b=fresh();mutate(b);assert.throws(()=>validateBattle(b));
   }
-  const b=createBattle('A01',{id:'old'});b.camps[0]!.ability='wood';assert.throws(()=>validateBattle(b));
-  assert.throws(()=>createBattle('L01',{id:'bad',ruleRevision:'1.7'}));
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'old'});b.camps[0]!.ability='wood';assert.throws(()=>validateBattle(b));
+  assert.throws(()=>createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'bad',ruleRevision:'1.7'}));
 });
 
 test('city abilities: actual AI battles keep valid clocks and saveable state on all templates',()=>{
-  for(const template of ['radial','pass','poisson'] as const){const b=fresh(template);const e=advanceSimulation(b,30000);validateBattle(b);assert.ok(e.some(e=>e.type==='dispatch'));assert.ok(e.some(e=>e.type==='card'));}
+  for(const template of ['radial','pass','poisson'] as const){const b=fresh(template);const e=advanceSimulation(b,30000);validateBattle(b);assert.ok(e.some(e=>e.type==='dispatch'));assert.ok(e.some(e=>e.type==='card'));for(const event of e.filter(e=>e.type==='card'))assert.ok(factionOf(b,event.faction!)!.orders!.equipped.includes(event.reason as never));}
 });
 
 test('city abilities: full combat, AI and ability clocks agree across long and split simulation steps',()=>{
@@ -164,7 +165,7 @@ test('open strategies: failed new casts and malformed new cooldowns cannot chang
   const b=fresh(),c=b.camps.find(c=>c.owner==='P')!;c.feintUntil=6000;const before=structuredClone(b);
   assert.equal(applyBattleAction(b,{kind:'card',cardId:'rampart',targetId:c.id,faction:'P',sequence:1}).ok,false);assert.deepEqual(b,before);
   for(const change of [(x:Battle)=>{x.factions[0]!.orders!.readyAt.barrage=32001;},(x:Battle)=>{delete x.factions[0]!.orders!.readyAt.rampart;},(x:Battle)=>{x.camps[0]!.rampartUntil=9001;}]){const bad=fresh();change(bad);assert.throws(()=>validateBattle(bad));}
-  const old=createBattle('A01',{id:'old-orders',ruleRevision:'1.8'}),oldBefore=structuredClone(old);
+  const old=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'old-orders',ruleRevision:'1.8'}),oldBefore=structuredClone(old);
   assert.equal(applyBattleAction(old,{kind:'card',cardId:'barrage',targetId:'A01-E1',faction:'P',sequence:1}).ok,false);assert.deepEqual(old,oldBefore);
 });
 

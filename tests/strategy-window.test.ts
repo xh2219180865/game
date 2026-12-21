@@ -1,7 +1,9 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateBattle} from '../src/app/validation.ts';
-import {advanceBattle, applyBattleAction, createBattle} from '../src/core/battle.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import {advanceBattle, applyBattleAction} from '../src/core/battle.ts';
 import {weaponInterval} from '../src/core/city-abilities.ts';
 import type {Battle} from '../src/core/types.ts';
 
@@ -10,8 +12,7 @@ const tower=(b:Battle)=>b.camps.find(c=>c.id===targetId)!;
 
 // Controlled mid-game position on the preset map, before the first AI decision.
 function position(){
-  const b=createBattle('A01',{id:'strategy-window',topology:{version:4,template:'radial',seed:101},
-    pace:{version:1,durationMs:180000}});
+  const b=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'strategy-window',topology:{version:4,template:'radial',seed:101}});
   const source=b.camps.find(c=>c.id===sourceId)!,target=tower(b);
   assert.deepEqual([source.type,source.tier,source.ability,target.type,target.tier,target.ability],
     ['barracks',1,'stone','fort',3,'tower']);

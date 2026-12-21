@@ -1,5 +1,5 @@
 import {CHIBI,chibiLayout} from './chibi.ts';
-import type { CampSeed, FactionId, MapDefinition, MapId, Point, TopologySpec, TopologyTemplate } from './types.ts';
+import type { CampSeed, FactionId, MapDefinition, MapId, MatchPool, Point, TopologySpec, TopologyTemplate } from './types.ts';
 
 export const TOPOLOGY_NAMES:Record<TopologyTemplate,string>={radial:'逐鹿中原',pass:'渡江争锋',poisson:'群雄连营',guandu:'官渡之战',chibi:'赤壁之战',hulao:'虎牢关'};
 export const TEMPLATE_MAPS:Record<TopologyTemplate,MapId>={radial:'A01',pass:'A02',poisson:'A03',guandu:'A04',chibi:'A05',hulao:'A06'};
@@ -32,13 +32,15 @@ export function copyTopology(s:TopologySpec):TopologySpec {
   return s.affixIds?{...s,affixIds:[...s.affixIds]}:{...s};
 }
 export function sameTopology(a:TopologySpec,b:TopologySpec|undefined):boolean {
-  return !!b&&a.version===b.version&&a.template===b.template&&a.seed===b.seed&&a.themeId===b.themeId&&
+  return !!b&&a.version===b.version&&a.template===b.template&&a.seed===b.seed&&a.pool===b.pool&&a.themeId===b.themeId&&
     a.specialNeutralCityId===b.specialNeutralCityId&&a.affixIds?.length===b.affixIds?.length&&
     (!a.affixIds||a.affixIds.every((id,i)=>id===b.affixIds?.[i]));
 }
 function validFields(value:unknown):value is TopologySpec {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const s=value as TopologySpec;
+  if(s.version===12)return isBattlefield(s);
+  if('pool' in s)return false;
   // Special layouts are tied to one template and seed, without random map options.
   if(s.version===9||s.version===10||s.version===11||s.template==='hulao'||s.template==='guandu'||s.template==='chibi')return isPreset(s)&&Object.keys(s).length===3&&!hasMapOptions(s);
   if(s.version===6||s.version===7||s.version===8){
@@ -199,7 +201,8 @@ export function generateTopology(spec:TopologySpec):MapDefinition{
     if(!map)throw new RangeError('Map options do not match seed');
     return map;
   }
-  const key=JSON.stringify([spec.version,spec.template,spec.seed]),cached=cache.get(key);if(cached)return cached.map;
+  const key=JSON.stringify([spec.version,spec.template,spec.seed,spec.pool]),cached=cache.get(key);if(cached)return cached.map;
+  if(isBattlefield(spec))return rememberTopology(key,standardMap(spec));
   if(spec.version===11)return rememberTopology(key,hulaoPass());
   if(spec.version===10){
     const {camps,roads,river}=chibiLayout(spec.seed);
@@ -293,6 +296,7 @@ const passRoads:Readonly<Record<string,'post'|'mountain'>>={
   'A02-N2|A02-P1':'mountain','A02-N2|A02-N4':'mountain','A02-E1|A02-N3':'mountain','A02-N3|A02-N5':'mountain',
 };
 export function roadKind(spec:TopologySpec|undefined,from:string,to:string){
+  if(spec?.version===12&&spec.template==='pass')return 'post';
   if(spec?.version===7&&roadId(from,to)==='A02-N3|A02-N8')return 'ford';
   return spec?.version===6?passRoads[roadId(from,to)]??'plain':'plain';
 }
@@ -500,4 +504,106 @@ function applyTheme(seed:number,camps:CampSeed[],geometry:RandomGeometry,ids:str
     const camp=edges[Math.floor(scout()*edges.length)]!;
     camp.type='relay';camp.garrison=OUTPOST_GARRISON;
   }
+}
+
+/** The template identifies the road and facility rules, independently of the artwork. */
+export type SideCount=2|3|4;
+const families={2:'pass',3:'poisson',4:'radial'} as const;
+export type Battlefield={version:12;template:typeof families[SideCount];seed:number;pool?:MatchPool};
+export function isBattlefield(s:TopologySpec|undefined):s is Battlefield{
+  if(s?.version!==12||!RANDOM_TEMPLATES.some(key=>key===s.template)||
+     !Number.isSafeInteger(s.seed)||s.seed<0||s.seed>0xffffffff)return false;
+  const pooled=s.pool!==undefined;
+  return Object.keys(s).length===(pooled?4:3)&&
+    (!pooled||s.pool==='relaxed'||s.pool==='standard'||s.pool==='challenge');
+}
+export function battlefield(sides:SideCount,seed:number,pool?:MatchPool):Battlefield{
+  const spec:Battlefield={version:12,template:families[sides],seed,...(pool===undefined?{}:{pool})};
+  if(!isBattlefield(spec))throw RangeError('Invalid battlefield');
+  return spec;
+}
+export function sideCount(spec:Battlefield):SideCount{
+  return spec.template==='pass'?2:spec.template==='poisson'?3:4;
+}
+export function fieldLabel(count:number,cities:number):string{
+  return (count===2?'双雄对决':count===3?'三方鼎立':'四方混战')+' · '+cities+' 城';
+}
+
+// Randomize a whole symmetry orbit together. Every home has two equally accessible
+// neutral exits, and rotation/reflection preserves roads, distances, units and facilities.
+export const FIELD_CENTER_Y=272;
+function standardMap(spec:Battlefield):MapDefinition{
+  const n=sideCount(spec),id=TEMPLATE_MAPS[spec.template],random=seededRandom(spec.seed);
+  const relaxed=spec.pool==='relaxed',challenge=spec.pool==='challenge';
+  const sites:CampSeed[]=[],roads:[string,string][]=[];
+  const owners=['P','E1','E2','E3'] as const;
+  const flip=random()<.5?-1:1;
+  const add=(suffix:string,x:number,y:number,owner:FactionId|null,type:CampSeed['type'],garrison:number)=>{
+    const key=id+'-'+suffix;
+    sites.push({id:key,x:180+flip*x,y:FIELD_CENTER_Y+y,type,owner,garrison,tier:type==='fort'?2:1});
+    return key;
+  };
+  const home=(i:number,x:number,y:number)=>add(i?'E'+i:'P1',x,y,owners[i]!,'barracks',20);
+  let serial=0;
+  const neutral=(x:number,y:number,type:CampSeed['type'],garrison=7)=>
+    add('N'+(++serial),x,y,null,type,relaxed?Math.max(1,garrison-2):garrison);
+  const link=(a:string,b:string)=>roads.push([a,b]);
+  const ring=(keys:string[])=>keys.forEach((key,i)=>link(key,keys[(i+1)%keys.length]!));
+  const outer=random()<.5?'archery':'relay',inner=outer==='relay'?'archery':'relay';
+  const dx=110+Math.floor(random()*19),dy=173+Math.floor(random()*26);
+  if(n===2){
+    const count=1+Math.floor(random()*(relaxed?2:3));
+    const middle=count===1?[neutral(0,0,'fort',7)]:
+      [neutral(-dx,0,'relay',6),neutral(dx,0,'relay',6)];
+    const keep=count===3?neutral(0,0,'fort',7):null;
+    if(keep){
+      for(const key of middle)link(key,keep);
+    }else if(count===2)link(middle[0]!,middle[1]!);
+    const lane=87+Math.floor(random()*14);
+    for(const i of [0,1]){
+      const sign=i?-1:1,base=home(i,0,sign*dy);
+      const left=neutral(-dx,sign*lane,outer,5),right=neutral(dx,sign*lane,'barracks',5);
+      link(base,left);link(base,right);link(left,middle[0]!);link(right,middle.at(-1)!);
+      // One open central approach prevents the two side lanes from becoming a closed front.
+      if(keep){link(base,keep);link(left,keep);link(right,keep);}
+      else for(const key of middle)link(base,key);
+    }
+  }else if(n===3){
+    // Three equal sectors of a regular nonagon. Keep one front per neighbour.
+    const radius=135+random()*9,angle=(random()-.5)*.19;
+    const at=(j:number):[number,number]=>{
+      const theta=angle+2*Math.PI*j/9;
+      return [radius*Math.sin(theta),radius*Math.cos(theta)];
+    };
+    const perimeter:string[]=[],junctions:string[]=[];
+    for(let i=0;i<3;i++){
+      const base=home(i,...at(3*i)),a=neutral(...at(3*i+1),outer),z=neutral(...at(3*i+2),inner);
+      perimeter.push(base,a,z);junctions.push(a);
+    }
+    ring(perimeter);
+    if(challenge||!relaxed&&random()<.65){
+      const keep=neutral(0,0,'fort',15);
+      perimeter.forEach((key,i)=>{if(i%3)link(key,keep);});
+    }else ring(junctions);
+  }else{
+    const p=home(0,-dx,dy),blue=home(1,dx,dy),green=home(2,-dx,-dy),yellow=home(3,dx,-dy);
+    const north=neutral(0,-dy,inner);
+    if(spec.pool==='standard'||relaxed||random()<.5){
+      const west=neutral(-dx,0,outer),east=neutral(dx,0,outer),south=neutral(0,dy,inner);
+      const keep=neutral(0,0,'fort',16);
+      ring([p,south,blue,east,yellow,north,green,west]);
+      for(const key of [west,east,north,south])link(key,keep);
+    }else{
+      const mid=52+Math.floor(random()*15);
+      const rows=[[green,north,yellow],...[-mid,mid].map(y=>[
+        neutral(-dx,y,outer),neutral(0,y,'fort',13),neutral(dx,y,outer)
+      ]),[p,neutral(0,dy,inner),blue]];
+      rows.forEach((row,i)=>row.forEach((key,j)=>{
+        if(j)link(row[j-1]!,key);
+        if(i)link(rows[i-1]![j]!,key);
+      }));
+    }
+  }
+  return {id,name:fieldLabel(n,sites.length),description:'先占邻城，再合围敌军',tutorial:false,
+    camps:sites,roads,aiFirstAt:0,aiInterval:0,aiMinimum:12,aiMargin:2};
 }

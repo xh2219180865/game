@@ -56,7 +56,7 @@ test('upgrade costs prefer the roof and avoid nearby marching counts and the top
 
 test('roads expose only the selected real exits, stay under cities and leave legacy games unchanged',()=>{
   for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])for(const scale of [.6,.997,1.15]){
-    const b=createBattle(id,{id:'roads',firstDragCompleted:true}),before=JSON.stringify(b),source=b.camps.find(c=>c.owner==='P')!;
+    const b=createBattle(id,{id:'roads'}),before=JSON.stringify(b),source=b.camps.find(c=>c.owner==='P')!;
     const d=drawing();drawRoads(d.ctx,b,p=>({x:p.x*scale,y:p.y*scale}),source.id,scale);d.balanced();
     assert.equal(d.calls.filter(c=>c.op==='stroke'&&c.style.lineWidth===2.4&&c.style.strokeStyle==='#604021').length,neighbors(b,source.id).length);
     const strokes=d.calls.filter(c=>c.op==='stroke'&&['#AA8C63','#44372D','#F6E8CDAA'].includes(String(c.style.strokeStyle)));
@@ -146,7 +146,7 @@ test('hastened marches retain two direction marks with no animated dust in reduc
     const ordinary=draw(false),hastened=draw(true);
     assert.equal(ordinary.filter(c=>c.op==='moveTo').length,1);
     assert.equal(hastened.filter(c=>c.op==='moveTo').length,reduced||crowded?2:5);
-    assert.equal(hastened.filter(c=>c.op==='stroke'&&c.style.strokeStyle==='#FFE5A1').length,reduced||crowded?0:3);
+    assert.equal(hastened.filter(c=>c.op==='stroke'&&c.style.strokeStyle==='#F1DBAE').length,reduced||crowded?0:3);
     assert.equal(hastened.filter(c=>c.op==='ellipse').length,reduced||crowded?0:3);
     assert.deepEqual(hastened.filter(c=>['translate','rotate','fillText'].includes(c.op)),ordinary.filter(c=>['translate','rotate','fillText'].includes(c.op)),'speed marker cannot move the army anchor or invent a count');
   }

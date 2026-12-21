@@ -1,6 +1,7 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import {weaponOf,weaponInterval} from '../src/core/city-abilities.ts';
-import { applyBattleAction, createBattle, factionOf } from '../src/core/battle.ts';
-import { SHOT_INTERVAL } from '../src/core/config.ts';
+import {scenario as createBattle} from './combat-fixture.ts';
+import { applyBattleAction,  factionOf } from '../src/core/battle.ts';
 import { validateBattle } from '../src/app/validation.ts';
 import type { BattleAction, BattleEvent, FactionId } from '../src/core/types.ts';
 
@@ -8,7 +9,7 @@ type UnsequencedAction<A=BattleAction> = A extends BattleAction ? Omit<A,'sequen
 
 // Disposable initialization only: replenish sources before accepted departures, never during observation.
 export function createMixedPressure(id='mixed-pressure'){
-  const battle=createBattle('A01',{id,firstDragCompleted:true,ruleRevision:'1.8'}),events:BattleEvent[]=[];
+  const battle=createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id,ruleRevision:'1.8'}),events:BattleEvent[]=[];
   const owners:Record<string,FactionId>={'A01-N1':'E2','A01-N2':'P','A01-N3':'E3','A01-N4':'E2','A01-N5':'E2'};
   for(const camp of battle.camps){
     camp.owner=owners[camp.id]??camp.owner;

@@ -1,2 +1,2 @@
-// Vivid, sunlit faction ground dyes with crisp differentiation across plains, snow, and desert.
-export const CITY_DYES={P:'#C93B2C',E:'#2869CC',E1:'#2869CC',E2:'#2FA054',E3:'#E0A729'} as const;
+// Earth pigments shared by the field and the faction tally.
+export const CITY_DYES={P:'#BB4734',E:'#3C6596',E1:'#3C6596',E2:'#428368',E3:'#CE9A39'} as const;

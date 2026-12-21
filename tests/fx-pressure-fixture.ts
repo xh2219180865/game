@@ -1,12 +1,12 @@
 import { ENGAGEMENT_V1, FEINT } from '../src/core/config.ts';
-import { decisiveStart } from '../src/core/pace.ts';
+import { DECISIVE_START_MS } from '../src/core/pace.ts';
 import type { Battle, BattleEvent } from '../src/core/types.ts';
 import type { GameView } from '../src/render/game.ts';
 import { VFX_LIMITS } from '../src/render/vfx-budget.ts';
 
 // A01 presentation stress only. Draw the previous owners before injecting the simultaneous transfers.
 export function prepareFxOverlap(b:Battle,draw:()=>void){
-  const start=decisiveStart(b)!;
+  const start=DECISIVE_START_MS;
   b.gameMs=start-1;
   const orders=b.factions.find(f=>f.id==='P')!.orders!;
   for(const id of orders.equipped)orders.readyAt[id]=start+5000;

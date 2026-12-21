@@ -1,3 +1,4 @@
+import {BASE_ACTIVE_IDS} from '../src/core/config.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBattle,applyBattleAction,advanceBattle,factionOf} from '../src/core/battle.ts';
@@ -7,11 +8,8 @@ import {defendedDamage,weaponOf,weaponInterval} from '../src/core/city-abilities
 import {ALL_ACTIVE_IDS,rewardCapture} from '../src/core/tactics.ts';
 import {connected} from '../src/core/maps.ts';
 import {validateBattle} from '../src/app/validation.ts';
-import {GameSession} from '../src/app/session.ts';
-import {parseCampaign,encodeCampaign,campaignFromBattle,sameCampaign} from '../src/core/campaign.ts';
-import {CARD_IDS} from '../src/core/progress.ts';
 import type {Battle,Camp,FactionId} from '../src/core/types.ts';
-const fresh=(enabled=true)=>createBattle('A01',{id:'conquest',ruleRevision:'1.8',firstDragCompleted:true,topology:{version:1,template:'radial',seed:101},...(enabled?{engagementVersion:1}:{}),pace:{version:1,durationMs:180000},ai:{version:2,difficulty:'normal'}});
+const fresh=(enabled=true)=>createBattle('A01',{strategyLoadout:BASE_ACTIVE_IDS,id:'conquest',ruleRevision:'1.8',topology:{version:1,template:'radial',seed:101},...(enabled?{engagementVersion:1}:{})});
 function assault(owner:FactionId|null=null,enabled=true,actor:FactionId='P'){
  const b=fresh(enabled),source=b.camps.find(c=>c.owner===actor)!,target=b.camps.find(c=>c.owner===null&&connected(b,source.id,c.id))!;
  source.garrison=50;target.owner=owner;target.garrison=0;const weapon=weaponOf(b,target);target.nextShotAtMs=owner&&weapon?weaponInterval(weapon,target.tier):null;
@@ -20,7 +18,7 @@ function assault(owner:FactionId|null=null,enabled=true,actor:FactionId='P'){
  for(const f of b.factions)f.nextAiAtMs=at+1; // Isolate capture refunds from AI spending.
  return {b,source,target,at,f:factionOf(b,actor)!};
 }
-for(const owner of [null,'E1'] as const)for(const actor of ['P','E2'] as const)test(`${actor} capture of ${owner??'neutral'} refunds all cooling tactics once`,()=>{
+for(const owner of [null,'E1'] as const)for(const actor of ['P'] as const)test(`${actor} capture of ${owner??'neutral'} refunds all cooling tactics once`,()=>{
  const {b,target,at,f}=assault(owner,true,actor);
  for(const id of ALL_ACTIVE_IDS)f.orders!.readyAt[id]=at+6000;f.orders!.readyAt.supply=at+2000;f.orders!.readyAt.march=0;
  const other=structuredClone(factionOf(b,'E3')!.orders),events=advanceBattle(b,at),capture=events.find(e=>e.type==='capture'&&e.targetId===target.id)!;
@@ -54,7 +52,6 @@ test('guard armour has exact split-hit accounting, multiplicative stacking, phys
 });
 test('guard remainder survives rampart expiry and is cleared on capture; unknown versions are rejected',()=>{
  const {b,c}=guard();c.rampartUntil=1;defendedDamage(b,c,1);const rem=c.defenseCredit;advanceBattle(b,1);assert.equal(c.defenseCredit,rem);
- assert.throws(()=>createBattle('L01',{id:'bad',engagementVersion:1}));assert.throws(()=>createBattle('A01',{id:'bad',ruleRevision:'1.8',engagementVersion:2 as 1}));
  const saved=fresh();saved.engagementVersion=2 as 1;assert.throws(()=>validateBattle(saved));
  const h=assault('E1');h.target.defenseCredit=90;h.target.rampartUntil=h.at+10;h.target.garrison=0;advanceBattle(h.b,h.at);assert.equal(h.target.owner,'P');assert.equal(h.target.defenseCredit,0);assert.equal(h.target.rampartUntil,0);
 });
@@ -64,13 +61,4 @@ test('new combat simulation is deterministic across frame partitions and a seria
  for(const battle of [a,b,c]){assert.ok(applyBattleAction(battle,{kind:'card',faction:'P',sequence:1,cardId:'rampart',targetId:source.id}).ok);assert.ok(applyBattleAction(battle,{kind:'dispatch',faction:'P',sequence:2,sourceId:source.id,targetId:target.id}).ok);}
  advanceSimulation(a,60000);for(let at=17;at<60000;at+=17)advanceSimulation(b,at);advanceSimulation(b,60000);
  advanceSimulation(c,30000);validateBattle(c);const resumed=JSON.parse(JSON.stringify(c)) as Battle;advanceSimulation(resumed,60000);assert.deepEqual(a,b);assert.deepEqual(a,resumed);validateBattle(a);
-});
-test('MF1 records tuning, MD1 and MD2 are rejected',async()=>{
- const data=new Map<string,string>(),s=new GameSession({storage:{async read(k){return data.get(k)??null;},async write(k,v){data.set(k,v);},async remove(k){data.delete(k);}},now:()=>1796263200000,random:()=>.3,notify:()=>{},events:()=>{}});await s.load();s.profile!.tutorialFirstWins=['L01','L02','L03'];s.profile!.firstDragCompleted=true;s.profile!.unlockedCardIds=[...CARD_IDS];
- const code=s.preparationCode()!;assert.ok(code.startsWith('MF1.'));assert.equal(parseCampaign(code)!.engagementVersion,1);assert.equal(s.importCampaign(code),true);assert.ok(await s.startFormal());assert.equal(s.match!.battle.tuningVersion,1);assert.equal(s.match!.battle.engagementVersion,1);assert.deepEqual(campaignFromBattle(s.match!.battle,true),parseCampaign(code));
- const campaign=parseCampaign(code)!;delete campaign.tuningVersion;
- assert.throws(()=>encodeCampaign(campaign));assert.equal(sameCampaign(campaign,s.match!.battle),false);
- delete campaign.engagementVersion;assert.throws(()=>encodeCampaign(campaign));
- for(const prefix of ['MD1','MD2'])assert.equal(parseCampaign(code.replace('MF1',prefix)),null);
- assert.equal(parseCampaign(code.replace('MF1.1.','MF1.2.')),null);
 });

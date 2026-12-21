@@ -7,9 +7,7 @@ import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import {runInNewContext} from 'node:vm';
 import {decodeEnvelope,envelopeFor,SLOT_KEYS} from '../src/app/storage.ts';
-import {encodeCampaign,sameCampaign,parseCampaign} from '../src/core/campaign.ts';
-import {emptyPassives} from '../src/core/config.ts';
-import {freshProfile,syncUnlocks} from '../src/core/progress.ts';
+import {freshProfile} from '../src/core/progress.ts';
 import { ART_SOURCES, CITY_ART_SLOTS, CITY_BADGE_SLOTS } from '../src/render/assets.ts';
 import { artPaths } from '../scripts/city-art.mjs';
 import { checkWechatPackageSize, WECHAT_PACKAGE_LIMIT, WECHAT_TOTAL_LIMIT } from '../scripts/wechat-package.mjs';
@@ -51,23 +49,26 @@ test('WeChat package: rejects links instead of following files outside the outpu
 async function exercisePackagedGame(source:string){
   assert.doesNotMatch(source,/__wxCanvas_/);
   const data=new Map<string,string>();
-  const boot=async(campaign?:string)=>{
+  const boot=async(menu?:{top:number;bottom:number;left?:number},width=390,height=844,slots=data)=>{
     const frames:(()=>void)[]=[],targets=new Map<string,number>();
+    const tops=new Map<string,number>();
     type Touch=(event:{changedTouches:{identifier:number;clientX:number;clientY:number}[]})=>void;
     let start!:Touch,end!:Touch,hide!:()=>void;
     let depth=0,rectangles=0,stops=0;
     const gradient=()=>({addColorStop(){stops++;}});
     const ctx=new Proxy({
-      save(){depth++;},restore(){assert.ok(depth>0);depth--;},fillRect(){rectangles++;},
-      measureText:(s:string)=>({width:s.length*9}),fillText:(s:string,_x:number,y:number)=>targets.set(s,y),
+      save(){depth++;},restore(){assert.ok(depth>0);depth--;},
+      fillRect(_x:number,y:number,w:number,h:number){rectangles++;if(w===208&&h===22)tops.set('reward-band',y);},
+      font:'',measureText:(s:string)=>({width:s.length*9}),
+      fillText(s:string,_x:number,y:number){targets.set(s,y);tops.set(s,y-Number(this.font.match(/([\d.]+)px/)?.[1])/2);},
       createLinearGradient:gradient,createRadialGradient:gradient,
     },{get:(ctx,key)=>Reflect.get(ctx,key)??(()=>{})});
     const wx={
-      getLaunchOptionsSync:()=>({query:{campaign}}),
-      createCanvas:()=>({getContext:()=>ctx}),getWindowInfo:()=>({windowWidth:390,windowHeight:844,pixelRatio:2}),
+      createCanvas:()=>({getContext:()=>ctx}),getWindowInfo:()=>({windowWidth:width,windowHeight:height,pixelRatio:2,safeArea:{top:16,bottom:height-34}}),
+      ...(menu?{getMenuButtonBoundingClientRect:()=>menu}:{}),
       createImage:()=>({width:800,height:600,onload:null as (()=>void)|null,set src(_:string){this.onload?.();}}),
-      getStorageSync:(key:string)=>data.get(key)??'',
-      setStorage(o:{key:string;data:string;success:()=>void}){data.set(o.key,o.data);o.success();},
+      getStorageSync:(key:string)=>slots.get(key)??'',
+      setStorage(o:{key:string;data:string;success:()=>void}){slots.set(o.key,o.data);o.success();},
       removeStorage(){assert.fail('no deletion during normal play');},
       onTouchStart(fn:Touch){start=fn;},onTouchEnd(fn:Touch){end=fn;},onTouchMove(){},onTouchCancel(){},
       onHide(fn:()=>void){hide=fn;},onShow(){},
@@ -75,44 +76,54 @@ async function exercisePackagedGame(source:string){
     runInNewContext(source,{wx,setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>frames.push(fn)});
     const frame=async()=>{
       await new Promise(resolve=>setImmediate(resolve));
-      const draw=frames.shift();assert.ok(draw);targets.clear();draw();
+      const draw=frames.shift();assert.ok(draw);targets.clear();tops.clear();draw();
       assert.equal(depth,0,'Canvas state is restored at the end of the frame');
     };
     await frame();
     assert.ok(rectangles>0&&stops>0&&'fillStyle' in ctx,'the packaged game uses the original Canvas API');
-    return {targets,frame,hide,tap(label:string,x=195){
+    return {targets,tops,frame,hide,tap(label:string,x=195){
       const y=targets.get(label);assert.ok(y!==undefined,`missing packaged control ${label}`);
       const event={changedTouches:[{identifier:1,clientX:x,clientY:y}]};start(event);end(event);
     }};
   };
-  const first=await boot();first.tap('开始首战 · 拖兵夺城');await first.frame();first.hide();await first.frame();
+  for(const [width,left,bottom,shared] of [[390,294,80,true],[320,224,80,false],[390,undefined,80,false],[390,294,90,false]] as const){
+    const host=await boot({top:48,bottom,left},width);
+    host.tap('策略库',width/2);await host.frame();
+    const tabY=host.targets.get('策略库')!;
+    assert.ok(shared?tabY<bottom:tabY>bottom);
+    host.tap('返回',44);await host.frame();
+    host.tap('商店',width*.8);await host.frame();
+    assert.ok(host.targets.get('金币  0')!>bottom);
+  }
+  for(const [width,height,left] of [[390,844,294],[375,812,278],[375,667,278],[360,780,263],[360,780,258]] as const){
+    const menu={top:48,bottom:82,left};
+    const home=await boot(menu,width,height,new Map());
+    assert.ok(home.tops.get('夺城令')!>=menu.bottom);
+    home.tap('策略库',width/2);await home.frame();
+    assert.ok(home.targets.get('策略库')!<menu.bottom,'menu still shares the guide row');
+    for(const won of [false,true]){
+      const now=Date.now(),p=freshProfile(now,'menu'),id='menu-1';
+      p.nextMatchSequence=2;p.wonBefore=won;p.careerWins=Number(won);p.coins=won?11:1;
+      p.latestResult={matchId:id,sides:2,cities:7,atMs:95000,firstWin:won,won,claimed:null,coinsEarned:p.coins};
+      if(won)p.choice={id,options:[{cardId:'barrage',kind:'charges',charges:2},{cardId:'feint',kind:'charges',charges:3},{buffId:'prod',kind:'daily'}]};
+      const result=await boot(menu,width,height,new Map([[SLOT_KEYS[1],JSON.stringify(envelopeFor(p,1,now))]]));
+      assert.ok(result.tops.get(won?'战斗胜利':'战斗失败')!>=menu.bottom);
+      if(!won)continue;
+      result.tap('免费选卡',width/2);await result.frame();
+      assert.ok(result.tops.get('reward-band')!>=menu.bottom);
+    }
+  }
+  const first=await boot();
+  first.tap('开始征战');await first.frame();first.hide();await first.frame();
   const saves=[...data].map(([key,value])=>{assert.ok(SLOT_KEYS.includes(key as typeof SLOT_KEYS[number]));return decodeEnvelope(value);});
   const saved=saves.sort((a,b)=>b.revision-a.revision)[0]!;
-  assert.equal(saved.data.activeMatch?.battle.mapId,'L01');
+  const battle=saved.data.activeMatch!.battle;assert.equal(battle.topology!.version,12);
+  assert.deepEqual(saved.data.strategyLoadout,['feint']);
+  assert.equal(battle.factions.length,2);assert.equal(saved.data.strategies.feint.charges,2);
   const resumed=await boot();
-  assert.ok(resumed.targets.has('继续对战'),'a cold launch can read the packaged game’s saved lesson');
-  const now=Date.now(),profile=freshProfile(now,'chronicle');
-  profile.medals=['diversion'];profile.highlightCounts.diversion=2;
-  profile.firstHighlightAt={diversion:Date.parse('2024-01-01T16:00:00Z')};
-  data.clear();data.set(SLOT_KEYS[1],JSON.stringify(envelopeFor(profile,1,now)));
-  const career=await boot();
-  career.tap('Lv.1 新卒',60);await career.frame();
-  career.tap('名战录',240);await career.frame();
-  for(const text of ['已获 1 / 6','围魏救赵','已获 · 2 次  首次 2024-01-02'])assert.ok(career.targets.has(text),text);
-
-  const challenger=freshProfile(now,'fair');
-  challenger.tutorialFirstWins=['L01','L02','L03'];challenger.firstDragCompleted=true;syncUnlocks(challenger);
-  challenger.passiveLevels.logistics=3;
-  data.clear();data.set(SLOT_KEYS[1],JSON.stringify(envelopeFor(challenger,1,now)));
-  const invite=encodeCampaign({fair:true,engagementVersion:1,tuningVersion:1,aiVersion:2,difficulty:'elite',
-    topology:{version:4,template:'radial',seed:101},durationMs:240000,passives:emptyPassives()});
-  const fair=await boot(invite);assert.ok(fair.targets.has('公平挑战帖'));
-  fair.tap('接受挑战',295);await fair.frame();fair.hide();await fair.frame();
-  const latest=[...data.values()].map(decodeEnvelope).sort((a,b)=>b.revision-a.revision)[0]!.data;
-  assert.equal(latest.activeMatch?.challengeCode,invite);
-  assert.ok(sameCampaign(parseCampaign(invite)!,latest.activeMatch!.battle));
-  assert.equal(latest.passiveLevels.logistics,3);
-  assert.ok((await boot()).targets.has('继续对战'));
+  assert.ok(resumed.targets.has('继续战斗'));
+  resumed.tap('继续战斗');await resumed.frame();
+  assert.ok(resumed.targets.has(`余敌 ${battle.factions.length-1} 家 · 占城 1/${battle.camps.length}`));
 }
 
 test('real repeated builds remove retired images and maps, retain current art, and stay below the preview limit',async t=>{
@@ -142,17 +153,8 @@ test('real repeated builds remove retired images and maps, retain current art, a
     const config=JSON.parse(await readFile(join(output,'game.json'),'utf8'));
     assert.deepEqual(config.subpackages,[{name:WECHAT_SUBPACKAGE_NAME,root:WECHAT_SUBPACKAGE_ROOT+'/'},{name:'audio',root:SOUND_ROOT+'/'}]);
     assert.ok((await readFile(join(output,WECHAT_SUBPACKAGE_ROOT,'game.js'),'utf8')).includes('module.exports'));
-    const entry=await readFile(join(output,config.openDataContext,'index.js'),'utf8');
-    let receive!:(message:unknown)=>void;
-    const clears:number[][]=[];
-    runInNewContext(entry,{wx:{
-      onMessage(callback:typeof receive){receive=callback;},
-      getSharedCanvas:()=>({width:390,height:844,getContext:()=>({clearRect:(...args:number[])=>clears.push(args)})}),
-    }});
-    receive(null);receive({type:'unrelated'});assert.equal(clears.length,0);
-    receive({type:'weekly-score-updated',key:'territory_weekly_v1',weekId:'2026-12-07'});
-    assert.deepEqual(clears,[[0,0,390,844]]);
-    assert.doesNotThrow(()=>runInNewContext(entry,{}));
+    assert.equal(config.openDataContext,undefined);
+    assert.ok(!report.files.some(file=>file.path.includes('weekly-board')));
     for(const source of artPaths){
       const target=SUBPACKAGE_ART_PATHS.includes(source)?join(output,WECHAT_SUBPACKAGE_ROOT,source):join(output,source);
       assert.deepEqual(await readFile(target),await readFile(join(root,source)),'no reduction of artwork quality');

@@ -16,6 +16,26 @@ function drawArrow(c:CanvasRenderingContext2D,x:number,y:number,angle:number,sca
   c.restore();
 }
 
+// The painted tip follows the tangent. Its shadow tracks the ground rather
+// than the parabolic height, including the brief hold after landing.
+export function drawFlightArrow(c:CanvasRenderingContext2D,x:number,y:number,ground:number,dx:number,dy:number,length:number):void{
+  const speed=Math.hypot(dx,dy)||1,tailX=x-dx*length/speed,tailY=y-dy*length/speed;
+  c.save();
+  c.beginPath();c.moveTo(tailX,ground+2-(y-tailY)*.22);c.lineTo(x,ground+2);
+  c.lineWidth=1.6;c.strokeStyle='#35281842';c.stroke();
+  if(length>22){
+    const u=dx/speed,v=dy/speed;
+    c.beginPath();c.moveTo(tailX,tailY);
+    c.quadraticCurveTo(tailX-7*u,tailY-7*v,tailX-13*u,tailY-13*v+3);
+    c.lineWidth=1.5;c.strokeStyle='#E6D0A061';c.stroke();
+  }
+  c.beginPath();c.moveTo(tailX,tailY);c.lineTo(x,y);
+  if(length>22){c.lineWidth=2.6;c.strokeStyle='#392A1EBA';c.stroke();}
+  c.lineWidth=1.4;c.strokeStyle='#D5AF71';c.stroke();
+  drawArrow(c,x,y,Math.atan2(dy,dx),length/136);
+  c.restore();
+}
+
 /** Visual snapshots only. Overflow replaces oldest slots; no gameplay RNG or delayed damage. */
 export class CrossScreenFeedback {
   private readonly shots:Shot[]=Array.from({length:CROSS_SCREEN_LIMIT},()=>({kind:'arrow',at:0,life:0,x:0,y:0,tx:0,ty:0,seed:0,bottom:false,quiet:false}));
@@ -62,9 +82,10 @@ export class CrossScreenFeedback {
       const count=reduced?BARRAGE.armies+1:15;
       for(let i=count-1;i>=0;i--){
         const site=i%sites,victim=site<victims?this.victims[site]:undefined;
-        const p=this.slot(),angle=i*2.39996,r=i<sites||victim?0:5+(i*7)%16;
+        const p=this.slot(),rank=Math.floor(i/5),file=i%5-2;
         p.kind='arrow';p.at=e.atMs;p.life=450;p.x=source.x;p.y=source.y-18;
-        p.tx=victim?.x??target.x+Math.cos(angle)*r;p.ty=victim?.y??target.y-8+Math.sin(angle)*r*.65;
+        p.tx=victim?.x??target.x+(i<sites?0:file*10+(rank-1)*2);
+        p.ty=victim?.y??target.y-8+(i<sites?0:(rank-1)*8);
         p.seed=i;p.primary=i<sites;p.quiet=reduced;
       }
     }else if(e.reason==='feint'){
@@ -76,7 +97,7 @@ export class CrossScreenFeedback {
   }
   /** Only artwork moves. Labels, HUD, coordinate conversion and hit regions stay fixed. */
   shake(clock:number,reduced:boolean):number{
-    const age=clock-this.heatAt;return reduced||age<0||age>=250?0:1.4*(1-age/250)*Math.sin(age*.11);
+    const age=clock-this.heatAt;return reduced||age<0||age>=250?0:.6*(1-age/250)*Math.sin(age*.06);
   }
   drawProjectiles(c:CanvasRenderingContext2D,b:Battle,ox:number,oy:number,k:number,w:number,top:number,bottom:number,reduced:boolean,project?:FieldProjection):void{
     c.save();c.beginPath();c.rect(0,top,w,Math.max(0,bottom-top));c.clip();c.lineCap='round';
@@ -87,36 +108,35 @@ export class CrossScreenFeedback {
       if(quiet&&p.kind==='arrow'&&!p.primary)continue;
       const source=project?.(p.x,p.y);
       const sx=source?.x??ox+p.x*k,sy=p.bottom?bottom:source?.y??oy+p.y*k;
-      const arc=p.kind==='jar'?95:Math.max(36,(sy-ty)*.35+25)+(p.seed*19)%33;
-      const fan=p.kind==='arrow'?((p.seed*7)%15-7)*2.4:0;
+      const rank=Math.floor(p.seed/5),vx=tx-sx,vy=ty-sy;
+      const arc=p.kind==='jar'?70:Math.min(100,Math.max(46,-vy*.31+30))+rank*8;
+      // Open each file perpendicular to the flight path. The fan closes
+      // at both ends so a real hit never moves away from its receipt.
+      const fan=p.kind==='arrow'?(p.seed%5-2)*10/(Math.hypot(vx,vy)||1):0;
+      const bendX=-vy*fan,bendY=vx*fan;
       c.save();
       if(quiet){
-        c.globalAlpha=.65;c.strokeStyle=p.kind==='jar'?'#DB8C57':'#EFE0B7';c.lineWidth=1.5;c.beginPath();
+        c.globalAlpha*=.72;c.strokeStyle=p.kind==='jar'?'#BB6944':'#DEC591';c.lineWidth=1.5;c.beginPath();
         if(p.kind==='arrow'){
           c.ellipse(tx,ty,9,5,0,0,Math.PI*2);c.stroke();
-          c.globalAlpha=1;
-          drawArrow(c,tx,ty,Math.atan2(ty-sy+4*arc,tx-sx-4*fan),.16);
+          drawArrow(c,tx,ty,Math.atan2(vy+4*(arc-bendY),vx-4*bendX),.16);
         }else{c.ellipse(tx,ty+8,26,12,0,0,Math.PI*2);c.stroke();}
       }else{
-        const delay=p.kind==='arrow'&&!p.primary?12+p.seed%5*14:0,flight=p.kind==='arrow'?BARRAGE_FLIGHT_MS:250,t=(age-delay)/flight;
+        const delay=p.kind==='arrow'&&!p.primary?rank*40+(p.seed%5)*2:0,flight=p.kind==='arrow'?BARRAGE_FLIGHT_MS:250,t=(age-delay)/flight;
         if(t>=0&&t<1){
-          const x=sx+(tx-sx)*t+4*fan*t*(1-t),y=sy+(ty-sy)*t-4*arc*t*(1-t);
-          const dx=tx-sx+4*fan*(1-2*t),dy=ty-sy-4*arc*(1-2*t),length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
-          c.globalAlpha*=.64;c.strokeStyle=p.kind==='arrow'?'#C64810':'#F7A450';c.lineWidth=3;
-          const tail=p.kind==='arrow'?32:22;
-          c.beginPath();c.moveTo(x-ux*tail,y-uy*tail);c.lineTo(x,y);c.stroke();
+          const parabolic=4*t*(1-t),slope=4*(1-2*t);
+          const x=sx+vx*t+bendX*parabolic,ground=sy+vy*t+bendY*parabolic,y=ground-arc*parabolic;
+          const dx=vx+bendX*slope,dy=vy+(bendY-arc)*slope;
           if(p.kind==='arrow'){
-            c.globalAlpha=1;c.strokeStyle='#FFE6A0';c.lineWidth=1.6;c.stroke();
-            drawArrow(c,x,y,Math.atan2(dy,dx),.19);
+            drawFlightArrow(c,x,y,ground+14*(1-t),dx,dy,26);
+          }else{
+            c.fillStyle='#281B124D';c.beginPath();c.ellipse(x,ground+3,6,2.5,0,0,Math.PI*2);c.fill();
+            c.translate(x,y);c.rotate(t*1.45-.6);drawArt(c,'card-feint',-9,-11,18,21);
           }
-          else {c.globalAlpha=1;drawArt(c,'card-feint',x-9,y-10,18,18);}
         }else if(t>=1){
           const q=(age-delay-flight)/(p.life-delay-flight);c.globalAlpha*=1-q;
-          if(p.kind==='jar'){c.strokeStyle='#EB7541';c.lineWidth=2;c.beginPath();c.ellipse(tx,ty+4,16+q*30,7+q*14,0,0,Math.PI*2);c.stroke();}
-          else if(p.primary){
-            c.strokeStyle='#FFDE91';c.lineWidth=2-q;c.beginPath();c.ellipse(tx,ty,4+14*q,2+7*q,0,0,Math.PI*2);c.stroke();
-          }
-          else {c.fillStyle='#FFF1A1';c.beginPath();c.arc(tx,ty,2.4*(1-q),0,Math.PI*2);c.fill();}
+          if(p.kind==='jar'){c.strokeStyle='#B46440';c.lineWidth=1.5;c.beginPath();c.ellipse(tx,ty+4,16+q*22,7+q*10,0,0,Math.PI*2);c.stroke();}
+          else drawFlightArrow(c,tx,ty,ty,vx-4*bendX,vy+4*(arc-bendY),15);
         }
       }c.restore();
     }c.restore();
@@ -130,7 +150,7 @@ export class CrossScreenFeedback {
       else{
         c.translate(w/2,h/2);c.scale(w/2,h/2);
         if(!this.glow||this.glowContext!==c||this.glowWidth!==w||this.glowHeight!==h){this.glow=c.createRadialGradient(0,0,.65,0,0,1.42);this.glow.addColorStop(0,'#B95B3000');this.glow.addColorStop(.4,'#9C150DCC');this.glow.addColorStop(1,'#CA321B');this.glowContext=c;this.glowWidth=w;this.glowHeight=h;}
-        c.globalAlpha*=Math.max(decisive?.23+.09*Math.sin(b.gameMs/360):0,heat?.24*(1-heatAge/250):0);c.fillStyle=this.glow;
+        c.globalAlpha*=Math.max(decisive?.14+.03*Math.sin(b.gameMs/600):0,heat?.16*(1-heatAge/250):0);c.fillStyle=this.glow;
         // Feather the 24px clip inward; a single clipped fill would leave a hard rectangular seam.
         const alpha=c.globalAlpha;
         for(let i=0;i<12;i++){const dx=i*4/w,dy=i*4/h,sx=4/w,sy=4/h;c.globalAlpha=alpha*(1-i/12)**2;

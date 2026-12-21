@@ -1,10 +1,13 @@
-import type { SkinId } from '../core/cosmetics.ts';
+import { roadPoint, roadAngle, traceRoad } from './road-curve.ts';
+export { roadPoint } from './road-curve.ts';
 import type { Battle, BattleEvent, FactionId, Point, TroopType } from '../core/types.ts';
 import type { Rect } from './battle-presentation.ts';
 import {drawArt} from './assets.ts';
 import {roadKind} from '../core/topology.ts';
 import {linkedShips,SPREAD} from '../core/chibi.ts';
 import { battleMap } from '../core/maps.ts';
+import { drawFlightArrow } from './cross-screen-feedback.ts';
+import { CITY_FLIGHT_MS } from './vfx-budget.ts';
 import { arrow, factionColor, marchingSoldier } from './art.ts';
 
 export function tacticalDuration(type:BattleEvent['type']):number {
@@ -30,13 +33,6 @@ export function roadSegment(from:Point,to:Point,padding:number,fromArrow?:Rect,t
   const available=Math.max(0,length-2*padding-1);
   const a=Math.min(start,padding+available),z=Math.min(end,2*padding+available-a);
   return {from:{x:from.x+x*a,y:from.y+y*a},to:{x:to.x-x*z,y:to.y-y*z}};
-}
-
-// Orient the normal consistently, even if fire travels in the opposite direction.
-export function roadPoint(a:Point,b:Point,t:number,chain=false):Point{
-  const dx=b.x-a.x,dy=b.y-a.y;
-  const bend=4*t*(1-t)*(chain?.052:.063)*((dy||dx)>0?1:-1);
-  return {x:a.x+t*dx-dy*bend,y:a.y+t*dy+dx*bend};
 }
 
 type Fuse={point:Point;due:number;smoke?:number};
@@ -82,11 +78,12 @@ export class ChainFire{
   }
 }
 
-export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'|'fireWarnings'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1):void {
+export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevision'|'mapId'|'topology'|'fireWarnings'>&{camps:ReadonlyArray<Point&{id:string}>},point:(p:Point)=>Point,selectedId:string|null,scale=1,selectedOnly=false):void {
   if(!Number.isFinite(scale)||scale<=0)return;
   const camps=new Map(b.camps.map(c=>[c.id,c]));
   ctx.save();ctx.setLineDash([]);ctx.lineCap='round';
   for(const [a,z] of battleMap(b).roads){
+    if(selectedOnly&&a!==selectedId&&z!==selectedId)continue;
     const source=camps.get(a),target=camps.get(z);if(!source||!target)continue;
     const from=point(source),to=point(target),dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
     if(!Number.isFinite(length)||length<1)continue;
@@ -96,6 +93,10 @@ export function drawRoads(ctx:CanvasRenderingContext2D,b:Pick<Battle,'ruleRevisi
     const material=chain?'iron-chain':kind==='plain'?'road-dirt':`road-${kind}` as const;
     const width=(chain?10:kind==='mountain'?11:kind==='post'?17:14)*scale;
     ctx.save();ctx.globalAlpha*=chain||active?1:kind==='plain'?.77:.93;
+    if(!chain&&!ferry&&!selectedOnly){
+      traceRoad(ctx,from,to);ctx.lineWidth=width+2*scale;ctx.strokeStyle='#54432C25';ctx.stroke();
+      ctx.lineWidth=width;ctx.strokeStyle='#C4A47835';ctx.stroke();
+    }
     let p=from;
     const slices=6;
     if(ferry)ctx.setLineDash([4,4]);
@@ -133,20 +134,26 @@ export function marchGuideGeometry(head:Point,target:Point,fullRoute:boolean):{f
   if(end-start<8)return null;
   return {from:{x:head.x+ux*start-uy*3,y:head.y+uy*start+ux*3},to:{x:head.x+ux*end-uy*3,y:head.y+uy*end+ux*3},angle:Math.atan2(dy,dx),length:end-start};
 }
-export function drawMarchGuide(c:CanvasRenderingContext2D,head:Point,target:Point,faction:FactionId,clock:number,reduced:boolean,hastened:boolean,fullRoute:boolean):void{
+export function drawMarchGuide(c:CanvasRenderingContext2D,head:Point,target:Point,faction:FactionId,clock:number,reduced:boolean,hastened:boolean,fullRoute:boolean,origin=head,t=0,chain=false):void{
   const line=marchGuideGeometry(head,target,fullRoute);if(!line||!Number.isFinite(clock))return;
-  c.save();c.translate(line.from.x,line.from.y);c.rotate(line.angle);c.lineCap='round';c.lineJoin='round';
+  const span=Math.hypot(target.x-origin.x,target.y-origin.y);
+  const lo=t+17/span,hi=Math.min(1-31/span,lo+line.length/span);
+  if(hi<=lo)return;
+  c.save();c.lineCap='round';c.lineJoin='round';
+  c.translate(-Math.sin(line.angle)*2,Math.cos(line.angle)*2);
   if(fullRoute){
-    c.strokeStyle='#33291F';c.globalAlpha*=.23;c.lineWidth=3;c.beginPath();c.moveTo(0,0);c.lineTo(line.length,0);c.stroke();
-    c.globalAlpha/=.23;c.globalAlpha*=.55;c.strokeStyle='#DCC28E';c.lineWidth=1;c.setLineDash([3,5]);c.beginPath();c.moveTo(0,0);c.lineTo(line.length,0);c.stroke();c.setLineDash([]);c.globalAlpha/=.55;
+    traceRoad(c,origin,target,lo,hi,chain);c.strokeStyle='#33291F55';c.lineWidth=3;c.stroke();
+    c.strokeStyle='#ECD19DAA';c.lineWidth=1;c.setLineDash([3,5]);c.stroke();c.setLineDash([]);
   }
-  const marks=Math.min(fullRoute?5:2,Math.max(1,Math.floor(line.length/28)));
+  const marks=Math.min(fullRoute?4:2,Math.max(1,Math.floor(line.length/32)));
   for(let i=0;i<marks;i++){
-    const x=marks===1?line.length*.5:5+(line.length-10)*i/(marks-1),phase=reduced?1:.78+.22*Math.cos(clock/(hastened?105:190)-i*1.3);
-    c.save();c.globalAlpha*=phase*(fullRoute?.95:.65);c.strokeStyle='#392A20';c.lineWidth=4;c.beginPath();
-    c.moveTo(x-5,-5);c.lineTo(x,0);c.lineTo(x-5,5);
-    if(hastened){c.moveTo(x,-5);c.lineTo(x+5,0);c.lineTo(x,5);}c.stroke();
-    c.strokeStyle='#EED5A4';c.lineWidth=3;c.stroke();c.strokeStyle=factionColor(faction);c.lineWidth=1.4;c.stroke();c.restore();
+    const u=lo+(hi-lo)*(i+.5)/marks,p=roadPoint(origin,target,u,chain);
+    const phase=reduced?1:.86+.14*Math.cos(clock/(hastened?135:230)-i*1.3);
+    c.save();c.translate(p.x,p.y);c.rotate(roadAngle(origin,target,u,chain));
+    c.globalAlpha*=phase*(fullRoute?.88:.65);c.strokeStyle='#392A20';c.lineWidth=4;c.beginPath();
+    c.moveTo(-4,-4);c.lineTo(0,0);c.lineTo(-4,4);
+    if(hastened){c.moveTo(0,-4);c.lineTo(4,0);c.lineTo(0,4);}c.stroke();
+    c.strokeStyle='#EED5A4';c.lineWidth=2.7;c.stroke();c.strokeStyle=factionColor(faction);c.lineWidth=1.3;c.stroke();c.restore();
   }
   c.restore();
 }
@@ -162,10 +169,10 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
     // Advance by displacement, including capped speeds and mid-road replans.
     const cycle=walked/(hastened?12:16);
     if(hastened){
-      ctx.save();ctx.strokeStyle='#FFE5A1';ctx.lineWidth=2;const base=ctx.globalAlpha;
+      ctx.save();ctx.strokeStyle='#F1DBAE';ctx.lineWidth=1.3;const base=ctx.globalAlpha;
       for(let i=0;i<3;i++){
         const t=(cycle+i/3)%1;
-        ctx.globalAlpha=base*(.32+.62*Math.sin(t*Math.PI));ctx.beginPath();
+        ctx.globalAlpha=base*(.14+.4*Math.sin(t*Math.PI));ctx.beginPath();
         ctx.moveTo(-5-t*16,(i-1)*11);
         ctx.quadraticCurveTo(-25-t*19,(i-1)*18,-38-rear*.7-t*30,(i-1)*15);ctx.stroke();
       }
@@ -175,7 +182,7 @@ export function marchTrail(ctx:CanvasRenderingContext2D,p:Point,angle:number,fac
     const opacity=ctx.globalAlpha;
     for(let i=0;i<3;i++){
       const t=(cycle+i/3)%1;
-      ctx.globalAlpha=opacity*(hastened?.62:.42)*(1-t);
+      ctx.globalAlpha=opacity*(hastened?.34:.18)*(1-t);
       ctx.beginPath();
       ctx.ellipse(-10-rear-t*(hastened?34:20),(i%2?1:-1)*(3+t*5),
         hastened?3+t*6:1.2+t*1.8,hastened?1.5+t*3:1+t*.8,0,0,Math.PI*2);
@@ -196,19 +203,20 @@ export function upgradeAccent(ctx:CanvasRenderingContext2D,p:Point,tier:number,s
   if(!reduced){
     const top=p.y-78*scale*progress;
     const light=ctx.createLinearGradient(p.x,top,p.x,p.y);
-    light.addColorStop(0,'#FFE49500');light.addColorStop(.75,'#FFCA51AE');light.addColorStop(1,'#FFCC5500');
+    light.addColorStop(0,'#DEC28900');light.addColorStop(.75,'#FFCB62B0');light.addColorStop(1,'#B1864E00');
     ctx.save();ctx.globalAlpha*=1-t;ctx.fillStyle=light;ctx.fillRect(p.x-21*scale,top,42*scale,p.y-top);ctx.restore();
   }
   ctx.globalAlpha=alpha*(reduced?.10:.16*(1-t));ctx.fillStyle='#C5A36B';ctx.fill();
   ctx.globalAlpha=alpha*(reduced?.8:1-t*t);
-  ctx.strokeStyle='#A26523';ctx.lineWidth=reduced?2:4-2*t;ctx.stroke();
-  ctx.strokeStyle=tier===3?'#FFF0A1':'#FFD47A';ctx.lineWidth=reduced?1:2.5-1.5*t;ctx.stroke();
+  if(!reduced){ctx.shadowColor='#FFAE26';ctx.shadowBlur=8*scale;}
+  ctx.strokeStyle='#B96A0B';ctx.lineWidth=reduced?2:5-2*t;ctx.stroke();
+  ctx.strokeStyle=tier===3?'#FFFBD2':'#FFE77B';ctx.lineWidth=reduced?1:2.5-1.5*t;ctx.stroke();
   ctx.restore();
 }
 
 export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arrival'|'capture',p:Point,other:Point|null,faction:FactionId,age:number,reduced:boolean,crowded:boolean,assault?:{troop:TroopType;count:number;charged?:boolean;defender?:FactionId|null;defenderTroop?:TroopType;captured?:boolean;survivors?:number}):void {
-  const duration=tacticalDuration(kind);if(age<0||age>=duration)return;
-  const t=age/duration,phase=reduced?.5:t,angle=other?Math.atan2(p.y-other.y,p.x-other.x):0;
+  const duration=tacticalDuration(kind);if(!Number.isFinite(age+p.x+p.y)||age<0||age>=duration)return;
+  const t=age/duration,phase=reduced?.5:t,angle=other?roadAngle(other,p,1):0;
   ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.globalAlpha*=reduced?1:Math.min(1,(1-t)*3);
   const opacity=ctx.globalAlpha;
   ctx.strokeStyle=factionColor(faction);
@@ -244,54 +252,46 @@ export function tacticalAccent(ctx:CanvasRenderingContext2D,kind:'dispatch'|'arr
       const still=reduced||crowded,u=still?.52:Math.min(1,age/220);
       if(u===1){ctx.restore();return;}
       ctx.globalAlpha*=still?.9:1-u*u;
-      ctx.strokeStyle='#FFE5A1';ctx.lineWidth=still?2:4-3*u;
+      ctx.strokeStyle='#D2B07B';ctx.lineWidth=still?1.5:2.3-1.5*u;
       ctx.beginPath();ctx.ellipse(0,0,5+u*13,12+u*17,0,0,Math.PI*2);ctx.stroke();
       if(!still){
-        ctx.fillStyle='#F8D79E';
+        ctx.fillStyle='#CCAA77';ctx.globalAlpha*=.45;
         for(let i=0;i<4;i++){
           const side=i%2?1:-1;
           ctx.beginPath();ctx.ellipse(3+u*(i<2?22:12),side*(6+u*(i<2?10:22)),3+u*6,2+u*3,side*.45,0,Math.PI*2);ctx.fill();
         }
       }
     }else{
-      // A directional impact silhouette reads at phone size; the real resolution has already happened.
-      ctx.scale(assault?1:1.35,assault?1:1.35);
+      // Keep the contact near the gate. The active exchange already has soldiers and sparks.
       const contact=age>=120&&age<280;
-      const recoil=reduced||!contact?0:Math.sin(Math.PI*(age-120)/160)*4;
-      const approach=reduced?0:age<120?12*(1-age/120):age>=280?6*(age-280)/270:0;
-      ctx.strokeStyle='#B58B47';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(0,4,13+phase*5,8+phase*3,0,0,Math.PI*2);ctx.stroke();
-      // Two readable steel blades meet once at the real arrival point.
-      for(const side of assault&&!reduced&&!crowded?[]:[-1,1]){
-        const blade=()=>{ctx.beginPath();ctx.moveTo(-9-recoil,side*(10+approach));ctx.lineTo(9+recoil,-side*(10-approach));};
-        ctx.strokeStyle='#493E30';ctx.lineWidth=5;blade();ctx.stroke();
-        ctx.strokeStyle='#F9EBCB';ctx.lineWidth=3;blade();ctx.stroke();
-        ctx.strokeStyle='#BD873D';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(-12,side*6);ctx.lineTo(-5,side*13);ctx.stroke();
+      ctx.strokeStyle='#A87E46';ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.ellipse(0,4,11+phase*4,6+phase*3,0,0,Math.PI*2);ctx.stroke();
+      if(!assault||reduced||crowded){
+        ctx.save();ctx.rotate(-direction);
+        drawArt(ctx,'fx-arrival',-10,-16,20,20);
+        ctx.restore();
       }
-      if(!reduced&&!crowded&&contact){
-        ctx.save();ctx.globalAlpha*=.55;ctx.fillStyle='#FFF1BF';ctx.beginPath();
-        for(let i=0;i<12;i++){const a=i*Math.PI/6,r=i%2?6:19;const x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();ctx.fill();ctx.restore();
-        // Real assaults have a single burst in BattleParticles at the contact point.
-        if(!assault){
-          ctx.strokeStyle='#DFAB4E';ctx.lineWidth=2;
-          for(const [sx,sy]of [[-1,-1],[1,-1],[1,1]] as const){const r=7+phase*7;ctx.beginPath();ctx.moveTo(sx*r,sy*r*.8);ctx.lineTo(sx*(r+4),sy*(r+4)*.8);ctx.stroke();}
+      if(!assault&&!reduced&&!crowded&&contact){
+        ctx.strokeStyle='#DFAB4E';ctx.lineWidth=1.5;
+        for(let i=0;i<3;i++){
+          const sx=i===0?-1:1,sy=i===2?1:-1,r=5+phase*7;
+          ctx.beginPath();ctx.moveTo(sx*r,sy*r*.8);ctx.lineTo(sx*(r+4),sy*(r+4)*.8);ctx.stroke();
         }
       }
     }
-    if(kind==='arrival'&&!assault?.charged&&age>=120&&!reduced&&!crowded){const settle=(age-120)/430;ctx.fillStyle='#C2AA7B';ctx.globalAlpha*=.48*(1-settle);for(let i=0;i<2;i++){ctx.beginPath();ctx.arc(-7-settle*10,(-1+i*2)*(5+settle*6),2+settle*4,0,Math.PI*2);ctx.fill();}}
+    if(kind==='arrival'&&!assault?.charged&&age>=120&&!reduced&&!crowded){const settle=(age-120)/430;ctx.fillStyle='#C2AA7B';ctx.globalAlpha*=.35*(1-settle);for(let i=0;i<2;i++){ctx.beginPath();ctx.arc(-7-settle*10,(-1+i*2)*(5+settle*6),2+settle*4,0,Math.PI*2);ctx.fill();}}
   }
   ctx.restore();
 }
 
-export function shotAccent(ctx:CanvasRenderingContext2D,from:Point,to:Point,faction:FactionId|null,age:number,volley:boolean,reduced:boolean,crowded:boolean,skin?:SkinId):void {
+export function shotAccent(ctx:CanvasRenderingContext2D,from:Point,to:Point,faction:FactionId|null,age:number,volley:boolean,reduced:boolean,crowded:boolean):void {
   if(![from.x,from.y,to.x,to.y,age].every(Number.isFinite)||age<0||age>=300)return;
-  const t=reduced?.8:Math.min(1,age/240),dx=to.x-from.x,dy=to.y-from.y;
-  const playerSkin=faction==='P'&&volley&&skin&&skin!=='iron'?skin:undefined;
-  const shaftColor=playerSkin==='ember'?'#FF7A33':playerSkin==='silver'?'#DDFBFF':playerSkin==='obsidian'?'#F2CA72':playerSkin==='dragon'?'#FFE47A':'#e6c47b';
-  const wakeColor=playerSkin==='ember'?'#FFE082':playerSkin==='silver'?'#7ED9F5':playerSkin==='obsidian'?'#9E783A':playerSkin==='dragon'?'#FF6B35':shaftColor;
+  const t=reduced?.8:Math.min(1,age/CITY_FLIGHT_MS.volley),dx=to.x-from.x,dy=to.y-from.y;
+  const count=volley&&!crowded?5:1;
   ctx.save();ctx.globalAlpha*=reduced?.7:Math.min(1,(300-age)/60);ctx.lineCap='round';
-  for(let i=0;i<(volley&&!crowded?5:1);i++){
-    const offset=volley?(i-2)*3:0,lift=volley?28:5;
-    ctx.save();ctx.strokeStyle=wakeColor;ctx.globalAlpha*=playerSkin?.34:.2;ctx.lineWidth=playerSkin?1.4:1;ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.quadraticCurveTo((from.x+to.x)/2,(from.y+to.y)/2-lift*2+offset,to.x+offset,to.y);ctx.stroke();ctx.restore();
-    const tail=Math.max(0,t-Math.min(.12,18/(Math.hypot(dx,dy)+90)));ctx.strokeStyle=shaftColor;ctx.lineWidth=playerSkin?2.1:1.6;ctx.beginPath();ctx.moveTo(from.x+dx*tail+offset*tail,from.y+dy*tail-lift*Math.sin(tail*Math.PI));ctx.lineTo(from.x+dx*t+offset*t,from.y+dy*t-lift*Math.sin(t*Math.PI));ctx.stroke();
+  for(let i=0;i<count;i++){
+    const lane=i-(count-1)/2,lift=volley?27+lane*3:14;
+    const x=from.x+(dx+lane*5)*t,ground=from.y+dy*t;
+    drawFlightArrow(ctx,x,ground-4*lift*t*(1-t),ground,dx+lane*5,dy-4*lift*(1-2*t),16);
   }ctx.restore();
 }

@@ -23,7 +23,7 @@ function drawing(){
 }
 
 for(const id of Object.keys(MAPS) as (keyof typeof MAPS)[])test(`${id}: every real road follows a reversible curved texture strip, with no invented branch or state mutation`,()=>{
-  const b=createBattle(id,{id:'roads-art',firstDragCompleted:true}),before=JSON.stringify(b);
+  const b=createBattle(id,{id:'roads-art'}),before=JSON.stringify(b);
   for(const scale of [.6,1,1.15]){
     const d=drawing(),point=(p:{x:number;y:number})=>({x:p.x*scale,y:p.y*scale});drawRoads(d.ctx,b,point,null,scale);d.balanced();
     const edges=MAPS[id].roads;

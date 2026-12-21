@@ -1,16 +1,20 @@
 import type { ActiveCardId, Battle, BattleEvent, Point } from '../core/types.ts';
 import type { FieldProjection } from './field-projection.ts';
+import { roadEndpoints } from '../core/maneuvers.ts';
+import type {Rect} from './battle-presentation.ts';
 import { armyPosition } from '../core/geometry.ts';
 import { CARDS } from '../core/progress.ts';
 import { displayFont } from './typography.ts';
+import { drawInkWash } from './courtyard-ui.ts';
 import { drawArt } from './assets.ts';
+import { drawFlightArrow } from './cross-screen-feedback.ts';
+import { roadAngle } from './road-curve.ts';
 import { COMBOS, COMBO_RULES, type ComboId } from '../core/strategy-combos.ts';
 
 export type SpectacleTier = 1 | 2 | 3;
 interface ActiveSpectacle {
   tier: SpectacleTier;
   title: string;
-  subtitle: string;
   kind: ActiveCardId | ComboId;
   target: Point;
   origin?: Point;
@@ -22,48 +26,50 @@ interface ActiveSpectacle {
 
 const HEAVY_CARDS = new Set<string>(['barrage', 'feint', 'rampart']);
 const PALETTE: Record<string, [string, string]> = {
-  firestorm: ['#FF5E2B', '#FFE17D'],
-  raid: ['#FF6B35', '#FFD870'],
-  fortress: ['#F5C963', '#8ED3FF'],
-  muster: ['#FFDB75', '#9DF2AE'],
-  cutoff: ['#FF7A38', '#9BF0D0'],
-  return: ['#8CE8FF', '#FFE38A'],
-  relief: ['#8CE8FF', '#FFE38A'],
-  barrage: ['#FF9642', '#FFE89E'],
-  feint: ['#F05528', '#FFC66B'],
-  rampart: ['#F2C96B', '#8ED0F5'],
-  mobilize: ['#F5CF72', '#FFF2BF'],
-  supply: ['#8BE89C', '#FFE694'],
-  march: ['#7AE5C2', '#FFE599'],
-  ambush: ['#7BE0B8', '#FFD978'],
-  recall: ['#8CD8F8', '#FFE499'],
+  firestorm: ['#BD7249', '#E4BC8C'],
+  raid: ['#BA7751', '#E9C58D'],
+  fortress: ['#BE955F', '#E7C789'],
+  muster: ['#BF985C', '#EAD6A6'],
+  cutoff: ['#9F965E', '#CEBD8B'],
+  return: ['#A1AA8E', '#EBD7A5'],
+  barrage: ['#B78D58', '#EED6AA'],
+  feint: ['#BA6242', '#F0CAA1'],
+  rampart: ['#BF955C', '#EAD3A6'],
+  mobilize: ['#BC8E54', '#EDD8A4'],
+  supply: ['#A8AD78', '#E9D7A7'],
+  march: ['#B59669', '#EBD8AE'],
+  ambush: ['#9C9863', '#E8CF9D'],
+  recall: ['#BE9A59', '#EED9A5'],
 };
 
 const FINISH_MS=1200;
 export const COMBO_TAB_HEIGHT=28;
+export const COMPACT_COMBO_TAB_HEIGHT=16;
 
 /** The tab and the moving border stay inside a single card's hit region. */
-export function drawComboTab(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,name:string,remaining:number,clock:number,reduced:boolean):void{
-  const pulse=reduced?1:.5+.5*Math.sin(clock/150),top=y-COMBO_TAB_HEIGHT;
-  const width=w-3,height=h+COMBO_TAB_HEIGHT-1;
+export function drawComboTab(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,name:string,remaining:number,clock:number,reduced:boolean,tabHeight=COMBO_TAB_HEIGHT):void{
+  const top=y-tabHeight;
+  const width=w-3,height=h+tabHeight-1;
   c.save();
-  c.shadowColor='#FFAA19';c.shadowBlur=reduced?0:4+pulse*9;
-  c.strokeStyle='#FFC446';c.lineWidth=2+pulse;c.strokeRect(x+1.5,top+1,width,height);
-  c.shadowBlur=0;
+  c.strokeStyle='#D8B075';c.lineWidth=1.5;c.strokeRect(x+1.5,top+1,width,height);
   const gold=c.createLinearGradient(0,top,0,y);
-  gold.addColorStop(0,'#FFF5B5');gold.addColorStop(.5,'#FFCC54');gold.addColorStop(1,'#E78D23');
-  c.fillStyle=gold;c.fillRect(x+1.5,top+1,width,COMBO_TAB_HEIGHT-1);
+  gold.addColorStop(0,'#E5CCA1');gold.addColorStop(.5,'#DCC094');gold.addColorStop(1,'#B98E54');
+  c.fillStyle=gold;c.fillRect(x+1.5,top+1,width,tabHeight-1);
   if(!reduced){
     const length=width+height;
-    c.setLineDash([length*.24,length*.76]);c.lineDashOffset=-(clock%950)/950*length;
-    c.strokeStyle='#FFFFE2';c.lineWidth=2.2;c.strokeRect(x+1.5,top+1,width,height);
+    c.setLineDash([length*.16,length*.84]);c.lineDashOffset=-(clock%2400)/2400*length;
+    c.strokeStyle='#F6E5BA';c.lineWidth=1.5;c.strokeRect(x+1.5,top+1,width,height);
     c.setLineDash([]);
   }
   c.fillStyle='#491B07';c.textAlign='center';c.textBaseline='middle';
-  c.font='bold 11px sans-serif';c.fillText('可连携·',x+w/2,top+8,width-2);
-  c.font='bold 13px sans-serif';c.fillText(name,x+w/2,top+21,width-2);
+  if(tabHeight===COMPACT_COMBO_TAB_HEIGHT){
+    c.font='bold 12px sans-serif';c.fillText(name,x+w/2,top+tabHeight/2+1,width-2);
+  }else{
+    c.font='bold 11px sans-serif';c.fillText('可连携·',x+w/2,top+8,width-2);
+    c.font='bold 13px sans-serif';c.fillText(name,x+w/2,top+21,width-2);
+  }
   c.fillStyle='#472209';c.fillRect(x+2,y+h-4,w-4,3);
-  c.fillStyle='#FFF19A';c.fillRect(x+2,y+h-4,(w-4)*remaining,3);
+  c.fillStyle='#D7BD85';c.fillRect(x+2,y+h-4,(w-4)*remaining,3);
   c.restore();
 }
 
@@ -84,21 +90,36 @@ export class ComboCinematic {
       if (!Number.isFinite(e.atMs) || e.atMs < 0 || e.atMs > b.gameMs || e.id <= this.seen) continue;
       this.seen = e.id;
       if (b.gameMs - e.atMs > 600) continue;
-      if(!e.combo&&e.type!=='card')continue;
+      const march=e.type==='dispatch'&&e.reason==='march';
+      if(!e.combo&&e.type!=='card'&&!march)continue;
       const camp = b.camps.find(c => c.id === e.targetId);
-      const target = camp ? { x: camp.x, y: camp.y } : e.position ?? { x: 180, y: 260 };
+      let target:Point = camp ? { x: camp.x, y: camp.y } : e.position ?? { x: 180, y: 260 };
+      let direction:Point|undefined;
+      if(march&&camp){
+        const start=b.camps.find(c=>c.id===e.sourceId);
+        if(start){target={x:start.x,y:start.y};direction={x:camp.x,y:camp.y};}
+      }else if(e.reason==='ambush'&&e.targetId){
+        const road=roadEndpoints(b,e.targetId);
+        if(road){
+          const [a,z]=road.map(id=>b.camps.find(c=>c.id===id)!);
+          if(a&&z)target={x:(a.x+z.x)/2,y:(a.y+z.y)/2};
+        }
+      }else if(e.reason==='recall'&&!e.combo){
+        const army=b.armies.find(a=>a.id===e.targetId);
+        if(army){target=armyPosition(army,e.atMs);direction=army.to;}
+      }
 
       // Tier 3: Auto-triggered Combo Ultimate (highest priority; queue if another Tier 3 is mid-flight)
       if (e.combo && e.combo in COMBOS) {
         const recall=e.combo==='return'&&b.armies.find(a=>a.id===e.sourceId);
         const arrival=e.combo==='raid'&&events.find(a=>a.type==='arrival'&&a.targetId===e.targetId&&a.faction===e.faction);
-        const start=arrival&&b.camps.find(c=>c.id===arrival.sourceId);
+        const source=arrival?arrival.sourceId:e.reason==='barrage'?e.sourceId:undefined;
+        const start=source&&b.camps.find(c=>c.id===source);
         const origin=recall?armyPosition(recall,e.atMs):start?{x:start.x,y:start.y}:undefined;
-        const [accent, secondary] = PALETTE[e.combo] ?? ['#FF6B35', '#FFE17D'];
+        const [accent, secondary] = PALETTE[e.combo] ?? ['#B8905C', '#EBD4A0'];
         const next: ActiveSpectacle = {
           tier: 3,
           title: COMBOS[e.combo][0],
-          subtitle: '合击绝技',
           kind: e.combo,
           target,origin,
           atMs: e.atMs,
@@ -115,16 +136,15 @@ export class ComboCinematic {
       }
 
       // Tier 1 / Tier 2: Player strategy cast
-      if (e.type === 'card' && e.faction === 'P' && e.reason && e.reason in CARDS) {
+      if ((e.type === 'card'||march) && e.faction === 'P' && e.reason && e.reason in CARDS) {
         const tier: SpectacleTier = HEAVY_CARDS.has(e.reason) ? 2 : 1;
         if (this.active && this.active.tier === 3 && b.gameMs - this.active.atMs < this.active.durationMs) continue;
-        const [accent, secondary] = PALETTE[e.reason] ?? ['#F5CF72', '#FFE8A6'];
+        const [accent, secondary] = PALETTE[e.reason] ?? ['#B8905C', '#EBD4A0'];
         this.active = {
           tier,
           title: CARDS[e.reason as ActiveCardId].name,
-          subtitle: tier === 2 ? '重策临阵' : '军令既出',
           kind: e.reason as ActiveCardId,
-          target,
+          target,origin:direction,
           atMs: e.atMs,
           durationMs: 800,
           accent,
@@ -156,12 +176,72 @@ export class ComboCinematic {
     this.advance(gameMs);
     if (reduced || !this.active) return 0;
     const age = gameMs - this.active.atMs;
-    const ultimate=this.active.tier===3,life=ultimate?150:300;
-    if(age<0||age>=life||this.active.tier===1)return 0;
-    return (ultimate?5.6:1.4)*(1-age/life)*Math.sin(age*.14);
+    if(age<0||age>=150)return 0;
+    // Strike on the first rendered frame, then let the field settle under the title.
+    if(this.active.tier===3)return 1.5*(1-age/150)*Math.cos(age*.088);
+    return (this.active.tier===2?1.1:.7)*(1-age/150)*Math.sin(age*.06);
   }
 
-  draw(c: CanvasRenderingContext2D, b: Readonly<Battle>, w: number, h: number, top: number, bottom: number, reduced: boolean, project: FieldProjection, decisiveBanner=false, compact=false): void {
+  castSlots(gameMs:number):number{
+    this.advance(gameMs);
+    if(!this.active||this.active.tier===3)return 0;
+    return this.active.kind==='feint'?6:this.active.kind==='march'||this.active.kind==='recall'?5:3;
+  }
+  /** A bounded accent at the committed city, road midpoint or departing column. */
+  private cast(c:CanvasRenderingContext2D,fx:ActiveSpectacle,p:Point,t:number,project:FieldProjection):void{
+    c.save();c.translate(p.x,p.y);c.lineCap='round';
+    const spread=1-(1-t)**2;
+    c.globalAlpha*=.88*(1-t*.84);
+    if(fx.kind==='march'){
+      const end=fx.origin&&project(fx.origin.x,fx.origin.y);
+      if(end)c.rotate(roadAngle(p,end,0));
+      c.fillStyle='#D5BF946B';
+      for(let i=-1;i<=1;i++){
+        const x=20+spread*33-Math.abs(i)*5;
+        c.beginPath();c.moveTo(x-18,i*9);c.quadraticCurveTo(x-9,i*8,x,i*6);
+        c.strokeStyle=i===0?fx.secondary:fx.accent;c.lineWidth=i===0?1.7:1.1;c.stroke();
+        if(i){c.beginPath();c.ellipse(x-15,7*i,6+t*6,3+t*3,0,0,Math.PI*2);c.fill();}
+      }
+    }else if(fx.kind==='feint'){
+      const u=(t-.3)/.7;
+      if(u>0){
+        c.fillStyle='#672D1F6B';
+        for(let side=-1;side<=1;side+=2){
+          const x=side*(18+4*u),height=30-10*u;
+          c.beginPath();c.ellipse(x+u*5,-25-19*u,6+4*u,8+6*u,-.23,0,Math.PI*2);c.fill();
+          drawArt(c,'fx-flame',x-12,-height-4,24,height,'stretch');
+        }
+      }
+    }else if(fx.kind==='rampart'){
+      for(let side=-1;side<=1;side+=2)
+        drawArt(c,'card-rampart',side*(29+6*spread)-11,-14-spread*10,22,25);
+    }else if(fx.kind==='barrage'){
+      if(t>.35){
+        const r=14+40*(t-.35);
+        c.beginPath();c.ellipse(0,-3,r,r*.46,0,0,Math.PI*2);c.strokeStyle=fx.accent;c.lineWidth=1.2;c.stroke();
+      }
+    }else if(fx.kind==='ambush'){
+      c.fillStyle='#2D281F78';c.rotate(.08*Math.sin(t*8));
+      c.beginPath();c.ellipse(0,4,21,6,0,0,Math.PI*2);c.fill();
+      for(let side=-1;side<=1;side+=2){
+        const x=side*(21-10*spread);
+        drawArt(c,'card-ambush',x-11,-13-spread*6,22,22);
+      }
+    }else{
+      // Two low drumbeats for the gate, a brighter brass echo for retreat.
+      const gong=fx.kind==='recall',supply=fx.kind==='supply';
+      if(gong)drawArt(c,'card-recall',-11,-25,22,22);
+      else if(!supply)drawArt(c,'prop-drum',-11,-31,22,22);
+      c.strokeStyle=fx.secondary;c.lineWidth=1.2;
+      for(let i=0;i<(gong?2:1);i++){
+        const r=(supply?36-22*spread:13+29*spread)-8*i;
+        c.beginPath();c.ellipse(0,gong?0:6,r,r*.43,0,0,Math.PI*2);c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  draw(c: CanvasRenderingContext2D, b: Readonly<Battle>, w: number, h: number, top: number, bottom: number, reduced: boolean, project: FieldProjection, decisiveBanner=false, compact=false,obstacles?:Rect[]): void {
     this.advance(b.gameMs);
     const fx=this.active;
     if (!fx) return;
@@ -176,147 +256,140 @@ export class ComboCinematic {
     c.save();
     c.setLineDash([]);
 
-    if(fx.tier!==3){
-      if(fx.tier===2){
-        const r=reduced?32:20+34*t;
-        c.save();c.beginPath();c.rect(0,top+100,w,Math.max(0,bottom-top-100));c.clip();
-        c.globalAlpha*=alpha*(reduced?.55:1-t*.75);
-        c.strokeStyle=fx.accent;c.lineWidth=3.2-1.4*t;
-        c.beginPath();c.ellipse(p.x,p.y-3,r,r*.36,0,0,Math.PI*2);c.stroke();
-        c.strokeStyle=fx.secondary;c.lineWidth=1.2;
-        c.beginPath();c.ellipse(p.x,p.y-3,r*.78,r*.28,0,0,Math.PI*2);c.stroke();
-        c.restore();
+    // Prefer the space above the target, yielding to fixed counts and labels.
+    const clearRow=(x:number,y:number,width:number,height:number):Point|null=>{
+      if(!obstacles)return {x,y};
+      const half=width/2+3,edge=height/2+3;
+      for(let column=0;column<8;column++){
+        const cx=column===7?w/2:x+Math.ceil(column/2)*(column%2?-24:24);
+        if(cx-half<0||cx+half>w)continue;
+        for(let row=0;row<=20;row++){
+          const cy=y+Math.ceil(row/2)*(row%2?-6:6);
+          if(cy-edge<top+(decisiveBanner?76:63)||cy+edge>bottom-4)continue;
+          let clear=true;
+          for(const o of obstacles)if(o.x<cx+half&&o.x+o.w>cx-half&&o.y<cy+edge&&o.y+o.h>cy-edge){
+            clear=false;break;
+          }
+          if(clear)return {x:cx,y:cy};
+        }
       }
-      const x=Math.max(44,Math.min(w-44,p.x)),y=Math.max(top+71,p.y-28-(reduced?0:18*t));
-      c.globalAlpha*=alpha;c.font=`700 ${fx.tier===2?16:14}px serif`;c.textAlign='center';c.textBaseline='middle';
-      const tw=Math.max(54,c.measureText(fx.title).width+16),th=fx.tier===2?24:20;
-      c.fillStyle='#240F07CC';c.fillRect(x-tw/2,y-th/2,tw,th);
+      return null;
+    };
+    if(fx.tier!==3){
+      if(!reduced){
+        c.save();c.beginPath();c.rect(0,top+73,w,Math.max(0,bottom-top-73));c.clip();
+        c.globalAlpha*=alpha;this.cast(c,fx,p,t,project);c.restore();
+      }
+      c.globalAlpha*=alpha;c.font=`800 ${fx.tier===2?17:15}px ${displayFont()}`;c.textAlign='center';c.textBaseline='middle';
+      const tw=Math.max(54,c.measureText(fx.title).width+16),th=fx.tier===2?25:22;
+      const tx=Math.max(53,Math.min(w-53,p.x)),ty=Math.max(top+89,p.y-64);
+      const {x,y}=clearRow(tx,ty,tw,th)??{x:tx,y:ty};
+      obstacles?.push({x:x-tw/2,y:y-th/2,w:tw,h:th});
+      c.fillStyle='#201A14DA';c.fillRect(x-tw/2,y-th/2,tw,th);
       c.strokeStyle=fx.accent+'CC';c.lineWidth=1;c.strokeRect(x-tw/2,y-th/2,tw,th);
-      c.lineWidth=3;c.strokeStyle='#281109';c.strokeText(fx.title,x,y);
+      c.lineWidth=1.5;c.strokeStyle='#281F16';c.strokeText(fx.title,x,y);
       c.fillStyle=fx.secondary;c.fillText(fx.title,x,y);c.restore();return;
     }
-    // Keep the scoreboard, decisive timer and rack clear of the veil and projectiles.
+    const start=fx.origin&&project(fx.origin.x,fx.origin.y);
+    // Keep the scoreboard, decisive timer and rack clear of projectiles.
     c.save();c.beginPath();c.rect(0,top+100,w,Math.max(0,bottom-top-100));c.clip();
     if(reduced){
-      c.strokeStyle=fx.accent;c.lineWidth=3;
+      c.strokeStyle=fx.accent;c.lineWidth=1.6;
       c.beginPath();c.ellipse(p.x,p.y-3,40,17,0,0,Math.PI*2);c.stroke();
       c.restore();
     }else{
-      c.save();c.globalAlpha*=alpha*.28;
-      const spot=c.createRadialGradient(p.x,p.y,40,p.x,p.y,Math.max(w,h)*.62);
-      spot.addColorStop(0,'#12090500');spot.addColorStop(1,'#0A0503');
-      c.fillStyle=spot;c.fillRect(0,top,w,bottom-top);c.restore();
-
       // Keep the centre and the count below the gate readable.
-      c.save();c.globalAlpha*=alpha;c.lineCap='round';
-      const phase=t,hit=Math.min(1,phase*2),rise=1-(1-hit)**3;
-      const line=(x:number,y:number,u:number,v:number,color:string,size:number)=>{
-        c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=size;c.stroke();
-      };
-      const curve=(x:number,y:number,u:number,v:number,bend:number,color:string,size:number)=>{
-        const mx=(x+u)/2-(v-y)*bend,my=(y+v)/2+(u-x)*bend;
-        c.beginPath();c.moveTo(x,y);c.lineTo((x+mx)/2,(y+my)/2);c.lineTo(mx,my);c.lineTo((mx+u)/2,(my+v)/2);c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=size;c.stroke();
-      };
-      const ring=(color:string,r:number,weight:number)=>{
-        c.strokeStyle=color;c.lineWidth=weight;c.beginPath();c.ellipse(p.x,p.y-3,r,r*.34,0,0,2*Math.PI);c.stroke();
+      c.save();c.globalAlpha*=alpha*.84;c.lineCap='round';
+      const hit=Math.min(1,t*2),rise=1-(1-hit)**2;
+      const ring=(r:number)=>{
+        c.strokeStyle=fx.accent;c.lineWidth=1.6;c.beginPath();c.ellipse(p.x,p.y+4,r,r*.38,0,0,2*Math.PI);c.stroke();
       };
       const label=(text:string,x:number,y:number)=>{
-        c.font='bold 20px serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;
-        c.strokeStyle='#24150D';c.strokeText(text,x,y);c.fillStyle='#FFE18B';c.fillText(text,x,y);
+        c.font='bold 16px serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=3;
+        c.strokeStyle='#24150D';c.strokeText(text,x,y);c.fillStyle='#F1D9A4';c.fillText(text,x,y);
       };
-      // Reserve shadow blur for the title.
-      c.shadowBlur=0;
-      const start=fx.origin&&project(fx.origin.x,fx.origin.y);
-      if(fx.kind==='firestorm'){
-        if(phase>.32){ring('#3B1D12',39,5);ring('#E88535',41,1.8);}
-        for(let i=0;i<14;i++){
-          const fall=(phase*2.3+i*.37)%1;
-          const x=p.x+(i*31%74)-37-(1-fall)*72,y=p.y-(1-fall)*162-(i%3)*6;
-          curve(x-18,y-36,x,y,.14,'#C94B1AB8',2.8);
-          curve(x-8,y-16,x,y,.1,'#F6D789',1.4);
-          if(fall>.74)drawArt(c,'fx-flame',x-15,y-34,30,38);
-        }
-      }else if(fx.kind==='cutoff'){
-        for(let i=0;i<10;i++){
-          const side=i%2?1:-1,f=(phase*2+i*.21)%1;
-          const x=p.x+side*(118-f*138),y=p.y-14+(i%5-2)*6-30*(1-f);
-          curve(x+side*28,y-9,x,y,side*.12,'#5B8BA3CC',2.6);
-          curve(x+side*17,y-5,x,y,side*.08,'#E6F4F9',1.3);
-          if(f>.76)curve(x,y,x+side*7,y-10,side*.15,'#EAB85E',1.8);
+      if(fx.kind==='firestorm'||fx.kind==='cutoff'){
+        const burning=fx.kind==='firestorm';
+        for(let i=0;i<(burning?7:6);i++){
+          const endX=p.x+(i-3)*8,endY=p.y-(i%2)*7;
+          const v=Math.min(1,Math.max(0,t*1.85-i*.092)),u=1-v;
+          if(!v)continue;
+          const dx=burning?38:i%2?64:-64,dy=burning?78:28;
+          drawFlightArrow(c,endX-dx*u,endY-dy*u-56*v*u,endY+3,dx,dy-56*(1-2*v),v<1?20:13);
+          if(burning&&v===1&&!(i%2))drawArt(c,'fx-flame',endX-10,endY-24,20,25);
         }
       }else if(fx.kind==='fortress'){
-        const height=rise*66;
-        const wall=c.createLinearGradient(0,p.y-height,0,p.y);
-        wall.addColorStop(0,'#F5D882B0');wall.addColorStop(.3,'#B87D2E30');wall.addColorStop(1,'#9E6F2900');
-        c.fillStyle=wall;c.fillRect(p.x-43,p.y-height,86,height);
-        ring('#E5B255',33+16*rise,2.6);
-        for(const side of [-1,1])drawArt(c,'card-rampart',p.x+side*39-14,p.y-height*.62,28,32);
-        line(p.x-41,p.y-height,p.x+41,p.y-height,'#F8E5A3',1.8);
+        ring(28+15*rise);
+        for(let i=-1;i<=1;i+=2)
+          drawArt(c,'card-rampart',p.x+i*33-13,p.y-15-15*rise,26,29);
       }else if(fx.kind==='raid'){
-        const angle=start?Math.atan2(p.y-start.y,p.x-start.x):0;
-        const run=start?Math.min(120,Math.hypot(p.y-start.y,p.x-start.x)):96;
-        c.save();c.translate(p.x,p.y-10);c.rotate(angle);
-        const x=-run*(1-hit);
-        if(phase<.61)for(const side of [-1,1]){
-          curve(x-36,side*14,x,0,side*.12,'#C84B18A8',5);
-          curve(x-28,side*11,x,0,side*.08,'#F8D978',1.8);
-          drawArt(c,'fx-flame',x-38,side*11-19,31,34);
+        const angle=start?roadAngle(start,p,1):0;
+        const run=start?Math.min(64,Math.hypot(p.y-start.y,p.x-start.x)):56;
+        const x=p.x-Math.cos(angle)*run*(1-hit),y=p.y-Math.sin(angle)*run*(1-hit);
+        if(hit<1){
+          c.beginPath();c.moveTo(x-Math.cos(angle)*21,y-Math.sin(angle)*21);c.lineTo(x,y);
+          c.strokeStyle=fx.accent;c.lineWidth=2;c.stroke();
         }
-        if(hit===1)for(let i=-3;i<=3;i++){
-          const a=i*.36,r=22+(phase-.5)*109;
-          drawArt(c,'fx-flame',Math.cos(a)*r-15,Math.sin(a)*r-22,30,42);
+        for(let i=-1;i<=1;i++){
+          const a=angle+i*1.35,r=hit===1?19+20*(t-.5):9;
+          drawArt(c,'fx-flame',x+Math.cos(a)*r-12,y+Math.sin(a)*r-26,24,31);
         }
-        c.restore();
       }else if(fx.kind==='muster'){
-        for(const side of [-1,1])for(let j=0;j<2;j++)
-          drawArt(c,'silk-plain-1',p.x+side*(32+15*j)-17,p.y-(66-j*29)*rise,34,25);
-        for(let i=0;i<10;i++){
-          const r=72*(1-(phase*2+i*.17)%1),a=i*2.4;
-          curve(p.x+r*Math.cos(a),p.y-10+r*.35*Math.sin(a),p.x+(r+7)*Math.cos(a),p.y-10+(r+7)*.35*Math.sin(a),.18,'#F2CF78',2.4);
-        }
-        if(!compact)label('+'+COMBO_RULES.muster.extraTroops,p.x,p.y-57*rise);
+        ring(22+26*t);
+        for(let i=-1;i<=1;i+=2)drawArt(c,'prop-drum',p.x+i*34-10,p.y-13-8*rise,20,20);
+        // TroopGains displays the actual increase, including any bonus that fits.
       }else{
-        const from=start??{x:p.x+(p.x<w/2?140:-140),y:p.y-56};
-        const dx=from.x-p.x,dy=from.y-p.y;
-        if(hit<1)for(let i=0;i<3;i++){
-          const side=i-1,offset=side*32*Math.sin(hit*Math.PI);
-          const x=p.x+dx*(1-hit)+offset,y=p.y+dy*(1-hit)-14-74*hit*(1-hit);
-          curve(from.x,from.y-12,x,y,side*.32,side?'#90E8FF':'#FFF4BE',3.5-Math.abs(side));
-        }
-        if(hit===1){
-          ring('#8AD4D8',30+65*(phase-.5),2.4);
-          if(fx.kind==='return'&&!compact){
-            const travel=Math.min(1,(phase-.5)*2.7);
-            const x=p.x+(w/2-p.x)*travel,y=p.y-32+(bottom-p.y+13)*travel;
-            curve(x,y-24,x,y,.12,'#F5D88A',2.4);
-            label('−'+COMBO_RULES.return.refundMs/1000+'s',x+26,y);
-          }
+        if(hit<1){
+          const from=start??{x:p.x+(p.x<w/2?90:-90),y:p.y-46};
+          const dx=from.x-p.x,dy=from.y-p.y;
+          const x=p.x+dx*(1-hit),y=p.y+dy*(1-hit)-12-52*hit*(1-hit);
+          c.beginPath();c.moveTo(x+dx*.14,y+dy*.14);c.lineTo(x,y);
+          c.strokeStyle=fx.secondary;c.lineWidth=1.8;c.stroke();
+          drawArt(c,'card-recall',x-11,y-11,22,22);
+        }else{
+          ring(28+37*(t-.5));
+          if(fx.kind==='return'&&!compact)label('−'+COMBO_RULES.return.refundMs/1000+'s',p.x,p.y-50);
         }
       }
       c.restore();c.restore();
     }
 
-    // Slam into the clear strip below the standings. Keep the timer readable.
-    const width=Math.min(310,w-16),height=decisiveBanner?20:40;
-    const cx=w/2,cy=top+(decisiveBanner?90:83),x=cx-width/2,y=cy-height/2;
-    const slam=reduced||decisiveBanner?1:1+.22*Math.exp(-age/85)*Math.cos(age/42);
+    // Aim at the struck site; reserve its banner before damage receipts are placed.
+    const volley=start&&(fx.kind==='firestorm'||fx.kind==='cutoff');
+    const short=compact||bottom-top<510||w<320;
+    const shift=short&&volley?(start.x<p.x?70:-70):0;
+    const lift=volley&&!short?126:94;
+    const preferredY=decisiveBanner?top+90:Math.max(top+88,Math.min(bottom-30,p.y-lift));
+    const spot=(width:number,height:number)=>clearRow(
+      Math.max(width/2+5,Math.min(w-width/2-5,p.x+shift)),preferredY,width,height);
+    let width=Math.min(short||decisiveBanner?152:202,w-16),height=decisiveBanner?20:short?32:44;
+    let point=spot(width,height);
+    if(!point&&height===44){width=152;height=32;point=spot(width,height);}
+    if(!point){
+      // Dense boards yield the large drum and trim before sacrificing troop counts.
+      width=116;height=20;point=spot(width,height);
+      if(!point){c.restore();return;}
+    }
+    const {x:cx,y:cy}=point;
+    const x=cx-width/2,y=cy-height/2;
+    obstacles?.push({x,y,w:width,h:height});
     c.globalAlpha*=alpha;
-    c.translate(cx,cy);c.scale(slam,slam);c.translate(-cx,-cy);
     const ribbon=c.createLinearGradient(x,0,x+width,0);
-    ribbon.addColorStop(0,'#42140900');ribbon.addColorStop(.15,'#581B09F2');
-    ribbon.addColorStop(.5,'#280D06FA');ribbon.addColorStop(.85,'#581B09F2');ribbon.addColorStop(1,'#42140900');
-    const trim=c.createLinearGradient(x,0,x+width,0);
-    trim.addColorStop(0,'#DFB26200');trim.addColorStop(.22,fx.accent);trim.addColorStop(.5,'#FFF6BB');trim.addColorStop(.78,fx.accent);trim.addColorStop(1,'#DFB26200');
+    ribbon.addColorStop(0,'#24100900');ribbon.addColorStop(.16,'#3D1007EE');
+    ribbon.addColorStop(.5,'#1B0804FC');ribbon.addColorStop(.84,'#3D1007EE');ribbon.addColorStop(1,'#24100900');
     c.fillStyle=ribbon;c.fillRect(x,y,width,height);
-    c.fillStyle=trim;c.fillRect(x,y,width,1.5);c.fillRect(x,y+height-1.5,width,1.5);
-    if(!decisiveBanner)drawArt(c,'prop-drum',cx-114,cy-19,38,38);
-    const tx=cx+(decisiveBanner?0:12),title='【'+fx.title+'】';
-    c.font='900 '+(decisiveBanner?16:27)+'px '+displayFont();c.textBaseline='middle';c.textAlign='center';
-    c.lineWidth=3;c.strokeStyle='#240C05';c.strokeText(title,tx,cy);
-    c.shadowBlur=reduced?0:7;c.shadowColor=fx.accent;
-    const ink=c.createLinearGradient(0,y,0,y+height);
-    ink.addColorStop(.22,'#FFFEDE');ink.addColorStop(.8,'#FFBE45');
-    c.fillStyle=ink;c.fillText(title,tx,cy);
+    drawInkWash(c,x,y,width,height,true);
+    const hit=reduced||age>280?0:Math.sin(Math.PI*age/280);
+    c.fillStyle=fx.secondary;c.fillRect(x+12,y,width-24,1+hit);
+    if(height===44)drawArt(c,'prop-drum',x+9,cy-15,30,30);
+    const tx=cx+(height===44?16:0),title='【'+fx.title+'】';
+    const size=height===20?16:height===32?20+2*hit:24+2*hit;
+    c.font='900 '+size+'px '+displayFont();c.textBaseline='middle';c.textAlign='center';
+    const gold=c.createLinearGradient(0,cy-size*.45,0,cy+size*.48);
+    gold.addColorStop(0,'#FFFFE5');gold.addColorStop(.5,'#FFE391');gold.addColorStop(1,'#F5A837');
+    c.shadowColor='#250600';c.shadowBlur=2+hit*4;c.shadowOffsetY=1;
+    c.lineJoin='round';c.lineWidth=height===20?1.5:3;c.strokeStyle='#381207';c.strokeText(title,tx,cy);
+    c.shadowBlur=0;c.shadowOffsetY=0;c.fillStyle=gold;c.fillText(title,tx,cy);
     c.restore();
   }
 }
