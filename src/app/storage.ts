@@ -25,6 +25,27 @@ export function envelopeFor(data:Profile,revision:number,now:number):Envelope {
   validateProfile(data);const body={schemaVersion:4 as const,rulesetId:'tc-v1' as const,contentVersion:'0.1.0' as const,revision,writtenAt:now,data};
   return {...body,checksum:checksum(JSON.stringify(body))};
 }
+function hasOwn(data:object,key:string):boolean{
+  return Object.prototype.hasOwnProperty.call(data,key);
+}
+// The previous v4 catalogue predates rank points. Only its complete key set
+// qualifies, after the original envelope and checksum have been verified.
+const eightCards=['mobilize','march','supply','feint','barrage','rampart','ambush','recall'];
+function isEightCardTable(value:unknown):boolean{
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&
+    Object.keys(value).length===eightCards.length&&eightCards.every(id=>hasOwn(value,id));
+}
+function expandEightCardProfile(p:Profile):boolean{
+  if(!isEightCardTable(p?.strategies)||hasOwn(p,'rankPoints'))return false;
+  const factions=p.activeMatch?.battle?.factions??[];
+  if(!Array.isArray(p.strategyLoadout)||p.strategyLoadout.some(id=>!eightCards.includes(id))||
+    !Array.isArray(factions)||factions.some(f=>!isEightCardTable(f?.orders?.readyAt)))return false;
+  for(const id of ['defection','surrender','breach'] as const){
+    p.strategies[id]={charges:0,expiresAtMs:0};
+    for(const f of factions)f.orders!.readyAt[id]=0;
+  }
+  return true;
+}
 function readSlot(raw:string):Envelope {
   let value:Omit<Envelope,'schemaVersion'|'data'>&{schemaVersion:number;data:unknown};
   try{value=JSON.parse(raw) as Envelope;}catch(cause){throw new Error('本地记录格式损坏，请重新读取或恢复可用副本。',{cause});}
@@ -48,7 +69,7 @@ function readSlot(raw:string):Envelope {
   }
   if(value.schemaVersion===3){
     const old=value.data as Profile&{conquest:{cleared:TopologyTemplate[]}};
-    if(!Array.isArray(old?.conquest?.cleared)||old.conquest.cleared.some(k=>!Object.hasOwn(TEMPLATE_MAPS,k)))throw Error('旧进度异常');
+    if(!Array.isArray(old?.conquest?.cleared)||old.conquest.cleared.some(k=>!hasOwn(TEMPLATE_MAPS,k)))throw Error('旧进度异常');
     const {conquest,...profile}=old;
     profile.careerWins=new Set(conquest.cleared).size;
     profile.coins=0;
@@ -77,12 +98,14 @@ function readSlot(raw:string):Envelope {
   }
   // Early v4 counted only wins without a pass offer. A first win always offers one.
   const profile=value.data as Profile;
-  if(profile&&typeof profile==='object'&&(!Object.hasOwn(profile,'careerWins')||!Object.hasOwn(profile,'recentResults')||!Object.hasOwn(profile,'coins'))){
-    if(!Object.hasOwn(profile,'coins'))profile.coins=0;
-    if(!Object.hasOwn(profile,'careerWins'))profile.careerWins=profile.wonBefore?1+profile.dryWins:0;
-    if(!Object.hasOwn(profile,'recentResults'))profile.recentResults=[];
+  const expanded=expandEightCardProfile(profile);
+  if(profile&&typeof profile==='object'&&(!hasOwn(profile,'careerWins')||!hasOwn(profile,'recentResults')||!hasOwn(profile,'coins'))){
+    if(!hasOwn(profile,'coins'))profile.coins=0;
+    if(!hasOwn(profile,'careerWins'))profile.careerWins=profile.wonBefore?1+profile.dryWins:0;
+    if(!hasOwn(profile,'recentResults'))profile.recentResults=[];
     return envelopeFor(profile,value.revision,value.writtenAt);
   }
+  if(expanded)return envelopeFor(profile,value.revision,value.writtenAt);
   validateProfile(profile);return value as Envelope;
 }
 export function decodeEnvelope(raw:string):Envelope {return readSlot(raw);}

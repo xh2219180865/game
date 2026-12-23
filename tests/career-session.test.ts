@@ -95,7 +95,7 @@ test('only settled matches enter the pool history across replay, home, result re
   assert.deepEqual(s.profile!.recentResults,[true,true,true,true]);
 });
 
-test('invalid fire, unused restart and failed writes cost nothing; successful casts debit once per match',async()=>{
+test('invalid fire, unused restart and failed writes cost nothing; each successful cast spends one charge in the same match',async()=>{
   const {make,state}=fixture();let s=make();await s.load();assert.ok(await s.startFormal());
   const map=s.preview;
   assert.equal(await s.action({...fire(s),targetId:s.match!.battle.camps.find(c=>c.owner==='P')!.id}),false);
@@ -113,9 +113,13 @@ test('invalid fire, unused restart and failed writes cost nothing; successful ca
   const ready=factionOf(s.match!.battle,'P')!.orders!.readyAt.feint;
   for(let i=0;i<Math.ceil(ready/250);i++){s.tick(250);await wait(s);}
   assert.ok(await s.action(fire(s)));assert.equal(s.match!.battle.maneuverUses?.feint,2);
-  assert.equal(s.profile!.strategies.feint.charges,1);
-  await s.pause();assert.ok(await s.restart());assert.equal(s.profile!.strategies.feint.charges,1);
-  assert.ok(await s.action(fire(s)));assert.equal(s.profile!.strategies.feint.charges,0);
+  assert.equal(s.profile!.strategies.feint.charges,0);
+  assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,[]);
+  await s.pause();s=make();await s.load();await s.resume();
+  assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,[]);
+  assert.equal(await s.action(fire(s)),false);
+  await s.pause();assert.ok(await s.restart());assert.equal(s.profile!.strategies.feint.charges,0);
+  assert.equal(await s.action(fire(s)),false);
   await s.forfeit();s=make();await s.load();assert.deepEqual(s.available,[]);
   assert.ok(await s.startFormal());assert.deepEqual(s.match!.cardKinds,{});
 });

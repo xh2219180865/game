@@ -8,7 +8,7 @@ import {validateProfile} from '../src/app/validation.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
 import {weaponInterval,weaponOf} from '../src/core/city-abilities.ts';
 import {movementSpeed,productionRate} from '../src/core/config.ts';
-import {DECISIVE_SPEED,DECISIVE_START_MS} from '../src/core/pace.ts';
+import {DECISIVE_SPEED,DECISIVE_START_MS,decisiveSiegePercent} from '../src/core/pace.ts';
 import {asNumber} from '../src/core/fraction.ts';
 import {availableStrategies,claimChoice,DAY_MS,freshProfile,generateRewards,rewardIdOf,settleMatch,strategyLoadoutOf,type Reward} from '../src/core/progress.ts';
 import {SELECTABLE_ACTIVE_IDS as cards,validStrategyLoadout} from '../src/core/tactics.ts';
@@ -141,6 +141,38 @@ test('AI cards match actual deployment, forged formal snapshots reject',async()=
     await s.forfeit();
   }
 });
+test('decisive siege follows the arrival clock, steps every 15 seconds and caps at 50%',()=>{
+  for(const [gameMs,pct] of [[74999,0],[75000,20],[89999,20],[90000,30],[104999,30],[105000,40],
+    [119999,40],[120000,50],[3600000,50]] as const){
+    assert.equal(decisiveSiegePercent({gameMs}),pct);
+  }
+});
+
+for(const faction of ['P','E1'] as const)test('decisive infantry thresholds, ties and neutral targets for '+faction,()=>{
+  const enemy=faction==='P'?'E1':'P';
+  function assault(at:number,troops:number,defenders=10,neutral=false){
+    const b=createBattle('A02',{id:'siege',topology:{version:12,template:'pass',seed:100}});
+    const source=b.camps.find(c=>c.owner===faction)!;
+    const target=b.camps.find(c=>c.type==='barracks'&&!c.owner&&neighbors(b,source.id).includes(c.id))!;
+    source.garrison=troops*2;
+    assert.ok(applyBattleAction(b,{kind:'dispatch',faction,sequence:1,sourceId:source.id,targetId:target.id}).ok);
+    // Isolate the last millisecond of the march from production and AI decisions.
+    b.gameMs=at-1;b.armies[0]!.arrivalAtMs=at;
+    target.owner=neutral?null:enemy;target.garrison=defenders;
+    const events=advanceBattle(b,at);
+    assert.ok(events.some(e=>e.type==='arrival'&&e.amount===troops));
+    return target;
+  }
+  for(const [at,minimum] of [[74999,11],[75000,10],[90000,9],[105000,8],[120000,8]] as const){
+    assert.equal(assault(at,minimum-1).owner,enemy);
+    assert.equal(assault(at,minimum).owner,faction);
+  }
+  const tie=assault(120000,1,1);
+  assert.equal(tie.owner,enemy);assert.equal(tie.garrison,0);
+  assert.equal(assault(120000,10,10,true).owner,null);
+  assert.equal(assault(120000,11,10,true).owner,faction);
+});
+
 test('unlimited battle runs past four minutes, crossing decisive start changes production and new dispatches only',()=>{
   const b=createBattle('A01',{id:'long'}),p=factionOf(b,'P')!,c=b.camps[0]!;
   const rate=(at:number)=>asNumber(productionRate(b,c,p,at));
@@ -244,7 +276,7 @@ test('invalid card data and malformed loadouts cannot be persisted',()=>{
   const p=freshProfile(10,'bad');p.strategyLoadout=['supply','supply'];assert.throws(()=>validateProfile(p));
   for(const manualLoadout of [null,0,'true',{}])assert.throws(()=>validateProfile({...freshProfile(10,'bad'),manualLoadout}));
 });
-test('one paid use covers repeated casts after cooldown, and a combo needs the second card',async()=>{
+test('last charge leaves the combo active but cannot be cast again after cooldown',async()=>{
   const {make}=harness(),s=make();await s.load();
   s.profile!.strategies.supply.charges=1;s.profile!.strategies.rampart.charges=1;
   await s.startFormal();
@@ -257,9 +289,46 @@ test('one paid use covers repeated casts after cooldown, and a combo needs the s
   assert.equal(await s.action(supply),false);
   assert.ok(await s.action({kind:'dispatch',sourceId:home,targetId:neighbors(b,home)[0]!}));
   for(let i=0;i<112;i++){s.tick(250);await idle(s);}
-  assert.ok(await s.action(supply));assert.equal(s.profile!.strategies.supply.charges,0);
-  assert.equal(s.match!.battle.maneuverUses?.supply,2);
+  assert.equal(await s.action(supply),false);assert.equal(s.profile!.strategies.supply.charges,0);
+  const live=s.match!.battle;
+  assert.equal(live.maneuverUses?.supply,1);
+  assert.ok(!factionOf(live,'P')!.orders!.equipped.includes('supply'));
+  assert.equal(applyBattleAction(live,{...supply,faction:'P',sequence:20}).ok,false);
   assert.equal(await s.action({kind:'card',cardId:'mobilize',targetId:home}),false);
+});
+test('a last march spends only on dispatch, survives reload in flight and cannot be reused',async()=>{
+  const {make}=harness(),s=make();await s.load();
+  s.profile!.strategies.march.charges=1;
+  assert.ok(await s.startFormal());
+  const b=s.match!.battle,sourceId=b.camps.find(c=>c.owner==='P')!.id;
+  const move={kind:'dispatch',sourceId,targetId:neighbors(b,sourceId)[0]!,march:true} as const;
+  assert.equal(await s.action({...move,targetId:sourceId}),false);
+  assert.equal(s.profile!.strategies.march.charges,1);
+  assert.ok(await s.actions([move,move]));
+  assert.equal(s.profile!.strategies.march.charges,0);
+  assert.equal(s.match!.battle.maneuverUses?.march,1);
+  const restored=make();await restored.load();assert.equal(restored.page,'pause');
+  assert.ok(restored.match!.battle.armies.some(a=>a.charging));
+  assert.deepEqual(factionOf(restored.match!.battle,'P')!.orders!.equipped,['feint']);
+  await restored.resume();assert.equal(await restored.action(move),false);
+  assert.equal(restored.match!.battle.armies.length,1);
+});
+test('a failed final cast keeps the slot and a saved empty slot is cleared on resume',async()=>{
+  const {make,state}=harness(),s=make();await s.load();
+  s.profile!.strategies.feint.charges=1;assert.ok(await s.startFormal());
+  const fire={kind:'card',cardId:'feint',targetId:s.match!.battle.camps.find(c=>c.owner==='E1')!.id} as const;
+  state.fail=true;
+  assert.equal(await s.action(fire),false);assert.equal(s.profile!.strategies.feint.charges,1);
+  assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,['feint']);
+  state.fail=false;await s.load();await s.resume();assert.ok(await s.action(fire));
+  assert.deepEqual(factionOf(s.match!.battle,'P')!.orders!.equipped,[]);
+  const forged=structuredClone(s.profile!);forged.strategies.feint.charges=1;
+  assert.throws(()=>validateProfile(forged));
+  // An in-progress save may still carry the empty slot from the old billing rule.
+  factionOf(s.match!.battle,'P')!.orders!.equipped.push('feint');
+  await s.pause();const restored=make();await restored.load();assert.equal(restored.page,'pause');
+  assert.deepEqual(factionOf(restored.match!.battle,'P')!.orders!.equipped,[]);
+  assert.equal(restored.match!.battle.maneuverUses?.feint,1);
 });
 test('expiration exactly at start falls back to charges and drops expired time-only cards',async()=>{
   const {state,make}=harness(),s=make();await s.load();

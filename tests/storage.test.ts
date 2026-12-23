@@ -28,6 +28,50 @@ test('S12: backup write failure uses a recovery message and preserves the availa
   await assert.rejects(store.recoverBackup(backup,NOW+1),(e:unknown)=>e instanceof Error&&e.message==='副本恢复结果暂无法确认，请重新读取后再操作。'&&e.cause instanceof Error);
   assert.deepEqual([...mem.values],bytes);
 });
+function eightCardSave(active:boolean){
+  const p=freshProfile(NOW,'eight');
+  p.coins=125;p.strategies.march.charges=4;p.settings.sound=false;
+  if(active){
+    p.nextMatchSequence=2;p.strategyLoadout=['march'];
+    p.activeMatch={firstBattle:true,battle:createBattle('A01',{id:'eight-1',topology:preset('radial'),strategyLoadout:['march']})};
+    p.activeMatch.battle.factions[0]!.orders!.readyAt.march=500;
+  }
+  const {checksum:_,...body}=envelopeFor(p,7,NOW);
+  for(const id of ['defection','surrender','breach'] as const){
+    Reflect.deleteProperty(p.strategies,id);
+    for(const f of p.activeMatch?.battle.factions??[])Reflect.deleteProperty(f.orders!.readyAt,id);
+  }
+  return body;
+}
+for(const active of [false,true])test(`eight-card v4 preserves inventory and settings without rewriting either slot on load (active=${active})`,async()=>{
+  const mem=new Memory(),store=new SaveStore(mem),body=eightCardSave(active);
+  const raw=JSON.stringify({...body,checksum:checksum(JSON.stringify(body))});
+  mem.values.set(SLOT_KEYS[1],raw);
+  const loaded=await store.load();assert.equal(loaded.kind,'ready');if(loaded.kind!=='ready')return;
+  const {data:p}=loaded.envelope;
+  assert.equal(p.coins,125);assert.equal(p.settings.sound,false);assert.equal(p.strategies.march.charges,4);
+  for(const id of ['defection','surrender','breach'] as const){
+    assert.deepEqual(p.strategies[id],{charges:0,expiresAtMs:0});
+    for(const f of p.activeMatch?.battle.factions??[])assert.equal(f.orders!.readyAt[id],0);
+  }
+  if(active)assert.equal(p.activeMatch!.battle.factions[0]!.orders!.readyAt.march,500);
+  assert.deepEqual(decodeEnvelope(JSON.stringify(loaded.envelope)),loaded.envelope);
+  assert.deepEqual([...mem.values],[[SLOT_KEYS[1],raw]]);
+  assert.equal((await store.save(p,NOW+1)).revision,8);
+  assert.equal(mem.values.get(SLOT_KEYS[1]),raw);
+  assert.equal((await new SaveStore(mem).load()).kind,'ready');
+});
+test('eight-card import rejects incomplete, mixed and corrupt records',()=>{
+  for(const mode of ['missing','mixed','cooldown','checksum','current'] as const){
+    const body=eightCardSave(true),p=body.data;
+    if(mode==='missing')Reflect.deleteProperty(p.strategies,'recall');
+    if(mode==='mixed')p.strategies.breach={charges:1,expiresAtMs:0};
+    if(mode==='cooldown')p.activeMatch!.battle.factions[0]!.orders!.readyAt.breach=1;
+    if(mode==='current')p.rankPoints=0;
+    const raw=JSON.stringify({...body,checksum:mode==='checksum'?'broken':checksum(JSON.stringify(body))});
+    assert.throws(()=>decodeEnvelope(raw));
+  }
+});
 test('alternating full snapshots restore only the latest validated revision',async()=>{
   const mem=new Memory(),store=new SaveStore(mem),p=freshProfile(NOW,'g');assert.deepEqual(await store.load(),{kind:'empty'});
   await store.save(p,NOW);p.strategies.march.charges=30;await store.save(p,NOW+1);

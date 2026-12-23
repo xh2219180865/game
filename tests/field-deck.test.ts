@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GameSession} from '../src/app/session.ts';
 import {advanceBattle,applyBattleAction,createBattle,factionOf} from '../src/core/battle.ts';
-import {AIM_SPEED_PERCENT,DECISIVE_START_MS} from '../src/core/pace.ts';
+import {AIM_SPEED_PERCENT,DECISIVE_START_MS,DECISIVE_SIEGE} from '../src/core/pace.ts';
 import {drawFieldHeader} from '../src/render/battlefield-ui.ts';
-import {CARDS,freshProfile} from '../src/core/progress.ts';
+import {CARDS,freshProfile,removeSpentOrders} from '../src/core/progress.ts';
 import {SELECTABLE_ACTIVE_IDS,tacticCooldown} from '../src/core/tactics.ts';
 import {battlefield,TEMPLATE_MAPS,type SideCount} from '../src/core/topology.ts';
 import {GameView} from '../src/render/game.ts';
@@ -67,8 +67,48 @@ test('a malformed right inset never passes a nonpositive text width to Canvas',(
   const {ctx}=canvasRecorder();
   const widths:number[]=[];
   ctx.fillText=(label,_x,_y,max)=>{if(label.includes('占城')||label.startsWith('敌'))widths.push(max!);};
-  for(const inset of [110,240,360])drawFieldHeader(ctx,360,48,false,[{faction:'P',camps:1}],null,true,false,7,inset);
-  assert.deepEqual(widths.filter((_,i)=>i%2===1),[96,1,1]);
+  for(const inset of [110,240,360])drawFieldHeader(ctx,360,48,false,[{faction:'P',camps:1}],null,{gameMs:DECISIVE_START_MS},false,7,inset);
+  assert.deepEqual(widths.filter((_,i)=>i%2===1),[52,1,1]);
+});
+
+test('three-sided progress clears the gamepad left of the WeChat capsule throughout the battle',()=>{
+  for(const [width,left] of [[360,258],[375,270],[390,294],[414,318]] as const){
+    const {v,b,d,draw}=field(3,3);
+    v.viewport={...phone,width,top:48,rightInset:width-left+8};
+    for(const [time,pct,seconds] of [[64999,0,0],[65000,0,10],[65999,0,10],[66000,0,9],[74999,0,1],
+      [DECISIVE_START_MS,DECISIVE_SIEGE.basePercent,0],[90000,30,0],[105000,40,0],[120000,DECISIVE_SIEGE.maxPercent,0]] as const){
+      b.gameMs=time;
+      const labels=draw(time);
+      const progress=d.texts.filter(t=>t.visible&&/^(余敌|占城)/.test(t.text));
+      assert.ok(progress.some(t=>t.text.includes('余敌'))&&progress.some(t=>t.text.includes('占城')));
+      for(const goal of progress)assert.ok(goal.left>=(pct||seconds?154:108)&&goal.right<=left-52,goal.text);
+      assert.equal(labels.includes('距总攻'),seconds>0);
+      assert.ok(!labels.includes('0秒'));
+      if(seconds){
+        const toggle=v.regions.find(r=>r.id==='speed-toggle')!;
+        for(const text of ['距总攻',seconds+'秒']){
+          const badge=d.texts.find(t=>t.visible&&t.text===text)!;
+          assert.ok(badge.left>toggle.x+toggle.w&&badge.right<=148);
+        }
+      }
+      assert.equal(labels.includes('总攻'),pct>0);
+      if(pct)assert.ok(labels.includes('+'+pct+'%'));
+    }
+  }
+});
+
+test('decisive countdown follows double speed and freezes while paused',()=>{
+  const {b,s,draw}=field(1);
+  advanceBattle(b,65800);
+  for(const f of b.factions)f.nextAiAtMs=80000;
+  Object.assign(s,{checkpoint:b.gameMs});
+  s.toggleFastForward();
+  assert.ok(draw(0).includes('10秒'));
+  s.tick(100);
+  assert.ok(draw(100).includes('9秒'));
+  b.status='paused';
+  s.tick(250);
+  assert.ok(draw(5000).includes('9秒'));
 });
 
 test('decisive badge clears speed, progress and native menu, with one announcement',()=>{
@@ -86,7 +126,7 @@ test('decisive badge clears speed, progress and native menu, with one announceme
     for(const speed of ['×1','×2']){
       const labels=draw(100);
       assert.ok(labels.includes(speed)&&!labels.includes('▲'));
-      assert.equal(labels.filter(t=>t.startsWith('决战总攻')).length,1);
+      assert.equal(labels.filter(t=>t.startsWith('决战总攻')&&t.includes('攻城+'+DECISIVE_SIEGE.basePercent+'%')).length,1);
       const toggle=v.regions.find(r=>r.id==='speed-toggle')!;
       const badge=d.texts.find(t=>t.text==='总攻')!,goal=d.texts.find(t=>t.text.includes('占城')||t.text.startsWith('敌'))!;
       assert.ok(toggle.x+toggle.w<badge.left&&badge.right<goal.left&&goal.right<=width-rightInset);
@@ -109,6 +149,62 @@ test('time alone never settles an idle field and elapsed time is only visible on
     }
     s.page='pause';b.status='paused';
     assert.ok(draw(3_601_000).some(t=>t.includes('60:00')));
+  }
+});
+
+test('card size and baseline depend on the viewport alone, including both ends of a scrolling rack',()=>{
+  for(const vp of [phone,{width:280,height:394,top:0,bottom:0},{width:320,height:568,top:44,bottom:34},{width:430,height:932,top:59,bottom:34}]){
+    let expected:number[]|undefined;
+    for(let n=1;n<=SELECTABLE_ACTIVE_IDS.length;n++){
+      const {v,draw,ids}=field(n);v.viewport=vp;
+      const check=(time:number)=>{
+        draw(time);
+        const cards=v.regions.filter(r=>r.id.startsWith('card-'));
+        assert.equal(cards.length,Math.min(5,n));
+        const first=cards[0]!,last=cards.at(-1)!;
+        assert.equal(first.x+last.x+last.w,vp.width);
+        expected??=[first.w,first.h,first.y];
+        for(const [i,r] of cards.entries()){
+          assert.deepEqual([r.w,r.h,r.y],expected);
+          if(vp===phone)assert.deepEqual([r.w,r.h],[70,86]);
+          if(i)assert.equal(r.x-cards[i-1]!.x-r.w,5);
+        }
+        return cards;
+      };
+      assert.equal(check(0)[0]!.id,'card-'+ids[0]);
+      v.wheel(1000);
+      assert.equal(check(10).at(-1)!.id,'card-'+ids.at(-1));
+    }
+  }
+});
+
+test('depleted cards close the gap with matching hit targets, respecting reduced motion and scroll bounds',()=>{
+  for(const reduced of [false,true])for(const count of [5,6,7]){
+    const {s,b,v,draw,ids,d}=field(count);
+    s.profile!.settings.reducedMotion=reduced;
+    s.match!.chargeOnUse=true;
+    const spent=ids.at(-1)!,tracked=ids.at(-2)!;
+    s.match!.cardKinds={[spent]:'charges'};
+    s.profile!.strategies[spent].charges=1;
+    const slot=()=>v.regions.find(r=>r.id==='card-'+tracked)!;
+    draw(0);v.wheel(1000);draw(1);
+    const old=slot();
+    s.profile!.strategies[spent].charges=0;
+    removeSpentOrders(s.profile!);
+    draw(2);
+    assert.ok(!v.regions.some(r=>r.id==='card-'+spent));
+    const target=old.x+(count===5?37.5:75);
+    assert.equal(slot().x,reduced?target:old.x);
+    b.gameMs=60;draw(62);
+    const mid=slot();
+    if(!reduced)assert.ok(mid.x>old.x&&mid.x<target);
+    const label=d.texts.find(t=>t.text===CARDS[tracked].name&&t.y>=mid.y)!;
+    assert.equal(label.x,mid.x+mid.w/2);
+    b.gameMs=160;draw(162);
+    const last=slot();
+    assert.deepEqual([last.x,last.y,last.w,last.h],[target,old.y,old.w,old.h]);
+    const x=last.x+last.w/2,y=last.y+last.h/2;
+    v.down(1,x,y);v.up(1,x,y);assert.equal(v.card,tracked);
   }
 });
 
@@ -144,11 +240,13 @@ test('no table strip in the safe area, no empty tray, and 1–8 orders fit both 
     }
     for(const [i,r] of cards.entries()){
       const id=r.id.slice(5) as typeof ids[number],idx=ids.indexOf(id);
-      assert.ok(r.label.includes(CARDS[id].name)&&r.label.includes(`剩 ${idx+9} 局`));
+      assert.ok(r.label.includes(CARDS[id].name)&&r.label.includes(`剩 ${idx+9} 次`));
       const labels=d.texts.filter(t=>t.visible&&t.y>=r.y&&t.y<=r.y+r.h&&t.x>=r.x&&t.x<r.x+r.w);
       const badge=labels.find(t=>t.text===String(idx+9));
       assert.ok(badge,'stock badge visible');
-      assert.equal(labels.length,2,'short name + stock badge');
+      assert.equal(labels.length,2,'full name + stock badge');
+      const title=labels.find(t=>t.text===CARDS[id].name)!;
+      assert.ok(title.left>=r.x+3&&title.right<=r.x+r.w-3&&title.y>badge.y);
       assert.ok(badge.x>r.x+r.w/2&&badge.right<=r.x+r.w-2&&badge.y<r.y+r.h/2);
       assert.ok(r.w>=44&&r.h>=44&&r.y+r.h<=vp.height-vp.bottom);
       for(const other of cards.slice(0,i))assert.ok(other.y+other.h<=r.y||other.x+other.w<=r.x+.001);
@@ -181,7 +279,7 @@ test('cooldown stays centred and keeps the remaining count visible, advancing on
       rings.length=0;
       const labels=draw(frame);
       const slot=v.regions.find(r=>r.id==='card-'+id)!;
-      assert.ok(!labels.includes(CARDS[id].name));
+      assert.ok(labels.includes(CARDS[id].name));
       const dial=d.texts.find(t=>t.text===Math.ceil(total/2000)+'秒')!;
       assert.ok(Math.abs(dial.x-slot.x-slot.w/2)<1&&Math.abs(dial.y-slot.y-slot.h/2)<1);
       assert.ok(d.texts.some(t=>t.text==='3'&&t.x>dial.x&&t.y>=slot.y&&t.y<dial.y));
@@ -223,21 +321,36 @@ test('both rows keep their targets when combo tabs appear, including at minimum 
   }
 });
 
-test('last paid use, passes and loans keep distinct badges and show the name when selected',async()=>{
+test('holding a named card shows details without selecting or using a charge on release',()=>{
+  const {s,v,ids,draw}=field(3),id=ids[0]!;
+  s.profile!.strategies[id].charges=2;
+  draw(0);
+  const r=v.regions.find(r=>r.id==='card-'+id)!;
+  const x=r.x+r.w/2,y=r.y+r.h/2;
+  v.down(1,x,y);
+  const details=draw(510);
+  assert.ok(details.some(t=>t.startsWith(CARDS[id].name+' · 冷却')));
+  assert.ok(details.join('').includes(CARDS[id].description));
+  v.up(1,x,y);
+  assert.equal(v.card,null);
+  assert.equal(s.profile!.strategies[id].charges,2);
+});
+
+test('remaining charge, passes and loans keep distinct badges and show the name when selected',async()=>{
   await loadPaintedFixture();
   const {b,s,v,d,draw}=field(3);
-  b.maneuverUses={mobilize:1};
+  s.profile!.strategies.mobilize.charges=1;
   s.match!.cardKinds={mobilize:'charges',march:'day'};
   s.profile!.strategies.march.charges=2;
   factionOf(b,'P')!.orders!.equipped=['mobilize','march','rampart'];
   s.match!.temporaryCard='rampart';
   draw(100);
   const slot=v.regions.find(r=>r.id==='card-mobilize')!;
-  assert.deepEqual(d.texts.filter(t=>t.y>=slot.y).map(t=>t.text),['征兵','0','急行','∞','拒马','本局']);
-  assert.match(slot.label,/本局仍可用，可使用/);
+  assert.deepEqual(d.texts.filter(t=>t.y>=slot.y).map(t=>t.text),[CARDS.mobilize.name,'1',CARDS.march.name,'∞',CARDS.rampart.name,'本局']);
+  assert.match(slot.label,/次卡剩 1 次，可使用/);
   slot.run();draw(200);
   const hint=v.regions.find(r=>r.id==='card-hint')!;
   assert.ok(hint.label.includes(CARDS.mobilize.name));
   assert.ok(d.texts.some(t=>t.text===CARDS.mobilize.name&&t.y>=hint.y&&t.y<=hint.y+hint.h));
-  assert.equal(s.profile!.strategies.mobilize.charges,0);
+  assert.equal(s.profile!.strategies.mobilize.charges,1);
 });

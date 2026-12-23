@@ -33,7 +33,7 @@ const learning=[
 export function policyConfig(count:number,stage?:Battle['aiStage'],pool?:MatchPool){
   if(pool!==undefined){
     const policies=count===2?duelPolicies:multiPolicies;
-    if(stage!==undefined||typeof pool!=='string'||!Object.hasOwn(policies,pool))throw new RangeError('Invalid AI pool');
+    if(stage!==undefined||typeof pool!=='string'||!Object.prototype.hasOwnProperty.call(policies,pool))throw new RangeError('Invalid AI pool');
     return policies[pool];
   }
   if(stage===undefined||stage===3)return count===2?duel:standard;

@@ -9,6 +9,17 @@ export function rampartHit(e:BattleEvent):boolean{
     e.type==='garrison-loss'&&(e.reason==='tower-shot'||e.reason==='volley'));
 }
 
+/** Only the impact event carries the combined strength after simultaneous arrivals. */
+export function siegeCaption(e:BattleEvent):string|null{
+  const hit=e.siege;
+  if(e.type!=='arrival'||!hit||!hit.defenders||!hit.attackers||!e.faction)return null;
+  if(e.faction!=='P'&&hit.owner!=='P')return null;
+  if(hit.damage===hit.defenders)return '守军耗尽';
+  if(hit.damage>hit.defenders&&e.faction==='P'&&hit.attackers<hit.defenders)return '奇袭破城';
+  if(hit.damage<hit.defenders&&hit.owner==='P'&&hit.attackers>hit.defenders)return '坚守成功';
+  return null;
+}
+
 /** Labels describe committed outcomes; never estimate damage or consume randomness. */
 export function combatCaption(e:BattleEvent,b:Battle,events:readonly BattleEvent[]):string|null{
   if(e.type==='capture'&&e.cooldownRefundMs){

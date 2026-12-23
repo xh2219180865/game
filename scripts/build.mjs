@@ -2,7 +2,7 @@ import {SOUND_ROOT} from '../src/platform/sound-bank.ts';
 import { GAME_TITLE } from '../src/game-title.ts';
 import { readGameHtml } from './game-html.mjs';
 import { build } from 'esbuild';
-import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { artPaths, artDefine } from './city-art.mjs';
 import { syncArt, checkWechatPackageSize, WECHAT_PACKAGE_LIMIT, WECHAT_TOTAL_LIMIT } from './wechat-package.mjs';
 import { SUBPACKAGE_ART_PATHS, WECHAT_SUBPACKAGE_NAME, WECHAT_SUBPACKAGE_ROOT } from '../src/render/subpackage-art.ts';
@@ -21,7 +21,16 @@ await build({entryPoints:['src/platform/wechat-boot.ts'],outfile:'dist/wechat/ga
 for(const file of ['game.js.map','game-core.js.map'])await rm(`dist/wechat/${file}`,{force:true});
 await rm('dist/wechat/weekly-board/index.js',{force:true});
 await writeFile('dist/wechat/game.json',JSON.stringify({deviceOrientation:'portrait',showStatusBar:false,subpackages:[{name:WECHAT_SUBPACKAGE_NAME,root:WECHAT_SUBPACKAGE_ROOT+'/'},{name:'audio',root:SOUND_ROOT+'/'}]},null,2)+'\n');
-await writeFile('dist/wechat/project.config.json',JSON.stringify({description:`${GAME_TITLE}本地核心验证包，真实 AppID 与平台能力待验证`,projectname:'four-banners',compileType:'game',miniprogramRoot:'./',setting:{es6:false,minified:false,urlCheck:true}},null,2)+'\n');
-console.log('WeChat build: dist/wechat/ (AppID and device validation pending)');
+// Only the root project owns the account binding. Isolated preview builds can omit it.
+const project=await readFile('project.config.json','utf8').catch(error=>{
+  if(error.code==='ENOENT')return '{}';
+  throw error;
+});
+const {appid}=JSON.parse(project);
+await writeFile('dist/wechat/project.config.json',JSON.stringify({
+  appid,projectname:GAME_TITLE,compileType:'game',miniprogramRoot:'./',
+  setting:{es6:false,minified:false,urlCheck:true,uploadWithSourceMap:false},
+},null,2)+'\n');
+console.log(`WeChat build: dist/wechat/ (${GAME_TITLE}, ${appid?'AppID configured':'no AppID'})`);
 const result=await checkWechatPackageSize('dist/wechat');
 console.log(`WeChat package: ${result.bytes} / ${WECHAT_PACKAGE_LIMIT} bytes main (${(result.bytes/1024/1024).toFixed(2)} MiB), ${result.totalBytes} / ${WECHAT_TOTAL_LIMIT} bytes total (${(result.totalBytes/1024/1024).toFixed(2)} MiB), ${result.files.length} files`);

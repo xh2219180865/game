@@ -15,7 +15,7 @@ export const cloneBattle = (b: Battle): Battle => JSON.parse(JSON.stringify(b)) 
 function forecast(b: Battle, at: number, action?: BattleAction): { battle: Battle; events: BattleEvent[] } {
   const battle = cloneBattle(b);
   const issued=action&&applyBattleAction(battle,action);
-  const wave=issued?.ok&&action?.kind==='dispatch'?battle.armies.at(-1):undefined;
+  const wave=issued?.ok&&action?.kind==='dispatch'?battle.armies[battle.armies.length-1]:undefined;
   const expected=wave?.arrivalAtMs??Infinity;
   const events=advanceBattle(battle,at);
   // A forecast for the impact follows oil-delayed legs. A fixed-time safety
@@ -47,7 +47,7 @@ function prepareCharge(b:Battle,waiting:Battle,actor:Faction,sourceId:string,tar
     const from=campAt(staged,sourceId),to=campAt(staged,target.id),f=factionOf(staged,actor.id)!;
     if(staged.status!=='running'||from.owner!==actor.id||to.owner!==target.owner||from.garrison<battleMap(staged).aiMinimum||!keepsReserve(from,f))return 0;
     if(!applyBattleAction(staged,{kind:'dispatch',faction:f.id,sequence:f.lastActionSequence+1,sourceId,targetId:target.id,march:true}).ok)return 0;
-    followArrival(staged,staged.armies.at(-1)!);
+    followArrival(staged,staged.armies[staged.armies.length-1]!);
     return to.owner===actor.id?to.garrison:0;
   };
   if(waiting.status!=='running'||campAt(waiting,target.id).owner!==target.owner||survivors(cloneBattle(waiting))>=margin)return null;

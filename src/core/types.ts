@@ -186,6 +186,9 @@ export interface BattleEvent {
   amount?: number;
   /** Actual defending-pool loss, once per simultaneous arrival group; presentation metadata only. */
   defenderLoss?: number;
+  /** Arrival-only facts. The impact of a simultaneous group is recorded once. */
+  arrivalArmyId?: string;
+  siege?: {owner:FactionId|null; attackers:number; defenders:number; damage:number};
   /** Extra defenders saved by rampart alone, once per damage pool. Never persisted. */
   rampartBlocked?: number;
   /** Largest actual cooldown reduction granted by this capture, in game milliseconds. */
@@ -202,7 +205,7 @@ export type BattleAction = {
   sequence: number;
   faction: FactionId;
 } & (
-  | { kind: 'dispatch'; sourceId: string; targetId: string; march?: boolean; relayTargetId?: string }
+  | { kind: 'dispatch'; sourceId: string; targetId: string; march?: boolean; relayTargetId?: string; directOnly?: boolean; viaId?: string }
   | { kind: 'cancel-relay'; targetId: string }
   | { kind: 'upgrade'; targetId: string }
   | { kind: 'card'; cardId: Exclude<ActiveCardId, 'march'>; targetId: string }

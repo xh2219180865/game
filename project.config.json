@@ -11,7 +11,8 @@
       "disablePlugins": [],
       "outputPath": ""
     },
-    "useCompilerPlugins": false
+    "useCompilerPlugins": false,
+    "uploadWithSourceMap": false
   },
   "compileType": "game",
   "miniprogramRoot": "dist/wechat/",
@@ -21,6 +22,7 @@
     "include": []
   },
   "isGameTourist": false,
-  "appid": "wx53d288d0d61ab300",
+  "appid": "wxa53fd68b19a20f44",
+  "projectname": "点兵破城",
   "editorSetting": {}
 }

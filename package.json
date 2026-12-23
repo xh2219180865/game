@@ -1,6 +1,6 @@
 {
   "name": "four-banners",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "本地玩家与电脑对战的轻量策略小游戏",

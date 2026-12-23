@@ -143,6 +143,23 @@ test('load rejects a forged loan, an altered snapshot, reordered slots or a disp
   }
 });
 
+test('spent slots cannot be borrowed back or enable extra supply and a loan survives later depletion',()=>{
+  const p=paused(['supply','feint','mobilize','march','ambush','barrage']),m=p.activeMatch!,b=m.battle;
+  const spend=(id:'feint'|'supply')=>{
+    p.strategies[id].charges=0;
+    (b.maneuverUses??={})[id]=1;factionOf(b,'P')!.lastActionSequence++;
+    player(p).equipped=player(p).equipped.filter(key=>key!==id);
+  };
+  spend('supply');
+  assert.deepEqual(temporaryChoices(m),['recall']);
+  assert.ok(grantTemporaryCard(m,'recall'));
+  spend('feint');
+  assert.deepEqual(player(reload(p)).equipped,['mobilize','march','ambush','barrage','recall']);
+  const q=paused(['recall']);
+  q.strategies.recall.charges=0;player(q).equipped=[];
+  q.activeMatch!.battle.maneuverUses={recall:1};factionOf(q.activeMatch!.battle,'P')!.lastActionSequence=1;
+  assert.deepEqual(temporaryChoices(reload(q).activeMatch!),['rampart']);
+});
 test('natural settlement removes the loan and only records the video when actually granted',()=>{
   for(const withCard of [true,false]){
     const p=paused(['feint']),m=p.activeMatch!,b=m.battle;

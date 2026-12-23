@@ -182,7 +182,7 @@ test('player strategy cast caption lasts 800 game ms, freezes on pause and clear
   const checkCaption=(id:'supply'|'feint',name:string,expected:boolean)=>{
     const slot=v.regions.find(r=>r.id==='card-'+id)!;
     const labels=d.texts.filter(t=>t.text===name);
-    assert.equal(labels.filter(t=>t.y>=slot.y&&t.y<=slot.y+slot.h).length,0,'the card has no permanent title');
+    assert.equal(labels.filter(t=>t.y>=slot.y&&t.y<=slot.y+slot.h).length,1,'the full card title stays after the cast caption expires');
     assert.ok(slot.label.includes(name),'the accessible name stays available');
     assert.equal(labels.filter(t=>t.y<slot.y).length,expected?1:0,'only the field caption expires');
   };

@@ -34,13 +34,15 @@ interface WechatPort extends WeChatAdPort {
   onShow(callback:(options?:{query?:unknown})=>void):void;
   onWindowResize?(callback:()=>void):void;
   loadSubpackage?(options:{name:string;success?:()=>void;fail?:(error:unknown)=>void}):void;
-  vibrateShort?(options:{type:'light'|'medium'|'heavy';fail?:()=>void}):void;
+  setInnerAudioOption?(options:{obeyMuteSwitch:boolean;fail?:()=>void}):void;
+  vibrateShort?(options:{type?:'light'|'medium'|'heavy';fail?:()=>void}):void;
 }
 declare const wx:WechatPort;
 let session:GameSession,view:GameView,audio:GameAudio;
 // Also safe when this entry is accidentally imported by a browser or a partial host.
 if(typeof wx!=='undefined'&&wx&&['createCanvas','createImage','getStorageSync','setStorage','removeStorage','onTouchStart','onTouchMove','onTouchEnd','onTouchCancel','onHide','onShow'].every(key=>typeof (wx as unknown as Record<string,unknown>)[key]==='function')&&(typeof wx.getWindowInfo==='function'||typeof wx.getSystemInfoSync==='function')){
 loadWechatFont(wx);
+if(typeof wx.setInnerAudioOption==='function')wx.setInnerAudioOption({obeyMuteSwitch:false,fail:()=>{}});
 function reportArt(){if(getArtStatus().failed)console.warn('部分画面资源未载入，暂用简化画面，可重新载入。');}
 const failedPacks=new Set<string>(),inFlight=new Map<string,Promise<void>>();
 function requestPack(name:string,ready:()=>void|Promise<void>):Promise<void>{
@@ -80,7 +82,7 @@ async function reloadResources(){
   reportArt();
 }
 const feedback=feedbackPort({enabled:()=>!hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
-  if(typeof wx!=='undefined'&&typeof wx.vibrateShort==='function')wx.vibrateShort({type,fail:()=>{}});
+  if(typeof wx!=='undefined'&&typeof wx.vibrateShort==='function')wx.vibrateShort({type,fail:()=>{wx.vibrateShort?.({fail:()=>{}});}});
 }});
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
@@ -128,11 +130,24 @@ wx.onTouchMove(e=>{for(const t of e.changedTouches)view.move(t.identifier,t.clie
 wx.onTouchEnd(e=>{for(const t of e.changedTouches)view.up(t.identifier,t.clientX,t.clientY);});
 wx.onTouchCancel(e=>{for(const t of e.changedTouches)view.cancel(t.identifier);});
 let hidden=false,last=Date.now(),previousPage:GameSession['page']|null=session.page;
+// A host may discard pending frames on hide or deliver them after the next show.
+// Only the newest foreground loop may draw or schedule another callback.
+let activeLoop:()=>void;
+function startLoop():void{
+  const loop=()=>{
+    if(hidden||activeLoop!==loop)return;
+    frame();
+    if(!hidden&&activeLoop===loop)requestAnimationFrame(loop);
+  };
+  activeLoop=loop;
+  requestAnimationFrame(loop);
+}
 wx.onHide(()=>{hidden=true;view.cancel();audio.suspend();void session.suspend();});
 wx.onShow(()=>{
   const wasHidden=hidden;
   hidden=false;last=Date.now();resize();void reloadResources();
-  if(wasHidden)requestAnimationFrame(frame);
+  if(session.profile?.settings.sound||session.profile?.settings.music)audio.unlock();
+  if(wasHidden)startLoop();
 });
 if(typeof wx.onWindowResize==='function')wx.onWindowResize(resize);
 function frame():void{
@@ -142,10 +157,11 @@ function frame():void{
   audio.musicTick?.(!!session.profile?.settings.music&&!hidden&&!session.adPending&&view.viewportUsable,session.page,session.match?.battle);
   // Resizing can pause a resumed match before its first battle frame.
   const page=view.viewportUsable?session.page:null;
-  if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();
+  if(page===null&&previousPage!==null)audio.suspend();
+  else if(previousPage==='battle'&&page!=='battle'&&page!=='result')audio.stopEffects();
   previousPage=page;
-  view.draw(now);if(!hidden)requestAnimationFrame(frame);
+  view.draw(now);
 }
-resize();void session.load();requestAnimationFrame(frame);
+resize();void session.load();startLoop();
 
 }

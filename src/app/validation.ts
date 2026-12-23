@@ -13,7 +13,7 @@ import { battleMap, connected, MAPS } from '../core/maps.ts';
 import { SELECTABLE_ACTIVE_IDS, validStrategyLoadout, tacticCooldown } from '../core/tactics.ts';
 import { dailyBuffBonus, isDailyBuffId, MAX_DAILY_BUFF_STACKS, validDayKey } from '../core/daily-buffs.ts';
 import {LOAN_SWAP_THRESHOLD,SHOP_PRICES,SHOP_SIZE,DEFAULT_SETTINGS,DRY_LIMIT,INTERSTITIAL_GAMES,rankPointsOf,RECENT_MATCHES,rewardIdOf,TEMPORARY_CARDS,type Profile,type Reward} from '../core/progress.ts';
-import type { Battle } from '../core/types.ts';
+import type { ActiveCardId, Battle, Faction } from '../core/types.ts';
 import {battlePay} from '../core/ranks.ts';
 
 function requireValue(ok:unknown,reason:string):asserts ok { if(!ok)throw new Error(reason); }
@@ -49,11 +49,12 @@ export function validateBattle(value:unknown):asserts value is Battle {
   }
   if(b.maneuverUses!==undefined){
     const player=b.factions.find(f=>f.id==='P')!;
-    const equipped=player.orders?.equipped??[];
     requireValue(record(b.maneuverUses)&&Object.entries(b.maneuverUses).every(([id,n])=>
-      equipped.some(key=>key===id)&&integer(n)&&n>0)&&
+      SELECTABLE_ACTIVE_IDS.some(key=>key===id)&&integer(n)&&n>0)&&
       Object.values(b.maneuverUses).reduce((sum,n)=>sum+n,0)<=player.lastActionSequence,'单局策略施放记录异常');
   }
+  // A final charge can leave a marching army, fire or recall guard behind.
+  const hasOrder=(f:Faction,id:ActiveCardId)=>f.orders!.equipped.includes(id)||f.id==='P'&&!!b.maneuverUses?.[id];
   requireValue(new Set(b.camps.map(c=>c.id)).size===b.camps.length,'营地 ID 重复');
   const campSeeds=map.camps;
   const eventId=(id:unknown)=>integer(id)&&id>0&&id<b.nextEventId;
@@ -90,7 +91,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
         (hit.kind==='arrows'||b.strategyStats?.burned&&c.playerFire[0]!+1000<=b.gameMs),'火攻组合记录异常');
     }
     if(c.returnEvent!==undefined)requireValue(c.owner==='P'&&c.recallUntil&&eventId(c.returnEvent)&&b.maneuverUses?.recall,'回防组合记录异常');
-    if(c.recallUntil!==undefined)requireValue(b.strategyVersion===1&&!!owner&&owner.orders?.equipped?.includes('recall')&&
+    if(c.recallUntil!==undefined)requireValue(b.strategyVersion===1&&!!owner&&hasOrder(owner,'recall')&&
       integer(c.recallUntil)&&c.recallUntil>b.gameMs&&c.recallUntil<=b.gameMs+RECALL.guardMs+COMBO_RULES.return.extendMs,'收兵守城期限异常');
     requireValue(c.ability===abilities.get(c.id)&&integer(c.defenseCredit)&&c.defenseCredit<10000&&(b.engagementVersion===1&&c.type==='fort'||c.ability==='wood'||(c.rampartUntil??0)>b.gameMs||c.recallUntil!==undefined||(c.owner==='P'&&dailyBuffBonus(b.playerBuffs,'guard')>0)||c.defenseCredit===0),'城池能力或减伤余量异常');
     requireValue(integer(c.rampartUntil)&&(c.rampartUntil===0||c.owner!==null&&c.rampartUntil>b.gameMs&&c.rampartUntil<=b.gameMs+RAMPART.durationMs+COMBO_RULES.fortress.extendMs+COMBO_RULES.bulwark.extendMs),'铁壁期限异常');
@@ -109,7 +110,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
         w.atMs<=b.gameMs+SPREAD.delayMs&&(!i||w.atMs>=warnings[i-1]!.atMs),'连船预警异常');
       const source=b.camps.find(c=>c.id===w.sourceId)!,cast=w.atMs-SPREAD.delayMs;
       const actor=b.factions.find(f=>f.id===w.faction),key=w.sourceId+w.targetId;
-      requireValue(!pairs.has(key)&&actor?.lastActionSequence&&actor.orders?.equipped.includes('feint')&&
+      requireValue(!pairs.has(key)&&actor?.lastActionSequence&&hasOrder(actor,'feint')&&
         (source.feintUntil-cast)%1000===0&&(source.playerFire?.[0]===cast)===(w.faction==='P')&&
         warnings.filter(v=>v?.sourceId===w.sourceId).every(v=>v.faction===w.faction&&v.atMs===w.atMs),'连船火源异常');
       pairs.add(key);
@@ -153,7 +154,7 @@ export function validateBattle(value:unknown):asserts value is Battle {
     requireValue(typeof a.inspired==='boolean'&&(!a.inspired||home.ability==='drum'),'出征鼓舞异常');
     if(a.defected!==undefined)requireValue(a.defected===true&&!!a.maneuver,'倒戈兵团记录异常');
     if(a.charging!==undefined){
-      requireValue(a.charging===true&&b.tuningVersion===1&&!a.maneuver?.returning&&f.orders?.equipped?.includes('march')!==false,'急行突击异常');
+      requireValue(a.charging===true&&b.tuningVersion===1&&!a.maneuver?.returning&&hasOrder(f,'march'),'急行突击异常');
     }
     if(a.route||a.charging||(b.topology?.version??0)>=6){
       const returning=a.maneuver?.returning;
@@ -237,14 +238,17 @@ export function validateProfile(value:unknown):asserts value is Profile{
       active.chargeOnUse===true&&matching&&kinds!==undefined,'开战规则快照异常');
     if(kinds!==undefined)requireValue(record(kinds)&&Object.keys(kinds).length===opening.length&&
       opening.every(id=>['charges','day','week'].includes(kinds[id]??'')),'上阵卡种异常');
-    let expectedDeck=opening;
+    const spent=(id:ActiveCardId)=>active.chargeOnUse&&kinds?.[id]==='charges'&&p.strategies[id].charges===0;
+    requireValue(SELECTABLE_ACTIVE_IDS.every(id=>!b.maneuverUses?.[id]||equipped.includes(id)||opening.includes(id)&&spent(id)),'单局策略施放记录异常');
+    // On resume a previously saved zero-stock slot is removed by GameSession.load.
+    const expectedDeck=opening.filter(id=>!spent(id)||equipped.includes(id));
     if(temporary!==undefined){
       const slot=equipped.indexOf(temporary);
       requireValue(active.chargeOnUse===true&&TEMPORARY_CARDS.includes(temporary)&&!opening.includes(temporary)&&slot>=0,'本局临时策略异常');
-      requireValue(temporary!=='rampart'||!equipped.includes('supply'),'临时的固若金汤不能与奇兵天降同时使用');
-      // validateBattle already rejects any cast or cooldown for a card no longer equipped.
-      expectedDeck=[...opening];
-      expectedDeck[opening.length>=LOAN_SWAP_THRESHOLD?slot:opening.length]=temporary;
+      requireValue(temporary!=='rampart'||!equipped.includes('supply')&&!b.maneuverUses?.supply,'临时的固若金汤不能与奇兵天降同时使用');
+      // Other cards may have run out before or after borrowing.
+      if(equipped.length===expectedDeck.length&&opening.length>=LOAN_SWAP_THRESHOLD)expectedDeck[slot]=temporary;
+      else if(expectedDeck.length<LOAN_SWAP_THRESHOLD)expectedDeck.push(temporary);
     }
     requireValue(JSON.stringify(equipped)===JSON.stringify(expectedDeck),'开战策略快照异常');
     if(active.chargeOnUse)requireValue(opening.every(id=>kinds![id]!=='charges'||p.strategies[id].charges>0||b.maneuverUses?.[id]),'未施放的次卡缺少库存');

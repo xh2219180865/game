@@ -614,7 +614,7 @@ function standardMap(spec:Battlefield):MapDefinition{
       for(const i of [0,1]){
         const sign=i?-1:1,base=home(i,0,sign*dy);
         const left=neutral(-dx,sign*lane,outer,5),right=neutral(dx,sign*lane,'barracks',5);
-        link(base,left);link(base,right);link(left,middle[0]!);link(right,middle.at(-1)!);
+        link(base,left);link(base,right);link(left,middle[0]!);link(right,middle[middle.length-1]!);
         // One open central approach prevents the two side lanes from becoming a closed front.
         if(keep){link(base,keep);link(left,keep);link(right,keep);}
         else for(const key of middle)link(base,key);

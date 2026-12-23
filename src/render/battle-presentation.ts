@@ -42,9 +42,9 @@ function segmentDistance(point:Point,start:Point,end:Point):number {
   const t=length?Math.max(0,Math.min(1,((point.x-start.x)*dx+(point.y-start.y)*dy)/length)):0;
   return distance(point,{x:start.x+t*dx,y:start.y+t*dy});
 }
-export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:boolean,directOnly=false):DispatchPreview {
+export function dispatchPreview(b:Battle,source:Camp,target:Camp|null,march:boolean,directOnly=false,viaId?:string):DispatchPreview {
   const actor=factionOf(b,'P')!,sent=Math.floor(source.garrison/2);
-  const route=target?dispatchRoute(b,source,target,actor,march,directOnly):null;
+  const route=target?dispatchRoute(b,source,target,actor,march,directOnly,viaId):null;
   const stops=route?.stops??[],travelMs=route?.travelMs??0,normalMs=route?.normalMs??0;
   const reason=b.status!=='running'||actor.eliminated?'当前不可出兵':source.owner!=='P'?'出发城已失守':sent<1?'至少需 2 兵':
     !target?'拖至目标城出兵':source.id===target.id?'松手取消':!route?'未通路':

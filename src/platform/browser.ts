@@ -26,7 +26,7 @@ if(typeof fetch==='function')audio.setSampleLoader(async path=>{
 });
 let view:GameView;
 const feedback=feedbackPort({enabled:()=>!document.hidden&&!!session.profile?.settings.vibration,now:Date.now,vibrate:type=>{
-  if(typeof navigator.vibrate==='function')navigator.vibrate(type==='medium'?25:15);
+  if(typeof navigator.vibrate==='function')navigator.vibrate(type==='heavy'?40:type==='medium'?25:15);
 }});
 const battleFeedback=new BattleFeedback(feedback);
 function vibrate(){feedback.playFeedback('tactic');}
@@ -39,6 +39,7 @@ const session=new GameSession({storage,shareResult:shareBattleResult,now:()=>Dat
   battleFeedback.consume(events,match,session.restorationVersion);
 }});
 view=new GameView(ctx,session,()=>{if(!document.hidden){audio.warning(session.profile?.settings.sound??false);vibrate();}});
+view.haptic=(kind)=>feedback.playFeedback(kind);
 view.soundPreview=()=>audio.preview();
 view.createTerrainCanvas=()=>document.createElement('canvas');
 function resize():void{
@@ -114,7 +115,7 @@ function accessibleControls():void{
       button.setAttribute('aria-label',r.toggle.name);
       button.setAttribute('aria-checked',String(r.toggle.enabled));
     }
-    button.onclick=()=>{if(!controls.contains(button))return;audio.unlock();audio.click(session.profile?.settings.sound??false);view.regions.find(current=>current.id===r.id)?.run();};
+    button.onclick=()=>{if(!controls.contains(button))return;audio.unlock();audio.click(session.profile?.settings.sound??false);view.haptic?.('tap');view.regions.find(current=>current.id===r.id)?.run();};
     return button;
   });
   const live=new Set(buttons);
@@ -137,7 +138,8 @@ function frame(now:number):void{
   audio.musicTick?.(!!session.profile?.settings.music&&!document.hidden&&view.viewportUsable,session.page,session.match?.battle);
   // Resizing can pause a resumed match before its first battle frame.
   const page=view.viewportUsable?session.page:null;
-  if(page===null?previousPage!==null:previousPage==='battle'&&page!=='battle'&&page!=='result')audio.suspend();
+  if(page===null&&previousPage!==null)audio.suspend();
+  else if(previousPage==='battle'&&page!=='battle'&&page!=='result')audio.stopEffects();
   previousPage=page;
   view.draw(now);accessibleControls();if(!document.hidden)requestAnimationFrame(frame);
 }

@@ -12,17 +12,21 @@ type Particle={active:boolean;kind:Kind;city:string;owner:string|null;at:number;
 export const STRATEGY_PARTICLE_LIMIT=VFX_LIMITS.strategy;
 export const STRATEGY_REFUND_LIMIT=VFX_LIMITS.strategyRefund;
 export const ORDER_VISIBLE_COUNT=5;
+const ORDER_GAP=5,ORDER_PADDING=10;
+export function orderCardWidth(width:number):number{
+  return Math.floor((Math.min(width,480)-2*ORDER_PADDING-(ORDER_VISIBLE_COUNT-1)*ORDER_GAP)/ORDER_VISIBLE_COUNT);
+}
+export function orderCardHeight(width:number,usableHeight:number):number{
+  // Reserve room for the map on short phones, independent of the inventory.
+  return Math.min(86,Math.round(orderCardWidth(width)*86/70),60+Math.floor(Math.max(0,usableHeight-394)/6));
+}
 export interface OrderTrackMetrics{cardWidth:number;gap:number;step:number;startX:number;totalWidth:number;maxScroll:number;scrollable:boolean;}
 export function orderTrackMetrics(width:number,count:number):OrderTrackMetrics{
-  if(count<=ORDER_VISIBLE_COUNT){
-    const gap=4,cardWidth=Math.min(96,(width-16-gap*Math.max(0,count-1))/Math.max(1,count));
-    const totalWidth=count*cardWidth+Math.max(0,count-1)*gap;
-    return {cardWidth,gap,step:cardWidth+gap,startX:(width-totalWidth)/2,totalWidth,maxScroll:0,scrollable:false};
-  }
-  const pad=8,gap=5,peek=22;
-  const cardWidth=Math.max(54,Math.floor((width-pad-peek-ORDER_VISIBLE_COUNT*gap)/ORDER_VISIBLE_COUNT));
-  const step=cardWidth+gap,totalWidth=pad*2+count*cardWidth+(count-1)*gap;
-  return {cardWidth,gap,step,startX:pad,totalWidth,maxScroll:Math.max(0,totalWidth-width),scrollable:true};
+  const cardWidth=orderCardWidth(width),gap=ORDER_GAP,step=cardWidth+gap;
+  const visible=Math.min(count,ORDER_VISIBLE_COUNT);
+  const span=visible*cardWidth+Math.max(0,visible-1)*gap;
+  const maxScroll=(count-visible)*step;
+  return {cardWidth,gap,step,startX:(width-span)/2,totalWidth:maxScroll?width+maxScroll:span,maxScroll,scrollable:maxScroll>0};
 }
 export const orderColumns=(count:number)=>count;
 export const orderWidth=(width:number,count:number)=>orderTrackMetrics(width,count).cardWidth;
@@ -206,7 +210,8 @@ export class StrategyFeedback {
     if(!p.active||p.kind!=='refund')return;
     const age=now-p.at-(reduced||p.seed===1?0:FLIGHT_MS);
     if(age<0||age>=RECEIPT_MS)return;
-    const text=`-${p.refundMs/1000}s`,wide=w>=76;
+    // Multiple receipts align directly under their countdowns.
+    const text=`-${p.refundMs/1000}s`,wide=this.ids.length===1&&w>=70;
     const cx=x+w/2,yy=y+h-9,band=w-6;
     const still=reduced||p.seed===1,flash=still?0:Math.max(0,1-age/430);
     c.save();c.setLineDash([]);c.globalAlpha*=still?1:Math.min(1,(RECEIPT_MS-age)/200);
@@ -226,8 +231,8 @@ export class StrategyFeedback {
     if(wide){
       c.font='600 12px sans-serif';c.fillStyle='#FFF0B2';c.fillText('冷却',cx-band/2+15,yy);
     }
-    const space=band-(wide?32:3);
+    const space=band-(wide?30:3);
     c.font='800 '+Math.min(12,space/(text.length*.57))+'px Arial, sans-serif';
-    c.fillStyle='#8DFFBA';c.fillText(text,cx+(wide?13:0),yy,space);c.restore();
+    c.fillStyle='#8DFFBA';c.fillText(text,cx+(wide?14:0),yy,space);c.restore();
   }
 }

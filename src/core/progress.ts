@@ -94,7 +94,7 @@ export const INTERSTITIAL_GAMES=3;
 export function recentForm(results:readonly boolean[]){
   const window=results.slice(-RECENT_MATCHES);
   const games=window.length,wins=window.filter(Boolean).length;
-  const last=window.at(-1);
+  const last=window[games-1];
   let streak=0;
   for(let i=games-1;i>=0&&window[i]===last;i--)streak++;
   return {games,wins,winRate:games?wins/games:null,winStreak:last?streak:0,lossStreak:last?0:streak};
@@ -116,6 +116,18 @@ export function strategyLoadoutOf(p:Profile,now:number):ActiveCardId[]{
   return availableStrategies(p,now);
 }
 
+/** Keep the opening deck and cast history intact for AI, combos and ongoing effects. */
+export function removeSpentOrders(p:Profile):void{
+  const match=p.activeMatch;
+  if(!match?.chargeOnUse)return;
+  const orders=match.battle.factions.find(f=>f.id==='P')!.orders!;
+  orders.equipped=orders.equipped.filter(id=>{
+    if(match.cardKinds?.[id]!=='charges'||p.strategies[id].charges>0)return true;
+    orders.readyAt[id]=0;
+    return false;
+  });
+}
+
 // The optional video loan still requires a trade on a crowded rack.
 export const LOAN_SWAP_THRESHOLD=6;
 // Defensive and recall orders only. Granting a card never applies its effect.
@@ -130,8 +142,8 @@ function temporaryOffer(match:Match){
   const replacements=full?deck.filter(id=>!b.maneuverUses?.[id]&&orders.readyAt[id]===0):[];
   if(full&&!replacements.length)return null;
   // A borrowed wall must not enable the extra troops from the supply combo.
-  const withSupply=deck.includes('supply');
-  const choices=TEMPORARY_CARDS.filter(id=>!deck.includes(id)&&
+  const withSupply=deck.includes('supply')||!!b.maneuverUses?.supply;
+  const choices=TEMPORARY_CARDS.filter(id=>!deck.includes(id)&&!b.maneuverUses?.[id]&&
     (id!=='rampart'||!withSupply||replacements.includes('supply')));
   return choices.length?{choices,replacements,withSupply}:null;
 }

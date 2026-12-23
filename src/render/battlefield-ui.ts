@@ -1,4 +1,5 @@
 import { factionColor } from './faction-palette.ts';
+import { decisiveCountdownSeconds, decisiveSiegePercent } from '../core/pace.ts';
 import type { BattleResult, FactionId } from '../core/types.ts';
 import { displayFont } from './typography.ts';
 import { drawMobileIcon } from './mobile-icons.ts';
@@ -26,7 +27,7 @@ function gradientCache(c:CanvasRenderingContext2D):FieldGradientCache{
   return entry;
 }
 
-export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,pressed:boolean,stats:readonly FieldScore[],final:BattleResult|null,decisive=false,dispatching=false,cityCount?:number,rightInset=0):void{
+export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,pressed:boolean,stats:readonly FieldScore[],final:BattleResult|null,clock?:{gameMs:number},dispatching=false,cityCount?:number,rightInset=0,pulse=0):void{
   c.save();c.setLineDash([]);c.lineJoin='round';
   const cache=gradientCache(c);
   if(cache.headerTop!==top||!cache.headerShade){
@@ -50,27 +51,42 @@ export function drawFieldHeader(c:CanvasRenderingContext2D,w:number,top:number,p
   c.textBaseline='middle';
   // Reserve the speed toggle's entire touch area even when showing slow aim.
   const bx=108,bw=40;
-  if(decisive){
-    const by=top+6,bh=22;
+  const siegePercent=clock?decisiveSiegePercent(clock):0;
+  const countdown=clock&&!final?decisiveCountdownSeconds(clock.gameMs):0;
+  const showBadge=siegePercent>0||countdown>0;
+  if(showBadge){
+    const by=top+1,bh=32;
     c.save();
-    c.fillStyle='#5A1A10E8';c.fillRect(bx,by,bw,bh);
-    c.strokeStyle='#FF9C59CC';c.lineWidth=1;c.strokeRect(bx+.5,by+.5,bw-1,bh-1);
-    c.font=`700 13px ${displayFont()}`;c.fillStyle='#FFB478';c.textAlign='center';
-    c.fillText('总攻',bx+bw/2,by+bh/2,bw-6);
+    c.fillStyle=countdown?'#493111E8':'#5A1A10E8';c.fillRect(bx,by,bw,bh);
+    c.strokeStyle=countdown?'#DEB260':'#FF9C59CC';c.lineWidth=1;c.strokeRect(bx+.5,by+.5,bw-1,bh-1);
+    c.font=`700 ${countdown?11:12}px ${displayFont()}`;c.fillStyle=countdown?'#FFE1A0':'#FFB478';c.textAlign='center';
+    c.fillText(countdown?'距总攻':'总攻',bx+bw/2,by+9,bw-6);
+    if(pulse>0){
+      c.save();c.globalAlpha*=pulse;c.lineWidth=2;c.strokeStyle='#FFF0A4';c.strokeRect(bx+1,by+1,bw-2,bh-2);c.restore();
+      c.fillStyle='#FFEAA0';
+    }
+    c.font=`700 ${11+2*pulse}px sans-serif`;
+    c.fillText(countdown?countdown+'秒':'+'+siegePercent+'%',bx+bw/2,by+23,bw-4);
     c.restore();
   }
   const rivals=stats.filter(s=>s.faction!=='P'&&s.camps>0).length;
-  const rightEdge=w-Math.max(14,rightInset);
-  const space=Math.max(1,rightEdge-(decisive?bx+bw+6:bx));
-  const ultraCompact=space<118;
+  // WeChat's gamepad sits to the left of the reported menu capsule.
+  // A zero inset means the row is already below it, or this is the web build.
+  const rightEdge=w-(rightInset>0?rightInset+44:14);
+  const space=Math.max(1,rightEdge-(showBadge?bx+bw+6:bx));
   const compact=space<144;
   const owned=stats.find(s=>s.faction==='P')?.camps??0;
-  const goal=ultraCompact
-    ?(cityCount?`敌${rivals} · ${owned}/${cityCount}`:`敌${rivals}`)
-    :(compact?'余敌'+rivals:'余敌 '+rivals+' 家')+(cityCount?(compact?'  占城':' · 占城 ')+owned+'/'+cityCount:'');
-  c.textAlign='right';c.font=`650 ${ultraCompact?12:compact?13:Math.min(16,Math.floor(space/10))}px ${displayFont()}`;
-  c.fillStyle='#0E0602CC';c.fillText(goal,rightEdge,top+18.5,space);
-  c.fillStyle='#FFE7B1';c.fillText(goal,rightEdge,top+17,space);
+  const enemies=compact?'余敌'+rivals:'余敌 '+rivals+' 家';
+  const cities=cityCount?(compact?'占城':'占城 ')+owned+'/'+cityCount:'';
+  const fontSize=space<54?10:space<64?11:compact?12:Math.min(16,Math.floor(space/11.5));
+  c.textAlign='right';c.font=`650 ${fontSize}px ${displayFont()}`;
+  const line=(text:string,y:number)=>{
+    c.fillStyle='#0E0602CC';c.fillText(text,rightEdge,y+1.5,space);
+    c.fillStyle='#FFE7B1';c.fillText(text,rightEdge,y,space);
+  };
+  if(space<96&&cities){
+    line(enemies,top+9);line(cities,top+24);
+  }else line(cities?enemies+(compact?' ':' · ')+cities:enemies,top+17);
   if(dispatching){c.restore();return;}
   const total=stats.reduce((n,s)=>n+s.camps,0),barWidth=w-28;
   let offset=14;

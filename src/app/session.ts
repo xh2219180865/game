@@ -3,7 +3,7 @@ import {applyBattleAction,createBattle,factionOf} from '../core/battle.ts';
 import {careerStage,nextField} from '../core/conquest.ts';
 import {AIM_SPEED_PERCENT} from '../core/pace.ts';
 import {activeDailyBuffs,isDailyBuffId,localDayKey,type DailyBuffId} from '../core/daily-buffs.ts';
-import {accessKind,availableStrategies,canGrantTemporaryCard,CARDS,claimChoice,drawSharedStrategy,freshProfile,grantAssistCard,grantTemporaryCard,INTERSTITIAL_GAMES,purchaseStrategy,rankPointsOf,rerollChoice,settleMatch,strategyLoadoutOf,temporaryChoices,type Profile,type RewardId,type Settlement} from '../core/progress.ts';
+import {accessKind,availableStrategies,canGrantTemporaryCard,CARDS,claimChoice,drawSharedStrategy,freshProfile,grantAssistCard,grantTemporaryCard,INTERSTITIAL_GAMES,purchaseStrategy,rankPointsOf,removeSpentOrders,rerollChoice,settleMatch,strategyLoadoutOf,temporaryChoices,type Profile,type RewardId,type Settlement} from '../core/progress.ts';
 import {applyRankOutcome} from '../core/ranks.ts';
 import {isBattlefield,TEMPLATE_MAPS,type Battlefield} from '../core/topology.ts';
 import type {ActiveCardId,BattleAction,BattleEvent} from '../core/types.ts';
@@ -101,6 +101,7 @@ export class GameSession {
       this.field=undefined;
       this.checkpoint=this.inputSequence=0;
       if(p.activeMatch){
+        removeSpentOrders(p);
         const b=p.activeMatch.battle;
         if(isBattlefield(b.topology))this.field=b.topology;
         this.checkpoint=b.gameMs;
@@ -304,15 +305,16 @@ export class GameSession {
       const collected:BattleEvent[]=[];
       let applied=0,firstReason='';
       for(const action of batch){
+        const card=action.kind==='card'?action.cardId:action.kind==='dispatch'&&action.march?'march':null;
+        const stock=card&&current.chargeOnUse&&current.cardKinds?.[card]==='charges'?p.strategies[card]:null;
+        if(stock&&stock.charges<1){if(!firstReason)firstReason='策略次数不足';continue;}
         const r=applyBattleAction(current.battle,action);
         if(!r.ok){if(!firstReason)firstReason=r.reason;continue;}
         applied++;
-        // The engine counts successful casts, including a march attached to dispatch.
-        // Debit on the same private copy so a failed save also rolls back the cast.
-        const card=action.kind==='card'?action.cardId:action.kind==='dispatch'&&action.march?'march':null;
-        if(card&&current.chargeOnUse&&current.cardKinds?.[card]==='charges'&&current.battle.maneuverUses?.[card]===1){
-          if(p.strategies[card].charges<1)throw new ActionRejected('策略次数不足');
-          p.strategies[card].charges--;
+        // Cast, debit and removal commit together, including a march attached to dispatch.
+        if(stock){
+          stock.charges--;
+          if(!stock.charges)removeSpentOrders(p);
         }
         if(action.kind==='upgrade')upgraded=true;
         collected.push(...r.events);

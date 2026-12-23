@@ -293,8 +293,11 @@ test('paused catalogue hides the formation and stock even after the last charge'
   const {s,v,draw,tap,find}=await setup();
   s.profile!.strategies.feint.charges=1;
   draw();await tap('primary');assert.deepEqual(s.available,['feint']);
+  const old=find('card-feint');old.run();draw();assert.equal(v.card,'feint');
   const targetId=s.match!.battle.camps.find(c=>c.owner==='E1')!.id;
   assert.ok(await s.action({kind:'card',cardId:'feint',targetId}));assert.deepEqual(s.available,[]);draw();
+  assert.ok(!v.regions.some(r=>r.id==='card-feint'||r.id==='card-hint'));
+  old.run();assert.equal(v.card,null);
   await tap('pause');await tap('troops');await tap('tab-strategies');
   assert.ok(!v.regions.some(r=>r.id.startsWith('slot-')));
   assert.match(find('select-feint').label,/火烧连营/);
@@ -302,7 +305,7 @@ test('paused catalogue hides the formation and stock even after the last charge'
   assert.deepEqual(v.regions.map(r=>r.id),['modal-cancel']);
   await tap('modal-cancel');await tap('challenge');assert.equal(s.page,'pause');
   await tap('settings');assert.ok(!v.regions.some(r=>r.id==='formation'));await tap('back');
-  await tap('resume');find('card-feint');
+  await tap('resume');assert.ok(!v.regions.some(r=>r.id==='card-feint'));
 });
 function pending(s:GameSession){
   const p=s.profile!,id=p.generation+'-1';
@@ -321,12 +324,13 @@ test('shop purchases require confirmation, update both inventory rows and reject
   assert.equal(v.regions.filter(r=>r.id.startsWith('offer-')).length,0);
   await tap('back');stockShop(s);draw();await tap('shop');
   assert.equal(v.regions.filter(r=>r.id.startsWith('offer-')).length,3);
-  assert.match(find('owned-feint').label,/2 局/);
-  await tap('offer-feint');const cancelled=find('modal-ok');await tap('modal-cancel');
+  assert.match(find('owned-feint').label,/2 次/);
+  const stock=draw();assert.ok(stock.includes('2')&&!stock.some(txt=>/\d+\s*局/.test(txt)));
+  assert.ok((await tap('offer-feint')).includes('2  →  3'));const cancelled=find('modal-ok');await tap('modal-cancel');
   cancelled.run();assert.equal(s.busy,0);assert.equal(s.profile!.coins,70);
   await tap('offer-feint');const old=find('modal-ok');await tap('modal-ok');
   old.run();assert.equal(s.busy,0);assert.equal(s.profile!.coins,60);
-  assert.match(find('owned-feint').label,/3 局/);
+  assert.match(find('owned-feint').label,/3 次/);
   assert.ok(!v.regions.some(r=>r.id.startsWith('offer-')||r.id==='shop-formation'));
   v.escape();draw();await tap('shop');
   assert.ok(!v.regions.some(r=>r.id.startsWith('offer-')));
@@ -335,9 +339,11 @@ test('shop purchases require confirmation, update both inventory rows and reject
 test('battle report shop preserves the free choice and checks stale daily purchases',async()=>{
   const {s,v,clock,draw,tap,find}=await setup();
   pending(s);stockShop(s);s.profile!.latestResult!.coinsEarned=11;s.profile!.coins=30;draw();await tap('result-shop');
-  await tap('offer-guard');const stale=find('modal-ok');clock.now+=DAY_MS;
+  assert.ok((await tap('offer-guard')).includes('0  →  1'));const stale=find('modal-ok');clock.now+=DAY_MS;
   stale.run();draw();assert.equal(s.busy,0);assert.equal(v.modal,null);assert.equal(s.profile!.coins,30);
   await tap('offer-guard');await tap('modal-ok');assert.match(find('owned-guard').label,/1 层/);
+  const stock=draw();
+  assert.ok(stock.includes('1')&&!stock.some(text=>/^\d+\s*(层|次)$/.test(text)));
   await tap('owned-guard');assert.deepEqual(v.regions.map(r=>r.id),['modal-cancel']);
   v.escape();draw();await tap('back');assert.equal(s.page,'result');
   await tap('choose-strategy');draw(1000);await tap('claim-barrage');await tap('continue');

@@ -28,9 +28,10 @@ interface DispatchRoute {
 
 /** Find the fastest known path. Hidden ambushes must not influence the route or ETA.
  * Troops and the decisive phase are locked at departure, terrain varies by road. */
-export function dispatchRoute(b:Battle,source:Camp,target:Camp,actor:Faction,march:boolean,directOnly=false):DispatchRoute|null{
+export function dispatchRoute(b:Battle,source:Camp,target:Camp,actor:Faction,march:boolean,directOnly=false,viaId?:string):DispatchRoute|null{
   if(source.id===target.id||source.owner!==actor.id)return null;
   const direct=directOnly||actor.id!=='P';
+  if(viaId!==undefined&&direct)return null;
   if(direct&&!connected(b,source.id,target.id))return null;
   const zones=b.ambushes?.length?b.ambushes.filter(z=>z.triggered&&z.faction!==actor.id&&z.untilMs>b.gameMs):undefined;
   function leg(from:Camp,to:Camp,start:number,rush:boolean){
@@ -45,7 +46,11 @@ export function dispatchRoute(b:Battle,source:Camp,target:Camp,actor:Faction,mar
     return {base,ms:base,slowed:false};
   }
   const stops=[target];
-  if(!direct){
+  if(viaId!==undefined){
+    const via=b.camps.find(c=>c.id===viaId);
+    if(!via||via.owner!==actor.id||via.id===source.id||via.id===target.id||!connected(b,source.id,via.id)||!connected(b,via.id,target.id))return null;
+    stops.unshift(source,via);
+  }else if(!direct){
     const roads=battleMap(b).roads;
     const times=new Map<string,number>([[source.id,0]]),previous=new Map<string,Camp>();
     const visited=new Set<Camp>();

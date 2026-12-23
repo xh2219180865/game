@@ -81,7 +81,7 @@ test('the first victory only advertises a day card when it can actually be picke
   const labels=draw(0);
   assert.ok(labels.includes('首次获胜 · 日卡可选'));
   assert.equal(labels.filter(t=>t==='次卡').length,2);
-  assert.ok(labels.includes('+3 局')&&!labels.includes('点选一张策略卡'));
+  assert.ok(labels.includes('3')&&!labels.some(t=>/\d+\s*局/.test(t))&&!labels.includes('点选一张策略卡'));
   const full=Object.fromEntries(DAILY_BUFF_IDS.map(id=>[id,MAX_DAILY_BUFF_STACKS]));
   session.profile!.choice!.options=generateRewards(true,0,()=>.5,undefined,full);
   const capped=draw(20);

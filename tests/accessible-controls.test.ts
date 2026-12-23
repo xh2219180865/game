@@ -27,7 +27,7 @@ function harness(){
     createElement(){const button:Button={style:{cssText:''},textContent:'',dataset:{},attributes:{},setAttribute(k,v){button.attributes[k]=v;},
       hasAttribute(k){return k in button.attributes;},removeAttribute(k){delete button.attributes[k];},onclick:null,focus(){document.activeElement=button;}};return button;},
   };
-  const view={viewport:{top:16},regions:[] as {x?:number;y?:number;w?:number;h?:number;pressed?:boolean;id:string;label:string;toggle?:{name:string;enabled:boolean};run:()=>void}[],modal:null as object|null};
+  const view={viewport:{top:16},regions:[] as {x?:number;y?:number;w?:number;h?:number;pressed?:boolean;id:string;label:string;toggle?:{name:string;enabled:boolean};run:()=>void}[],modal:null as object|null,haptic:undefined as undefined|((event:string)=>void)};
   const audio={unlock(){},click(){}};
   const sync=new Function('document','view','audio','session',code+'\nreturn accessibleControls;')(document,view,audio,{profile:{settings:{sound:false}}}) as ()=>void;
   const set=(...ids:string[])=>{view.regions=ids.map(id=>({id,label:id,run(){}}));sync();};
@@ -86,6 +86,7 @@ test('U04: keyboard navigation falls back to an available action and only invoke
 });
 for(const kind of ['page','confirmation'] as const)test(`U04: a detached ${kind} button cannot invoke a later action that reuses its ID`,()=>{
   const h=harness();let calls=0;
+  const taps:string[]=[];h.view.haptic=event=>taps.push(event);
   const id=kind==='confirmation'?'modal-confirm':'primary';
   if(kind==='confirmation')h.view.modal={};
   h.set(id);const stale=h.button(id);
@@ -94,5 +95,7 @@ for(const kind of ['page','confirmation'] as const)test(`U04: a detached ${kind}
   if(kind==='confirmation')h.view.modal={};
   h.set(id);h.view.regions[0]!.run=()=>calls++;
   stale.onclick!();assert.equal(calls,0,'discard the old DOM event instead of redirecting it to the new action');
+  assert.deepEqual(taps,[]);
   h.button(id).onclick!();assert.equal(calls,1,'the current control still works');
+  assert.deepEqual(taps,['tap']);
 });

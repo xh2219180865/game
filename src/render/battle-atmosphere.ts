@@ -2,7 +2,7 @@ import type { FieldProjection } from './field-projection.ts';
 import {factionColor} from './faction-palette.ts';
 import type {Point} from '../core/types.ts';
 import type { Battle, BattleEvent } from '../core/types.ts';
-import { DECISIVE_PRODUCTION, DECISIVE_SPEED, DECISIVE_START_MS, decisiveSiegePercent, isDecisive } from '../core/pace.ts';
+import { DECISIVE_PRODUCTION, DECISIVE_SPEED, DECISIVE_START_MS, DECISIVE_SIEGE, decisiveSiegePercent, isDecisive } from '../core/pace.ts';
 
 import { BARRAGE_FLIGHT_MS, CITY_FLIGHT_MS, VFX_LIMITS } from './vfx-budget.ts';
 
@@ -114,17 +114,25 @@ function edgeBeacon(c:CanvasRenderingContext2D):CanvasGradient{
 /** Crossing detector is view-local; entering an already decisive save never replays the ceremony. */
 export class DecisiveAtmosphere {
   private previous:number|null=null;private entered:number|null=null;
-  reset():void{this.previous=null;this.entered=null;}
+  private step=false;
+  reset():void{this.previous=null;this.entered=null;this.step=false;}
   update(b:Readonly<Battle>):void{
     const start=DECISIVE_START_MS;
-    if(this.previous!==null&&this.previous<start&&b.gameMs>=start&&isDecisive(b))this.entered=b.gameMs;
+    if(this.previous!==null&&decisiveSiegePercent(b)>decisiveSiegePercent(b,this.previous)){
+      this.entered=b.gameMs;
+      this.step=this.previous>=start;
+    }
     this.previous=b.gameMs;
   }
-  bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<1200?clock-this.entered:null;}
+  bannerAge(clock:number):number|null{return this.entered!==null&&clock>=this.entered&&clock-this.entered<(this.step?1000:1200)?clock-this.entered:null;}
+  badgePulse(clock:number):number{
+    const age=this.bannerAge(clock);
+    return this.step&&age!==null&&age<500?Math.sin(Math.PI*age/500):0;
+  }
   statusTop(clock:number):number{
     return this.bannerAge(clock)===null?BANNER.y:BANNER.y+BANNER.height+1;
   }
-  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean):void{
+  draw(c:CanvasRenderingContext2D,b:Readonly<Battle>,w:number,h:number,top:number,reduced:boolean,hideBanner=false):void{
     if(!isDecisive(b))return;
     const edgeW=Math.min(26,w*.068);
     if(edgeW>0&&h>top){
@@ -135,11 +143,22 @@ export class DecisiveAtmosphere {
       c.save();c.translate(w,top);c.scale(-edgeW,h-top);c.fillStyle=grad;c.fillRect(0,0,1,1);c.restore();
       c.restore();
     }
-    const age=this.bannerAge(b.gameMs);if(age===null)return;
+    const age=this.bannerAge(b.gameMs);if(age===null||hideBanner)return;
+    if(this.step){
+      const pct=decisiveSiegePercent(b);
+      const label=pct===DECISIVE_SIEGE.maxPercent?`总攻达到顶峰 · 攻城+${pct}%`:`攻城提升至 +${pct}%`;
+      c.save();c.font='700 12px sans-serif';c.textAlign='center';c.textBaseline='middle';
+      const width=Math.min(w-32,Math.ceil(c.measureText(label).width)+26);
+      const y=top+BANNER.y;
+      if(!reduced)c.globalAlpha*=Math.min(1,(1000-age)/200);
+      c.fillStyle='#48220FFA';c.fillRect((w-width)/2,y,width,BANNER.height);
+      c.fillStyle='#FFDF8C';c.fillText(label,w/2,y+BANNER.height/2,width-8);
+      c.restore();return;
+    }
     const fade=reduced?1:Math.min(1,(1200-age)/220),{y:offset,height}=BANNER;
     const y=top+offset;
     c.save();c.globalAlpha*=fade;c.fillStyle='#582019DB';c.fillRect(24,y,w-48,height);
-    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战总攻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED} 破防+${decisiveSiegePercent(b)}%`,w/2,y+height/2);c.restore();
+    c.fillStyle='#efd49d';c.font=`600 ${w<340?10:12}px serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(`决战总攻 · 产兵×${DECISIVE_PRODUCTION} 移速×${DECISIVE_SPEED} 攻城+${decisiveSiegePercent(b)}%`,w/2,y+height/2,w-52);c.restore();
   }
 }
 

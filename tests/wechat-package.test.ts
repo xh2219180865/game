@@ -1,4 +1,6 @@
 import {CLIPS,clipPath,SOUND_ROOT} from '../src/platform/sound-bank.ts';
+import {GAME_TITLE} from '../src/game-title.ts';
+import {AD_CONFIG} from '../src/platform/ads.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rm, symlink, open } from 'node:fs/promises';
@@ -49,11 +51,11 @@ test('WeChat package: rejects links instead of following files outside the outpu
 async function exercisePackagedGame(source:string){
   assert.doesNotMatch(source,/__wxCanvas_/);
   const data=new Map<string,string>();
-  const boot=async(menu?:{top:number;bottom:number;left?:number},width=390,height=844,slots=data)=>{
+  const boot=async(menu?:{top:number;bottom:number;left?:number},width=390,height=844,slots=data,olderRuntime=false)=>{
     const frames:(()=>void)[]=[],targets=new Map<string,number>();
     const tops=new Map<string,number>();
     type Touch=(event:{changedTouches:{identifier:number;clientX:number;clientY:number}[]})=>void;
-    let start!:Touch,end!:Touch,hide!:()=>void;
+    let start!:Touch,end!:Touch,hide!:()=>void,show!:()=>void;
     let depth=0,rectangles=0,stops=0;
     const gradient=()=>({addColorStop(){stops++;}});
     const ctx=new Proxy({
@@ -71,17 +73,21 @@ async function exercisePackagedGame(source:string){
       setStorage(o:{key:string;data:string;success:()=>void}){slots.set(o.key,o.data);o.success();},
       removeStorage(){assert.fail('no deletion during normal play');},
       onTouchStart(fn:Touch){start=fn;},onTouchEnd(fn:Touch){end=fn;},onTouchMove(){},onTouchCancel(){},
-      onHide(fn:()=>void){hide=fn;},onShow(){},
+      onHide(fn:()=>void){hide=fn;},onShow(fn:()=>void){show=fn;},
     };
-    runInNewContext(source,{wx,setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>frames.push(fn)});
+    let now=Date.now();
+    class Clock extends Date {static now(){return now;}}
+    const setup=olderRuntime?'Object.hasOwn=undefined;Array.prototype.at=undefined;Math.random=()=>0.32;':'';
+    runInNewContext(setup+source,{wx,Date:Clock,setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>frames.push(fn)});
     const frame=async()=>{
       await new Promise(resolve=>setImmediate(resolve));
-      const draw=frames.shift();assert.ok(draw);targets.clear();tops.clear();draw();
+      const pending=frames.splice(0);assert.ok(pending.length);targets.clear();tops.clear();
+      for(const draw of pending)draw();
       assert.equal(depth,0,'Canvas state is restored at the end of the frame');
     };
     await frame();
     assert.ok(rectangles>0&&stops>0&&'fillStyle' in ctx,'the packaged game uses the original Canvas API');
-    return {targets,tops,frame,hide,tap(label:string,x=195){
+    return {targets,tops,frame,hide,show,advance(ms:number){now+=ms;},pending:()=>frames.length,tap(label:string,x=195){
       const y=targets.get(label);assert.ok(y!==undefined,`missing packaged control ${label}`);
       const event={changedTouches:[{identifier:1,clientX:x,clientY:y}]};start(event);end(event);
     }};
@@ -124,13 +130,47 @@ async function exercisePackagedGame(source:string){
   assert.ok(resumed.targets.has('继续战斗'));
   resumed.tap('继续战斗');await resumed.frame();
   assert.ok(resumed.targets.has(`余敌 ${battle.factions.length-1} 家 · 占城 1/${battle.camps.length}`));
+  for(let i=0;i<3;i++){
+    // Some hosts keep the pending callback across a background transition.
+    resumed.hide();resumed.show();await resumed.frame();
+    assert.equal(resumed.pending(),1,'only one loop may schedule the next frame');
+    assert.ok(resumed.targets.has('继续战斗'));
+  }
+  resumed.hide();await resumed.frame();assert.equal(resumed.pending(),0);
+  resumed.show();await resumed.frame();assert.equal(resumed.pending(),1);
+  assert.ok(resumed.targets.has('继续战斗'));
+
+  const slots=new Map<string,string>();
+  const older=await boot(undefined,390,844,slots,true);
+  older.tap('开始征战');await older.frame();
+  assert.ok(older.targets.has('×1'),'start without Object.hasOwn');
+  for(let i=0;i<88;i++){older.advance(250);await older.frame();}
+  assert.ok(older.targets.has('×1'),'AI runs without Array.prototype.at');
+  older.hide();await older.frame();
+  const latest=[...slots.values()].map(decodeEnvelope).sort((a,b)=>b.revision-a.revision)[0]!;
+  assert.equal(latest.data.activeMatch!.battle.gameMs,22000);
+  const reloaded=await boot(undefined,390,844,slots,true);
+  assert.ok(reloaded.targets.has('继续战斗'),'existing saves still load without Object.hasOwn');
 }
+
+test('WeChat launch uses the designated game account, built game directory and no incentives',async()=>{
+  const project=JSON.parse(await readFile(join(root,'project.config.json'),'utf8'));
+  assert.equal(project.appid,'wxa53fd68b19a20f44');
+  assert.equal(project.projectname,GAME_TITLE);
+  assert.equal(project.compileType,'game');
+  assert.equal(project.isGameTourist,false);
+  assert.equal(project.setting.uploadWithSourceMap,false);
+  assert.equal(project.miniprogramRoot,'dist/wechat/');
+  assert.equal(AD_CONFIG.enabled,false);
+  for(const [name,id] of Object.entries(AD_CONFIG))if(name.endsWith('UnitId'))assert.equal(id,'');
+});
 
 test('real repeated builds remove retired images and maps, retain current art, and stay below the preview limit',async t=>{
   const directory=await temporary(t);
   for(const name of ['src','assets'])await symlink(join(root,name),join(directory,name),'dir');
   await writeFile(join(directory,'index.html'),await readFile(join(root,'index.html')));
-  const accountConfig='{"appid":"test-preserve-account-config"}\n';await writeFile(join(directory,'project.config.json'),accountConfig);
+  const accountConfig='{"appid":"test-preserve-account-config","editorSetting":{"private":true}}\n';
+  await writeFile(join(directory,'project.config.json'),accountConfig);
   const output=join(directory,'dist/wechat');await mkdir(join(output,'assets/art'),{recursive:true});
   await mkdir(join(output,'assets/props'),{recursive:true});
   for(let pass=0;pass<2;pass++){
@@ -139,6 +179,12 @@ test('real repeated builds remove retired images and maps, retain current art, a
     for(const file of ['game.js.map','game-core.js.map'])await writeFile(join(output,file),'old debug map');
     const result=await run(process.execPath,[join(root,'scripts/build.mjs')],{cwd:directory});
     assert.match(result.stdout,/WeChat package: \d+ \/ 4194304 bytes/);
+    const generated=JSON.parse(await readFile(join(output,'project.config.json'),'utf8'));
+    assert.equal(generated.appid,JSON.parse(accountConfig).appid);
+    assert.equal(generated.projectname,GAME_TITLE);
+    assert.equal(generated.miniprogramRoot,'./');
+    assert.equal(generated.editorSetting,undefined);
+    assert.equal(generated.setting.uploadWithSourceMap,false);
     await checkArtwork(output,artPaths,true);
     if(pass===0)await exercisePackagedGame(await readFile(join(output,'game-core.js'),'utf8'));
     const report=await checkWechatPackageSize(output);
@@ -176,6 +222,7 @@ test('only installed city attachments ship, in both builds, without changing the
   const png=await readFile(ART_SOURCES['plaque-frame']);
   for(const path of present)await writeFile(join(directory,path),png);
   await run(process.execPath,[join(root,'scripts/build.mjs')],{cwd:directory});
+  assert.equal(JSON.parse(await readFile(join(directory,'dist/wechat/project.config.json'),'utf8')).appid,undefined);
   for(const platform of ['browser','wechat']){
     const dist=join(directory,'dist',platform);
     await checkArtwork(dist,[...Object.values(ART_SOURCES),...present],platform==='wechat');

@@ -191,7 +191,8 @@ function performBattleAction(b:Battle,action:BattleAction,automaticRelay:boolean
     if (!source || source.owner !== actor.id || source === target) return fail('请选择另一座营地');
     const count = Math.floor(source.garrison / 2);
     if (count < 1) return fail('至少需要 2 兵');
-    const route=dispatchRoute(b,source,target,actor,!!action.march,automaticRelay||action.relayTargetId!==undefined);
+    const forceDirect=automaticRelay||action.relayTargetId!==undefined||!!action.directOnly;
+    const route=dispatchRoute(b,source,target,actor,!!action.march,forceDirect,action.viaId);
     if(!route)return fail('没有可通行的道路，请先占领沿途营地');
     if(action.march&&(!orderReady(b,actor,'march')||!route.canMarch))return fail('本次无法急行，请换条路线');
     if(action.relayTargetId!==undefined){
@@ -544,7 +545,7 @@ function settleArrivals(b:Battle,events:BattleEvent[],due:Army[],c:Camp,incoming
   const strikePct=majority?.[0]==='P'&&strength>0?dailyBuffBonus(b.playerBuffs,'strike'):0;
   const strikeBonus=strikePct?Math.floor((strength*strikePct+50)/100):0;
   const decisivePct=oldOwner&&majority&&strength>0?decisiveSiegePercent(b):0;
-  const decisiveBonus=decisivePct?Math.ceil(strength*decisivePct/100):0;
+  const decisiveBonus=Math.floor(strength*decisivePct/100);
   const impactPower=strength+drum+counter+strikeBonus+decisiveBonus;
   const beforeCharge=chargeBonus
     ?Math.floor((impactPower*defenseMultiplier(b,c,(c.rampartUntil??0)>b.gameMs,defenders,true,true,pierceCombo,pierceCombo)+(c.defenseCredit??0))/10000):null;
@@ -556,7 +557,8 @@ function settleArrivals(b:Battle,events:BattleEvent[],due:Army[],c:Camp,incoming
   const attackCombo=raidCombo?'raid' as const:pierceCombo?'pierce' as const:flankCombo?'flank' as const:undefined;
   const firstArrival=events.length;
   for(const a of incoming)emit(b,events,{
-    type:'arrival',sourceId:a.sourceId,targetId:c.id,faction:a.faction,amount:a.remainingCount,reason:a.faction===oldOwner?'friendly':'enemy',
+    type:'arrival',arrivalArmyId:a.id,sourceId:a.sourceId,targetId:c.id,faction:a.faction,amount:a.remainingCount,reason:a.faction===oldOwner?'friendly':'enemy',
+    ...(a===impact&&majority?{siege:{owner:oldOwner,attackers:strength,defenders,damage}}:{}),
     ...(a===bulwarkArmy?{combo:'bulwark' as const}:{}),
     ...(a===impact?{...(counter?{counterPercent}:{}),...(chargeBonus?{chargeBonus,...(raidCombo?{flaming:true as const}:{})}:{}),defenderLoss:Math.min(defenders,damage),
       ...(attackCombo&&!(majority&&damage>defenders)?{combo:attackCombo}:{}),

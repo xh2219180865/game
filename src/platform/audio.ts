@@ -113,7 +113,7 @@ export class GameAudio {
             result?.then(ok,fail);
           });
           if(this.context===ctx&&buffer.duration>0)this.buffers.set(key,buffer);
-        }catch{/* Keep the original fallback for this cue. */}
+        }catch(err){if(typeof console!=='undefined'&&console.warn)console.warn(`[audio] failed to load ${key}:`,err);}
       }
     };
     void worker();void worker();
@@ -223,7 +223,7 @@ export class GameAudio {
       const pulses=sound.pulses??1,step=sound.duration/pulses;
       gain.gain.setValueAtTime(.0001,start);
       for(let i=0;i<pulses;i++){
-        gain.gain.exponentialRampToValueAtTime(sound.volume??.045,start+i*step+(sound.key.startsWith('upgrade')?.002:.01));
+        gain.gain.exponentialRampToValueAtTime(sound.volume??.14,start+i*step+(sound.key.startsWith('upgrade')?.002:.01));
         gain.gain.exponentialRampToValueAtTime(.0001,start+(i+1)*step);
       }
       osc.connect(gain);gain.connect(ctx.destination);this.voices.push(voice);const active=voice;osc.onended=()=>this.remove(active,false);osc.start(start);osc.stop(voice.end);this.failureReported=false;
@@ -285,10 +285,10 @@ export class GameAudio {
     const step=this.bgmStep++,interval=mode==='camp'?1250:mode==='decisive'?560:780;
     this.bgmNextAt=now+interval;
     const notes=mode==='camp'?CAMP_NOTES:BATTLE_NOTES,freq=notes[step%notes.length]!;
-    this.emitBgm(freq,freq*.997,mode==='camp'?.95:.44,'triangle',mode==='camp'?.015:.017);
+    this.emitBgm(freq,freq*.997,mode==='camp'?.95:.44,'triangle',mode==='camp'?.05:.055);
     if(step%4===0){
-      if(mode==='camp')this.emitBgm(step%8===0?146.8:110,step%8===0?146.4:109.7,1.05,'sine',.012);
-      else this.emitBgm(96,46,.24,'sine',.022);
+      if(mode==='camp')this.emitBgm(step%8===0?146.8:110,step%8===0?146.4:109.7,1.05,'sine',.04);
+      else this.emitBgm(96,46,.24,'sine',.065);
     }
   }
   stopEffects():void {this.stopVersion++;for(const voice of [...this.voices])this.remove(voice,true);}

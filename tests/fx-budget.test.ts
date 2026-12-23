@@ -155,7 +155,8 @@ test('drawing the battle with either motion setting preserves every event and th
   for(const reduced of [false,true]){
     const {view,enter,draw}=scene(reduced),b=enter('timeline'),control=structuredClone(b);
     draw(0);
-    for(let t=1000;t<=300000&&control.status==='running';t+=1000){
+    // The idle four-way fixture resolves at 351.248 s with the 50% siege cap.
+    for(let t=1000;t<=360000&&control.status==='running';t+=1000){
       const expected=advanceSimulation(control,t),events=advanceSimulation(b,t);
       view.events(events);draw(t);
       assert.deepEqual(events,expected);
